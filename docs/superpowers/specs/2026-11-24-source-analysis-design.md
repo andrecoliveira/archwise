@@ -1,6 +1,6 @@
 # Source analysis of TypeScript and JavaScript (Phase 4 PR 2)
 
-- Status: draft for owner review (builder check applied; library ownership decided by the owner, 2026-11-24)
+- Status: approved by the owner on 2026-11-24 (builder check applied; library ownership decided by the owner)
 - Date: 2026-11-24
 - Parent spec: [`2026-11-23-architecture-discovery-design.md`](2026-11-23-architecture-discovery-design.md) ("Source analysis (PR 2, outline)"). That outline stays binding. This document settles the decisions it left open, as the parent spec requires before a plan.
 - Studio rules: [`2026-11-23-studio-redesign-design.md`](2026-11-23-studio-redesign-design.md) §5 (comprehension). Every new claim follows them.
