@@ -260,7 +260,9 @@ describe('cancellation and determinism', () => {
     });
   });
 
-  test('aborting during the scan rejects', async () => {
+  // Writing 600 files dominates this test and can take several seconds on Windows runners, so
+  // it gets a longer timeout than the default 5 s; the abort itself is immediate.
+  test('aborting during the scan rejects', { timeout: 20_000 }, async () => {
     const files = Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`f${i}.txt`, 'x']));
     const root = await tree(files);
     const controller = new AbortController();

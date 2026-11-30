@@ -54,6 +54,7 @@ const ADMIN = 'package:apps/admin/package.json';
 const API = 'package:apps/api/package.json';
 const WORKER = 'package:apps/worker/package.json';
 const JOB = `job:${WORKER}#apps/worker/src/index.ts#0 * * * *`;
+const CRON = `job:${WORKER}#k8s/report.yaml#30 2 * * *`;
 
 describe('system fixture', () => {
   let fixture: Fixture;
@@ -122,6 +123,34 @@ describe('system fixture', () => {
     ).toBe(true);
   });
 
+  test('the fixture shows its deployments (spec 2026-11-30 §11)', () => {
+    const byId = new Map(graph.nodes.map((node) => [node.id, node]));
+    const api = byId.get(API)!;
+    expect(
+      api.deployments?.map((d) => [d.kind, d.name, d.image, d.ports, d.replicas, d.evidence.path]),
+    ).toEqual([
+      ['dockerfile', 'Dockerfile', 'node:22-alpine', [3000], null, 'apps/api/Dockerfile'],
+      ['Deployment', 'api', 'ghcr.io/shop/api:1.0', [80, 3000], 2, 'k8s/api.yaml'],
+    ]);
+    expect(api.reasons).toEqual(
+      expect.arrayContaining([
+        'dockerfile:node:22-alpine',
+        'k8s-image-match:ghcr.io/shop/api:1.0',
+        'k8s-workload:Deployment/api',
+      ]),
+    );
+    expect(byId.get('k8s:k8s/rabbitmq.yaml#StatefulSet/rabbitmq')).toMatchObject({
+      type: 'queue',
+      technology: 'RabbitMQ',
+      confidence: 'observed',
+    });
+    expect(byId.get(CRON)).toMatchObject({ type: 'job', technology: 'Kubernetes CronJob' });
+    expect(graph.edges.find((edge) => edge.target === CRON)?.confidence).toBe('inferred');
+    expect(JSON.stringify(graph)).not.toContain('api-secrets');
+    expect(JSON.stringify(graph)).not.toContain('npm ci');
+    expect(JSON.stringify(graph)).not.toContain('ci.yml');
+  });
+
   test('the fixture has the expected connections (spec §11)', () => {
     const shown = graph.edges
       .filter((edge) => edge.type !== 'depends-on' || edge.source.startsWith('topic:'))
@@ -131,6 +160,7 @@ describe('system fixture', () => {
       `calls ${WEB} -> ${API} · http-env:NEXT_PUBLIC_API_URL`,
       `consumes ${WORKER} -> topic:bullmq:emails · topic-consume:emails`,
       `contains ${WORKER} -> ${JOB} · job-schedule:0 * * * *`,
+      `contains ${WORKER} -> ${CRON} · job-schedule:30 2 * * *`,
       'depends-on topic:bullmq:emails -> queue:bullmq · topic-broker:bullmq',
       `publishes ${API} -> topic:bullmq:emails · topic-publish:emails`,
     ]);
