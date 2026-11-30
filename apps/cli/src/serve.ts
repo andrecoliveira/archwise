@@ -5,6 +5,7 @@ import {
   type Analyzer,
   type InventoryRequest,
   type InventoryResult,
+  type GraphChanges,
   type RunAnalyzersRequest,
   type SessionService,
   type WorkspaceInventory,
@@ -38,7 +39,11 @@ export interface LiveScanDeps {
       readonly record: ReturnType<typeof scanRecord>;
       readonly graph: ArchitectureGraph;
       readonly analysis: AnalysisResult;
-    }) => { readonly sessions: SessionService | null; readonly notices: readonly string[] };
+    }) => {
+      readonly sessions: SessionService | null;
+      readonly notices: readonly string[];
+      readonly changes?: GraphChanges | null;
+    };
   }>;
   /**
    * A scan error as the terminal prints it (actionable, may name paths) and as the browser shows
@@ -101,13 +106,14 @@ export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise
       new Date().toISOString(),
       deps.analyzers.map((a) => ({ id: a.descriptor.id, version: a.descriptor.version })),
     );
-    const { sessions, notices } = store.record({ record, graph, analysis });
+    const { sessions, notices, changes } = store.record({ record, graph, analysis });
     feed.publish({
       graph,
       stage: 'complete',
       scan: summary,
       excerpts: excerptSource(buildExcerptIndex(graph, result), deps.bytesPerFile),
       sessions,
+      changes: changes ?? null,
     });
     feed.finish({ ok: true });
     return { kind: 'complete', notices };

@@ -113,14 +113,14 @@ test('status and graph follow the feed; the session routes wait for the store', 
   const get = async (path: string) =>
     (await fetch(`${server.address}${path}`, { headers: { cookie } })).json();
   expect(await get('/api/v1/status')).toEqual({
-    graph: { number: 0, stage: 'scanning' },
+    graph: { number: 0, stage: 'scanning', changes: null },
     progress: null,
     done: null,
   });
   feed.report({ phase: 'inventory', listedEntries: 12, repository: 'shop', elapsedMs: 5 });
   feed.publish({ graph: graphOf(['a']), stage: 'packages' });
   expect(await get('/api/v1/status')).toMatchObject({
-    graph: { number: 1, stage: 'packages' },
+    graph: { number: 1, stage: 'packages', changes: null },
     progress: { listedEntries: 12 },
   });
   expect(((await get('/api/v1/graph')) as ArchitectureGraph).nodes).toHaveLength(1);
@@ -144,8 +144,8 @@ test('the event stream replays the latest state, then follows the feed', async (
   }, 50);
   const received = await pending;
   expect(received.map((e) => [e.event, e.data])).toEqual([
-    ['graph', { number: 1, stage: 'packages' }],
-    ['graph', { number: 2, stage: 'complete' }],
+    ['graph', { number: 1, stage: 'packages', changes: null }],
+    ['graph', { number: 2, stage: 'complete', changes: null }],
     ['done', { ok: true }],
   ]);
   const ids = received.map((e) => Number(e.id));

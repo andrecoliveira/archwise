@@ -20,7 +20,7 @@
     data,
     selected = false,
   }: {
-    data: { node?: GraphNode; proposed?: Proposed; animated?: boolean; dimmed?: boolean };
+    data: { node?: GraphNode; proposed?: Proposed; animated?: boolean; dimmed?: boolean; changed?: boolean };
     selected?: boolean;
   } = $props();
 
@@ -67,6 +67,7 @@
     {#if reason}<small class="iso-reason" title={reason}>{reason}</small>{/if}
     {#if status}<small class="iso-status">{status}</small>{/if}
     {#if proposed}<span class="proposed-tag">Proposed</span>{/if}
+    {#if data.changed && !proposed}<span class="changed-tag" title="Added or changed in the last rescan">Changed</span>{/if}
   </div>
   {#if proposed}
     <Handle type="source" position={Position.Right} class="archwise-handle archwise-handle-out"

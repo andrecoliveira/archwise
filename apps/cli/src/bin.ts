@@ -167,6 +167,7 @@ if (command.kind === 'output') {
               });
               return {
                 sessions: runtime.kind === 'ready' ? runtime.service : null,
+                changes: runtime.kind === 'ready' ? runtime.changes : null,
                 notices: [
                   ...runtime.notices,
                   runtime.kind === 'ready'
@@ -286,6 +287,7 @@ if (command.kind === 'output') {
           const server = await startLocalGraphServer(graph, {
             ...(assets ? { webDistPath: assets } : {}),
             sessions: runtime.kind === 'ready' ? runtime.service : null,
+            changes: runtime.kind === 'ready' ? runtime.changes : null,
             scan: scanSummary(result, startedAt),
             excerpts: excerptSource(buildExcerptIndex(graph, result), DEFAULT_BUDGETS.bytesPerFile),
           });

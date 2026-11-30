@@ -99,3 +99,14 @@ test('a selection focus wins over a filter', () => {
   });
   expect(nodes.some((n) => n.data.dimmed)).toBe(false);
 });
+
+test('components the last rescan added or changed are marked', () => {
+  const { nodes } = decorate(NODES, EDGES, {
+    selected: null,
+    focus: true,
+    changed: new Set(['db', 'gone']),
+  });
+  expect(nodes.filter((n) => n.data.changed).map((n) => n.id)).toEqual(['db']);
+  const plain = decorate(NODES, EDGES, { selected: null, focus: true });
+  expect(plain.nodes.some((n) => n.data.changed)).toBe(false);
+});

@@ -1723,6 +1723,19 @@ aside {
   color: var(--ink-2);
 }
 
+/* Added or changed by the last rescan (spec 2026-11-30 §5): a text tag, never the accent. */
+.changed-tag {
+  align-self: flex-start;
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid var(--ink-2);
+  border-radius: 6px;
+  padding: 0 6px;
+  color: var(--ink);
+}
+
 /* Discovered relations: dashed when inferred; accent when focused; the rest dims during focus. */
 .relation {
   fill: none;

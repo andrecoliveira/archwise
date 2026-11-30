@@ -1,4 +1,4 @@
-import type { ArchitectureGraph, SessionService } from '@archwise/application';
+import type { ArchitectureGraph, GraphChanges, SessionService } from '@archwise/application';
 import type { ExcerptSource } from './excerpt-source.js';
 
 /*
@@ -29,11 +29,21 @@ export interface StudioState {
   readonly excerpts?: ExcerptSource;
   /** Null until the store is ready (the complete graph) or when it is disabled. */
   readonly sessions: SessionService | null;
+  /** How this graph differs from the workspace's previous revision; null when unknown. */
+  readonly changes: GraphChanges | null;
 }
+
+/** Change totals as events and the status carry them; the lists are at /api/v1/changes. */
+export type ChangeTotals = GraphChanges['totals'];
 
 export type FeedEvent =
   | { readonly type: 'progress'; readonly progress: ScanProgress }
-  | { readonly type: 'graph'; readonly number: number; readonly stage: GraphStage }
+  | {
+      readonly type: 'graph';
+      readonly number: number;
+      readonly stage: GraphStage;
+      readonly changes: ChangeTotals | null;
+    }
   | { readonly type: 'done'; readonly outcome: ScanOutcome };
 
 export const EMPTY_GRAPH: ArchitectureGraph = Object.freeze({
@@ -49,7 +59,13 @@ export const EMPTY_GRAPH: ArchitectureGraph = Object.freeze({
 export const PROGRESS_INTERVAL_MS = 100;
 
 export class StudioFeed {
-  #state: StudioState = { graph: EMPTY_GRAPH, number: 0, stage: 'scanning', sessions: null };
+  #state: StudioState = {
+    graph: EMPTY_GRAPH,
+    number: 0,
+    stage: 'scanning',
+    sessions: null,
+    changes: null,
+  };
   #progress: ScanProgress | null = null;
   #outcome: ScanOutcome | null = null;
   #listeners = new Set<(event: FeedEvent) => void>();
@@ -73,15 +89,29 @@ export class StudioFeed {
     return () => this.#listeners.delete(listener);
   }
 
-  /** Publishes the next graph; fields not given keep their value except the graph and stage. */
-  publish(update: Omit<StudioState, 'number' | 'sessions'> & { sessions?: SessionService | null }) {
+  /**
+   * Publishes the next graph; fields not given keep their value, except the graph, the stage
+   * and the changes, which belong to one graph.
+   */
+  publish(
+    update: Omit<StudioState, 'number' | 'sessions' | 'changes'> & {
+      sessions?: SessionService | null;
+      changes?: GraphChanges | null;
+    },
+  ) {
     this.#state = {
       ...this.#state,
       ...update,
       sessions: update.sessions === undefined ? this.#state.sessions : update.sessions,
+      changes: update.changes ?? null,
       number: this.#state.number + 1,
     };
-    this.#emit({ type: 'graph', number: this.#state.number, stage: this.#state.stage });
+    this.#emit({
+      type: 'graph',
+      number: this.#state.number,
+      stage: this.#state.stage,
+      changes: this.#state.changes?.totals ?? null,
+    });
   }
 
   /** Records progress; listeners hear at most one event per PROGRESS_INTERVAL_MS. */

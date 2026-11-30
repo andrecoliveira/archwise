@@ -3,7 +3,7 @@
   import { kindLabel, type GraphNode } from './graph-types.js';
   import { confidenceLevel, lineStyle, nodeReasonLine, secondLine } from './claims.js';
 
-  let { data, selected = false }: { data: { node: GraphNode; dimmed?: boolean }; selected?: boolean } = $props();
+  let { data, selected = false }: { data: { node: GraphNode; dimmed?: boolean; changed?: boolean }; selected?: boolean } = $props();
 
   const node = $derived(data.node);
   /** Second line: technology, folder and, in multi-root workspaces, the repository. */
@@ -21,5 +21,6 @@
   <strong class="discovered-label" title={node.label}>{node.label}</strong>
   {#if detail}<small class="discovered-detail" title={detail}>{detail}</small>{/if}
   {#if reason}<small class="discovered-reason" title={reason}>{reason}</small>{/if}
+  {#if data.changed}<span class="changed-tag" title="Added or changed in the last rescan">Changed</span>{/if}
   <Handle type="source" position={Position.Right} class="archwise-handle archwise-handle-out" isConnectable={false} />
 </div>

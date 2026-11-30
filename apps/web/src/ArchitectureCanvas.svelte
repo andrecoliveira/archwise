@@ -53,6 +53,7 @@
     onRestoreFailed = () => {},
     nodeStyle = 'cards',
     filter = null,
+    changed = new Set<string>(),
   }: {
     /** The discovered graph; the Sandbox signature always hashes this full graph. */
     graph: Graph;
@@ -72,6 +73,8 @@
     nodeStyle?: NodeStyle;
     /** A counter filter (spec §5.9): dims what it does not count, in Explore only. */
     filter?: Filter | null;
+    /** Components added or changed by the last rescan, tagged "Changed". */
+    changed?: ReadonlySet<string>;
   } = $props();
   let counter = $state(0);
   // A remount (session switch) must not replay a catalog request the previous canvas handled.
@@ -115,7 +118,7 @@
   }
 
   $effect(() => {
-    const options = { selected: selectedId, focus: mode === 'explore', filter: mode === 'explore' ? filter : null };
+    const options = { selected: selectedId, focus: mode === 'explore', filter: mode === 'explore' ? filter : null, changed };
     untrack(() => {
       const next = decorate(nodes, edges, options);
       nodes = next.nodes;
@@ -378,7 +381,7 @@
       ...item,
       position: previous.get(item.id) ?? item.position,
     }));
-    const decorated = decorate(positioned, links, untrack(() => ({ selected: selectedId, focus: mode === 'explore', filter: mode === 'explore' ? filter : null })));
+    const decorated = decorate(positioned, links, untrack(() => ({ selected: selectedId, focus: mode === 'explore', filter: mode === 'explore' ? filter : null, changed })));
     nodes = decorated.nodes;
     edges = decorated.edges;
     if (mode === 'sandbox') {
@@ -389,7 +392,7 @@
     void layoutNodes(positioned, links, NODE_SIZE[nodeStyle])
       .then((placed) => {
         if (!cancelled && nonce === layoutNonce) {
-          nodes = decorate(placed, untrack(() => edges), untrack(() => ({ selected: selectedId, focus: mode === 'explore', filter: mode === 'explore' ? filter : null }))).nodes;
+          nodes = decorate(placed, untrack(() => edges), untrack(() => ({ selected: selectedId, focus: mode === 'explore', filter: mode === 'explore' ? filter : null, changed }))).nodes;
           if (mode === 'explore') fitTrigger += 1;
           if (mode === 'sandbox') {
             const positions = new Map(placed.map((item) => [item.id, item.position]));

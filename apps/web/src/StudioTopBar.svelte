@@ -11,6 +11,7 @@
     workspace,
     chip,
     scan,
+    changesText = null,
     mode = $bindable<StudioMode>('explore'),
     search = $bindable(''),
     searchInput = $bindable<HTMLInputElement | null>(null),
@@ -25,6 +26,8 @@
     workspace: string;
     chip: Chip;
     scan: ScanSummaryView | null;
+    /** "Since the previous revision: …", or null. */
+    changesText?: string | null;
     mode: StudioMode;
     search: string;
     searchInput?: HTMLInputElement | null;
@@ -49,7 +52,7 @@
     <strong>Archwise</strong>
     <span class="topbar-workspace" title={workspace}>/ <span>{workspace}</span></span>
   </div>
-  <RevisionChip {chip} {scan} />
+  <RevisionChip {chip} {scan} {changesText} />
   <div class="topbar-modes" role="group" aria-label="Studio mode">
     <button type="button" aria-pressed={mode === 'explore'} onclick={() => (mode = 'explore')}>Explore</button>
     <button type="button" aria-pressed={mode === 'sandbox'} onclick={() => (mode = 'sandbox')}>Sandbox</button>

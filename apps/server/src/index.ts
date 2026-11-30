@@ -14,6 +14,7 @@ export {
   EMPTY_GRAPH,
   PROGRESS_INTERVAL_MS,
   StudioFeed,
+  type ChangeTotals,
   type FeedEvent,
   type GraphStage,
   type ScanOutcome,

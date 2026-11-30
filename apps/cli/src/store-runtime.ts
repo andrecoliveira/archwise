@@ -7,6 +7,7 @@ import {
   SessionService,
   diffGraphs,
   workspaceKey,
+  type GraphChanges,
   type RunAnalyzersRequest,
   type DiscoveryInput,
   type AnalysisResult,
@@ -24,6 +25,8 @@ export type StoreRuntime =
       readonly service: SessionService;
       readonly store: OpenedStore;
       readonly notices: readonly string[];
+      /** Against the previous revision; null for the first one. */
+      readonly changes: GraphChanges | null;
     };
 
 export interface PrepareStoreOptions {
@@ -165,7 +168,8 @@ export function recordDiscovery(
   try {
     const previous = store.revisions.latest(opened.workspaceId);
     const previousView = previous === null ? null : parseView(previous.view);
-    const changes = diffGraphs(previousView, options.graph).totals;
+    const diff = previous === null ? null : diffGraphs(previousView, options.graph);
+    const changes = diff?.totals ?? { added: 0, removed: 0, changed: 0 };
     const runs = options.analysis?.runs;
     const analyses =
       runs === undefined
@@ -197,7 +201,7 @@ export function recordDiscovery(
     const service = recorded.value;
     if (analyses && analyses.total > 0) notices.push(analysesLine(analyses));
     notices.push(revisionLine(service.currentRevisionId, previous?.id ?? null, changes));
-    return { kind: 'ready', service, store, notices };
+    return { kind: 'ready', service, store, notices, changes: diff };
   } catch (error) {
     store.close();
     if (error instanceof RevisionInvalidError) {
