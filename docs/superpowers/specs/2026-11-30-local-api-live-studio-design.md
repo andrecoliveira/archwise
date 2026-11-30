@@ -122,6 +122,14 @@ Three pull requests, each shippable:
 2. **5b: live scans.** Events, the start-before-scan flow, the partial graph and the Studio status.
 3. **5c: large graphs and accessibility.** Grouping, viewport rendering, the performance budget and the accessibility checks. It closes the Phase 5 exit gate.
 
+## 8a. Changes during 5b (2026-11-30)
+
+- **Status endpoint and first stage.** `GET /api/v1/status` returns the latest state. The Studio reads it first and falls back to loading the graph once when the server is older. The feed starts at stage `scanning` with an empty graph, number 0.
+- **Heartbeat.** It is a `ping` event, not an SSE comment, because comments never reach `EventSource` listeners.
+- **`--resume`.** It keeps the scan-first flow, because it needs the store before serving.
+- **Unusable data directory.** It still stops `--serve` before anything opens. A store probe, which never touches a data directory inside an analyzed root, does that.
+- **Browser smoke.** It waits for `load`, not `networkidle`, because an open event stream keeps the network busy.
+
 ## 9. Exit-gate mapping
 
 | Exit criterion | How |
