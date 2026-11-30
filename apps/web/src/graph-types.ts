@@ -72,6 +72,30 @@ export interface GraphNode {
   /** External systems only: what it is for (`payments`, `email`, …). */
   readonly category?: string;
   readonly properties?: readonly GraphProperty[];
+  /** Routes the source declares, as the file states them. */
+  readonly routes?: readonly GraphRoute[];
+  /** Environment variable names the source reads; never values. */
+  readonly envNames?: readonly GraphEnvName[];
+  /** Outbound HTTP calls no rule resolved; targets masked by the server. */
+  readonly outboundCalls?: readonly GraphOutboundCall[];
+}
+
+export interface GraphRoute {
+  readonly method: string;
+  readonly path: string;
+  readonly framework: string;
+  readonly evidence: GraphEvidence;
+}
+
+export interface GraphEnvName {
+  readonly name: string;
+  readonly evidence: GraphEvidence;
+}
+
+export interface GraphOutboundCall {
+  readonly method: string | null;
+  readonly target: string;
+  readonly evidence: GraphEvidence;
 }
 
 /** A System-view relation drawn across hidden libraries (spec §5.8); browser-side only. */
@@ -169,6 +193,22 @@ function isProperty(value: unknown): boolean {
   );
 }
 
+const listOf = (value: unknown, item: (entry: Record<string, unknown>) => boolean): boolean =>
+  value === undefined ||
+  (Array.isArray(value) &&
+    value.every((entry: unknown) => isRecord(entry) && isEvidence(entry.evidence) && item(entry)));
+
+const isSourceFields = (value: Record<string, unknown>): boolean =>
+  listOf(
+    value.routes,
+    (entry) => isString(entry.method) && isString(entry.path) && isString(entry.framework),
+  ) &&
+  listOf(value.envNames, (entry) => isString(entry.name)) &&
+  listOf(
+    value.outboundCalls,
+    (entry) => (entry.method === null || isString(entry.method)) && isString(entry.target),
+  );
+
 function isRepository(value: unknown): boolean {
   return value === undefined || (isRecord(value) && isString(value.id) && isString(value.label));
 }
@@ -190,7 +230,8 @@ function isNode(value: unknown): boolean {
     isRepository(value.repository) &&
     (value.category === undefined || isString(value.category)) &&
     (value.properties === undefined ||
-      (Array.isArray(value.properties) && value.properties.every(isProperty)))
+      (Array.isArray(value.properties) && value.properties.every(isProperty))) &&
+    isSourceFields(value)
   );
 }
 

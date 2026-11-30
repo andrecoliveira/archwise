@@ -11,7 +11,7 @@ Every entry point works with `--json`, `--graph`, `--sessions` and `--serve`. Ea
 
 ## Safe inventory
 
-The scan runs through `@archwise/discovery`. It lists files without reading them. It reads only `package.json` manifests and `.gitignore` files, both within the byte budgets.
+The scan runs through `@archwise/discovery`. It lists files without reading them. It reads only `package.json` manifests, `.gitignore` files and the input files analyzers declare, all within the byte budgets.
 
 **Ignore precedence,** highest first:
 
@@ -32,6 +32,9 @@ The scan runs through `@archwise/discovery`. It lists files without reading them
 | Bytes per read file | 1 MiB |
 | Total bytes read | 64 MiB |
 | Wall-clock time | 60 s |
+| Source files (analyzer inputs matched by extension) | 5,000 files and 32 MiB |
+
+**The source budget is separate.** Inputs of source analyzers (`.ts`, `.js` and the other script extensions, declared with `inputs.source`) are charged to the source budget, never to the total byte budget, so source can never starve manifests, Compose or Prisma. Files are taken in walk order: roots in ID order, then paths in alphabetical order. Once a source file does not fit, it and every later source file are recorded unread with the problem `budget`, which the analyzer reports as a `budget` gap. The scan is **not** truncated. Every other input, such as Compose files, `pnpm-workspace.yaml` and `*.prisma`, stays under the inventory budgets.
 
 When a budget runs out, the scan keeps what it found and marks itself truncated with the budget's name. The depth budget skips only the directories below it, and the scan continues elsewhere. The CLI prints `Scan truncated: <budget> budget reached. Results are partial.` The Studio shows the same line as a diagnostic, and the graph revision is `partial`. A time-truncated scan may differ from run to run. Any other scan of unchanged files gives the same result.
 
@@ -51,6 +54,7 @@ When a budget runs out, the scan keeps what it found and marks itself truncated 
 | `special-file` | a socket, FIFO or device |
 | `budget-exhausted` | not reached because a budget ran out |
 | `unsupported-name` | a name that cannot be a portable relative path, such as a backslash in a POSIX name |
+| `excluded-input` | a source file an analyzer excludes (tests, type declarations, minified files), skipped without reading |
 
 **Manifests** carry a SHA-256 of their bytes in `--json`. Package and dependency names are redacted ([Security](security.md#redaction-at-the-discovery-boundary)).
 
@@ -128,9 +132,13 @@ The large tree exceeds the default entries budget, so the benchmark raises that 
 
 ## Architecture analyzers
 
-Phase 4 turns the inventory into a system-level graph ([spec](superpowers/specs/2026-11-23-architecture-discovery-design.md)). PR 1 of 3 is implemented: package roles, workspace membership, Docker Compose and Prisma. Source analysis of TypeScript and JavaScript (PR 2) and deployment manifests (PR 3) are not implemented yet.
+Phase 4 turns the inventory into a system-level graph ([spec](superpowers/specs/2026-11-23-architecture-discovery-design.md)). Implemented so far:
+- PR 1: package roles, workspace membership, Docker Compose and Prisma;
+- PR 2a: source analysis of TypeScript and JavaScript for imports, routes, environment variable names and outbound HTTP calls ([spec](superpowers/specs/2026-11-24-source-analysis-design.md)).
 
-**Contract.** An analyzer implements `Analyzer` from `@archwise/application`. It is a pure, synchronous function that receives the text of the files it declares, by base name (one `*` wildcard allowed, as in `compose.*.yaml`) or name suffix, plus the repository's parsed `package.json` files. It returns facts, coverage gaps and a `complete` or `partial` status. Analyzers never touch the filesystem or execute anything. A boundary rule forbids Node built-ins in `@archwise/analyzers`. `packages/test-fixtures/src/demo-analyzer.ts` shows that an analyzer can be written outside the core with only the public contract.
+Not implemented yet: call resolution into `calls` edges, queue topics and scheduled jobs (PR 2b), and deployment manifests (PR 3).
+
+**Contract.** An analyzer implements `Analyzer` from `@archwise/application`. It is a pure, synchronous function that receives the text of the files it declares, by base name (one `*` wildcard allowed, as in `compose.*.yaml`) or name suffix, plus the repository's parsed `package.json` files. It may also declare `inputs.exclude`: name patterns (any number of `*`) and directory names whose extension-matched files discovery skips unread. It returns facts, coverage gaps, a `complete` or `partial` status and, optionally, `counts` of what it did not list (`skipped-outside-package`, `dynamic-target`). Analyzers never touch the filesystem or execute anything. A boundary rule forbids Node built-ins in `@archwise/analyzers`. `packages/test-fixtures/src/demo-analyzer.ts` shows that an analyzer can be written outside the core with only the public contract.
 
 **Isolation.** The runner calls each analyzer once per repository, in ID order, with a time budget and a file budget. An analyzer fails for a repository when it throws, returns output that fails the fact schema, or finishes after its deadline. Its findings for that repository are then discarded, its coverage is `failed`, and the Studio shows `Analyzer failed: <id> in <repository>. Its findings were discarded.` Every other analyzer's findings, and every package, are kept.
 
@@ -142,6 +150,7 @@ Phase 4 turns the inventory into a system-level graph ([spec](superpowers/specs/
 | `node-workspace` | 1.0.0 | `pnpm-workspace.yaml`; `nx.json`, `project.json`, `lerna.json` as gaps | packages outside the declared workspace |
 | `docker-compose` | 1.1.0 | `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`; `compose.<name>.yaml` and `docker-compose.<name>.yml` variants as gaps | Compose services, images, `depends_on` and the allowlisted properties, with line ranges |
 | `prisma-schema` | 1.0.0 | `*.prisma` | the `datasource` provider |
+| `ts-source` | 1.0.0 | `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, except `*.d.ts`, `*.min.js`, `*.test.*`, `*.spec.*` and anything under `__tests__/`, `__mocks__/` or `e2e/` | imports of workspace packages, routes, outbound HTTP calls and environment variable names, with line ranges |
 
 The catalogs of frameworks, client libraries and container images live in `packages/analyzers/src/catalog.ts`. Each external-system entry has a **category**: `payments` (Stripe), `email` (SendGrid, Resend), `storage` (Amazon S3), `monitoring` (Sentry), `ai` (OpenAI, Anthropic) or `other` (Twilio, Firebase, Slack); `auth` is reserved. The category reaches the view graph as the node's optional `category`. The Studio uses it to choose the piece (Stripe is a payments terminal) and for the summary line ("Payments API").
 
@@ -157,6 +166,22 @@ The catalogs of frameworks, client libraries and container images live in `packa
 - `depends_on`, in list or map form, becomes `observed` edges.
 - **Properties** ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). The values of `image`, the `build` context, published `ports` (host and container numbers only; interpolated parts are dropped) and `depends_on` attach to the component the service resolves to, each with its line evidence. They are masked (credentials in URLs, values of keys named like passwords, secrets, tokens or keys) and shown under the inspector's **Details**.
 - Override and environment variants (`compose.<name>.yaml`, `compose.<name>.yml`, `docker-compose.<name>.yaml` and `docker-compose.<name>.yml`, such as `docker-compose.override.yml` or `compose.prod.yaml`) are the gap `unsupported`: they are listed under "Not analyzed", never merged.
+
+**Source analysis (TypeScript and JavaScript).** Each file is parsed as syntax with `ts.createSourceFile` alone: no program, no type checker, no `tsconfig`, nothing executed ([ADR 0007](decisions/0007-parser-dependencies.md)). The script kind follows the extension, so JSX in a `.js` file parses.
+- **Ownership.** A file belongs to the package whose directory is its nearest ancestor. A file under no package is skipped and counted.
+- **Literal rules.** A value counts only when it is a string literal or a template literal with no substitution. For URLs, a template also counts when its text before the first `${` is not empty, or when it starts from `process.env.NAME` or `import.meta.env.NAME`. Anything else is a computed target: it draws nothing and is counted per package.
+- **Imports.** `import … from 'x'`, `export … from 'x'`, `import('x')`, `require('x')` and `import x = require('x')`, where `x` is a workspace package name or `name/subpath`, become an `observed` `depends-on` relation with the reason `source-import:<specifier>` and the statement's lines. It merges into the declared dependency edge when there is one. Type-only imports, relative paths, external packages and imports of the package itself draw nothing.
+- **Routes,** only in a package that depends on the framework:
+  - Express, Fastify and Koa: `app.get('/p', handler)` and the other methods (`all` is `ANY`), `router.route('/p').post(h)`, and `fastify.route({ method, url })`. A method call counts only on an app or router: a name the file binds to `express()`, `express.Router()`, `fastify()`, `new Koa()` or `new Router()`, or a name such as `app`, `router`, `server`, `fastify`, `instance` or `…Router`. It also needs a handler as its last argument, and calls on `axios` or `ky` are never routes;
+  - NestJS: `@Controller('p')` classes with `@Get('q')`-style methods;
+  - Next.js: `app/**/route.*` files exporting `GET`, `POST` and the other methods, with route groups dropped, and `pages/api/**` files with a default export (method `ANY`).
+
+  Paths normalize `:id`, `[id]`, `{id}` and `${…}` to `:param` and drop a trailing slash. Mount prefixes (`app.use('/api', router)`) are not followed, so a route is listed with the path its file states.
+- **Outbound HTTP calls:** `fetch(url, init)`, `axios.get/post/…(url)`, `axios(url)`, `axios({ url, method })`, `axios.request({ … })`, `ky.get/…(url)` and `ky(url)`. The method comes from the call name or a literal `method` option, otherwise it is unknown. The target keeps its text, with each substitution shown as `${…}` except a leading env name.
+- **Environment variable names:** `process.env.NAME`, `process.env['NAME']`, `import.meta.env.NAME` and `const { NAME } = process.env`. Only names are kept; values are never read.
+- **Gaps.** A file with a syntax error is the gap `invalid-syntax` and yields no facts. A file the parser cannot handle at all, such as extreme nesting, is the gap `unsupported`.
+- **Notes,** counted instead of listed, so thousands of files never flood Scan notes: `<N> files skipped by source analysis (tests, type declarations, minified)`, `<N> source files outside any package` and `<package>: <N> computed targets in imports, routes or calls`. They are `info` diagnostics in the revision (`source-excluded`, `source-outside-package`, `dynamic-target`) and never make it `partial`.
+- **Where facts live.** Routes, env names and calls are listed on their package node as `routes`, `envNames` and `outboundCalls`, in the view graph only, like Compose properties. In PR 2a every call is listed, because none is resolved yet. Call targets drop their query string and fragment (shown as `?…`), lose credentials in URLs, bearer tokens and payment keys, and show a token-like path segment (a webhook or bot token) as `[redacted]`. A relation keeps at most 20 import statements as evidence, the first by file and line, so a package imported in thousands of files stays recordable.
 
 **Merging.** Infrastructure inferred from client libraries attaches to the Compose service of the same technology when the workspace has exactly one. With none, Archwise draws a workspace-wide node such as `datastore:postgresql`. With several, it draws that node, reports `Ambiguous resource: <label> (<candidates>)`, and draws no edge to any of the candidates.
 
@@ -179,11 +204,11 @@ The catalogs of frameworks, client libraries and container images live in `packa
 - `.npmrc` and `.netrc`;
 - anything under `.ssh/`, `.aws/` or `.gnupg/`.
 
-`package.json` stays parsed by discovery. Analyzer input files obey the same per-file and total byte budgets and the binary check as manifests.
+`package.json` stays parsed by discovery. Analyzer input files obey the per-file byte budget and the binary check, like manifests. Source-analyzer inputs use the source budget; every other input shares the total byte budget.
 
-**Output.** `--graph` prints the view graph version 2. Nodes carry `type`, `technology`, `confidence` (`observed` or `inferred`), `reasons`, `outsideWorkspace`, `aliases` and evidence with `lines` and `analyzer`, plus the optional `category` (external systems) and `properties` (Compose values). The graph also has a `gaps` list. Reason codes are `<family>` or `<family>:<parameter>`; the closed list of families is `REASON_CODE_FAMILIES` in `@archwise/application`, and the Studio reads each one as a sentence. `--json` (inventory version 2) is unchanged.
+**Output.** `--graph` prints the view graph version 2. Nodes carry `type`, `technology`, `confidence` (`observed` or `inferred`), `reasons`, `outsideWorkspace`, `aliases` and evidence with `lines` and `analyzer`, plus the optional `category` (external systems), `properties` (Compose values), `routes`, `envNames` and `outboundCalls` (source facts). The graph also has a `gaps` list. Reason codes are `<family>` or `<family>:<parameter>`; the closed list of families is `REASON_CODE_FAMILIES` in `@archwise/application`, and the Studio reads each one as a sentence. `--json` (inventory version 2) keeps its shape and gains the skip reason `excluded-input`.
 
-**Studio.** Explore opens on the **System** view, which hides libraries and packages outside the workspace; "Libraries · N hidden" lists them and offers **All packages**, which shows everything. A relation that runs through hidden libraries is an **indirect relation**, for example `api → PostgreSQL` labelled "depends on · through @app/db". It keeps every step with its own level and reasons, takes the weakest step's confidence, and carries the union of the steps' evidence. With several chains it uses the one with the fewest inferred steps, then the shortest, and lists the others under "Also through …". When nothing is recognized, the Studio opens on All packages and says so. Line style carries confidence: solid Observed, dashed Inferred, dotted Unknown. Every claim shows its level and its reasons as sentences.
+**Studio.** Explore opens on the **System** view, which hides libraries and packages outside the workspace; "Libraries · N hidden" lists them and offers **All packages**, which shows everything. A relation that runs through hidden libraries is an **indirect relation**, for example `api → PostgreSQL` labelled "depends on · through @app/db". It keeps every step with its own level and reasons, takes the weakest step's confidence, and carries the union of the steps' evidence. With several chains it uses the one with the fewest inferred steps, then the shortest, and lists the others under "Also through …". When nothing is recognized, the Studio opens on All packages and says so. Line style carries confidence: solid Observed, dashed Inferred, dotted Unknown. Every claim shows its level and its reasons as sentences. The inspector's **Details** tab lists **Routes** (with the hint "Paths as the file states them; a router may be mounted under a prefix."), **Environment variables** and **Calls not resolved**, each item with its file and line. In Scan notes, a gap reason with more than 10 files reads as one line, such as "1,204 files — not analyzed: the analyzer ran out of budget", which expands to the list.
 
 ## Repository detection
 

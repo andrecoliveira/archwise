@@ -4,7 +4,13 @@ import { BUILTIN_ANALYZERS } from '../src/index.js';
 
 test('BUILTIN_ANALYZERS are sorted, unique and versioned semver', () => {
   const ids = BUILTIN_ANALYZERS.map((analyzer) => analyzer.descriptor.id);
-  expect(ids).toEqual(['docker-compose', 'node-roles', 'node-workspace', 'prisma-schema']);
+  expect(ids).toEqual([
+    'docker-compose',
+    'node-roles',
+    'node-workspace',
+    'prisma-schema',
+    'ts-source',
+  ]);
   for (const analyzer of BUILTIN_ANALYZERS) {
     expect(analyzer.descriptor.version).toMatch(/^\d+\.\d+\.\d+$/);
   }
@@ -26,6 +32,11 @@ test('the built-in inputs are the exact sorted union', () => {
       'pnpm-workspace.yaml',
       'project.json',
     ],
-    extensions: ['.prisma'],
+    extensions: ['.cjs', '.cts', '.js', '.jsx', '.mjs', '.mts', '.prisma', '.ts', '.tsx'],
+    sourceExtensions: ['.cjs', '.cts', '.js', '.jsx', '.mjs', '.mts', '.ts', '.tsx'],
+    exclude: {
+      names: ['*.d.ts', '*.min.js', '*.spec.*', '*.test.*'],
+      directories: ['__mocks__', '__tests__', 'e2e'],
+    },
   });
 });

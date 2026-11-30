@@ -17,6 +17,7 @@ export const SKIP_REASONS = [
   'special-file',
   'budget-exhausted',
   'unsupported-name',
+  'excluded-input',
 ] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
 
@@ -28,6 +29,9 @@ export interface InventoryBudgets {
   readonly bytesPerFile: number;
   readonly bytesTotal: number;
   readonly timeMs: number;
+  /** Extension-matched analyzer inputs, workspace-wide; never truncates the inventory. */
+  readonly inputFiles: number;
+  readonly inputBytes: number;
 }
 
 export const DEFAULT_BUDGETS: InventoryBudgets = Object.freeze({
@@ -36,6 +40,8 @@ export const DEFAULT_BUDGETS: InventoryBudgets = Object.freeze({
   bytesPerFile: 1_048_576,
   bytesTotal: 67_108_864,
   timeMs: 60_000,
+  inputFiles: 5_000,
+  inputBytes: 33_554_432,
 });
 
 export interface InventoryRepository {
@@ -79,13 +85,21 @@ export interface InventoryFile {
   readonly path: string;
   /** UTF-8 text; null when `problem` is set. */
   readonly text: string | null;
-  readonly problem: 'too-large' | 'binary' | 'unreadable' | null;
+  /** `budget`: an extension-matched input past the source budget, never read. */
+  readonly problem: 'too-large' | 'binary' | 'unreadable' | 'budget' | null;
 }
 
 /** Files analyzers declare; matched by exact base name or name suffix. */
 export interface InventoryInputs {
   readonly fileNames: readonly string[];
   readonly extensions: readonly string[];
+  /** Extensions of source-code inputs: charged to the source budget, subject to `exclude`. */
+  readonly sourceExtensions?: readonly string[];
+  /** Source files to skip unread, counted as `excluded-input`. */
+  readonly exclude?: {
+    readonly names: readonly string[];
+    readonly directories: readonly string[];
+  };
 }
 
 export interface SkipSummary {

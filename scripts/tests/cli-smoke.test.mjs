@@ -203,7 +203,9 @@ test('--graph on the system fixture prints a version 2 graph with a frontend, a 
     assert.ok(graph.nodes.some((n) => n.type === 'frontend'));
     assert.ok(graph.nodes.some((n) => n.type === 'service'));
     assert.ok(graph.nodes.some((n) => n.id === 'compose:compose.yaml#db'));
-    assert.doesNotMatch(run.stdout, /secret|DATABASE_URL|example-only/);
+    assert.doesNotMatch(run.stdout, /secret|postgres:\/\/|example-only/);
+    // DATABASE_URL appears once, as the API's env name from source; `.env` is never read.
+    assert.equal(run.stdout.split('DATABASE_URL').length - 1, 1);
   } finally {
     await fixture.dispose();
   }

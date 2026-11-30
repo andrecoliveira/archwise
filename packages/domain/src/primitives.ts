@@ -168,6 +168,30 @@ export function maskSecretsInValue(value: string): string {
     .replace(URL_CREDENTIALS, '$1[redacted]@');
 }
 
+/** A path segment that reads like a credential: long, no dots, letters and digits mixed. */
+const TOKEN_SEGMENT = /^[A-Za-z0-9_~:-]{20,}$/;
+
+/**
+ * Masks a URL as written in source before it is stored: the query string and fragment are
+ * dropped (`?…`, `#…`), credentials and tokens are masked as in `maskSecretsInValue`, and a
+ * path segment that reads like a credential (a webhook or bot token) becomes `[redacted]`.
+ * Linear time.
+ */
+export function maskUrlText(value: string): string {
+  const cut = value.search(/[?#]/);
+  const head = cut === -1 ? value : value.slice(0, cut);
+  const tail = cut === -1 ? '' : `${value[cut]}…`;
+  const masked = maskSecretsInValue(head)
+    .split('/')
+    .map((segment) =>
+      TOKEN_SEGMENT.test(segment) && /\d/.test(segment) && /[A-Za-z]/.test(segment)
+        ? '[redacted]'
+        : segment,
+    )
+    .join('/');
+  return masked + tail;
+}
+
 /**
  * Masks configuration values and excerpt lines before they are shown or stored: everything
  * `maskSecretsInValue` masks, the value of any key named like a password, secret, token, key,

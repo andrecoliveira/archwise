@@ -14,6 +14,42 @@ export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 export const COMPOSE_PROPERTY_NAMES = ['image', 'build', 'ports', 'depends_on'] as const;
 export type ComposePropertyName = (typeof COMPOSE_PROPERTY_NAMES)[number];
 
+export const ROUTE_METHODS = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+  'ANY',
+] as const;
+export type RouteMethod = (typeof ROUTE_METHODS)[number];
+
+export const CALL_TARGET_KINDS = ['relative', 'absolute', 'env'] as const;
+export type CallTargetKind = (typeof CALL_TARGET_KINDS)[number];
+
+export interface CallTarget {
+  readonly kind: CallTargetKind;
+  /** Absolute URLs only: the host name, without port or credentials. */
+  readonly host: string | null;
+  /** Env-prefixed URLs only: the variable name the URL starts from. */
+  readonly env: string | null;
+  /** Normalized path (see `normalizeRoutePath` in the analyzer). */
+  readonly path: string;
+}
+
+/** What an analyzer counts instead of listing (spec §8). */
+export const COUNT_CODES = ['skipped-outside-package', 'dynamic-target'] as const;
+export type CountCode = (typeof COUNT_CODES)[number];
+
+export interface AnalyzerCount {
+  readonly code: CountCode;
+  /** Repository-relative manifest path, or null when no package owns what was counted. */
+  readonly package: string | null;
+  readonly count: number;
+}
+
 export const FACT_CONFIDENCES = ['observed', 'inferred'] as const;
 export type FactConfidence = (typeof FACT_CONFIDENCES)[number];
 
@@ -85,6 +121,32 @@ export type Fact =
       readonly evidence: readonly FactEvidence[];
     }
   | {
+      /** A route the package's source declares, as the file states it. */
+      readonly type: 'route';
+      readonly package: string;
+      readonly method: RouteMethod;
+      readonly path: string;
+      readonly framework: string;
+      readonly evidence: readonly FactEvidence[];
+    }
+  | {
+      /** An outbound HTTP call with a literal target (spec §5.2). */
+      readonly type: 'http-call';
+      readonly package: string;
+      readonly method: string | null;
+      readonly target: CallTarget;
+      /** The target as written, `${…}` for substitutions except a leading env name. */
+      readonly text: string;
+      readonly evidence: readonly FactEvidence[];
+    }
+  | {
+      /** An environment variable name the source reads. Never its value. */
+      readonly type: 'env-reference';
+      readonly package: string;
+      readonly name: string;
+      readonly evidence: readonly FactEvidence[];
+    }
+  | {
       readonly type: 'relation';
       readonly kind: 'depends-on';
       readonly from: FactRef;
@@ -134,6 +196,20 @@ export interface AnalyzerDescriptor {
     readonly fileNames: readonly string[];
     /** Name suffixes such as '.prisma'. */
     readonly extensions: readonly string[];
+    /**
+     * True for source-code analyzers: their extension-matched inputs are charged to the
+     * workspace source budget, which never truncates the inventory. Other inputs stay on the
+     * inventory budget, so source can never starve them.
+     */
+    readonly source?: boolean;
+    /**
+     * Extension-matched files discovery skips unread: base-name patterns (any number of `*`,
+     * see `matchesExcludeName`) and directory names anywhere on the path.
+     */
+    readonly exclude?: {
+      readonly names: readonly string[];
+      readonly directories: readonly string[];
+    };
   };
   readonly budget: { readonly timeMs: number; readonly maxFiles: number };
 }
@@ -153,6 +229,8 @@ export interface AnalyzerOutput {
   readonly status: 'complete' | 'partial';
   readonly facts: readonly Fact[];
   readonly gaps: readonly CoverageGap[];
+  /** Optional; older analyzers omit it. */
+  readonly counts?: readonly AnalyzerCount[];
 }
 
 export interface Analyzer {
@@ -171,6 +249,41 @@ export function matchesInputName(name: string, pattern: string): boolean {
   const suffix = pattern.slice(star + 1);
   return (
     name.length > prefix.length + suffix.length && name.startsWith(prefix) && name.endsWith(suffix)
+  );
+}
+
+/**
+ * True when a base name matches an exclusion pattern. Each `*` matches one or more characters;
+ * the parts between stars must appear in order, anchored at both ends. Linear time.
+ */
+export function matchesExcludeName(name: string, pattern: string): boolean {
+  const parts = pattern.split('*');
+  if (parts.length === 1) return name === pattern;
+  const first = parts[0]!;
+  const last = parts[parts.length - 1]!;
+  if (!name.startsWith(first)) return false;
+  // Each star consumes at least one character.
+  let at = first.length;
+  const end = name.length - last.length;
+  for (let index = 1; index < parts.length - 1; index += 1) {
+    const found = name.indexOf(parts[index]!, at + 1);
+    if (found === -1) return false;
+    at = found + parts[index]!.length;
+  }
+  return end >= at + 1 && name.endsWith(last);
+}
+
+/** True when a path is excluded by a descriptor's `inputs.exclude`. */
+export function isExcludedInput(
+  path: string,
+  exclude: AnalyzerDescriptor['inputs']['exclude'],
+): boolean {
+  if (exclude === undefined) return false;
+  const segments = path.split('/');
+  const name = segments[segments.length - 1]!;
+  return (
+    exclude.names.some((pattern) => matchesExcludeName(name, pattern)) ||
+    segments.slice(0, -1).some((segment) => exclude.directories.includes(segment))
   );
 }
 
@@ -240,6 +353,29 @@ function isRef(value: unknown): boolean {
   return false;
 }
 
+function isCallTarget(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasKeys(value, ['kind', 'host', 'env', 'path']) &&
+    oneOf(value.kind, CALL_TARGET_KINDS) &&
+    (value.host === null || isString(value.host)) &&
+    (value.env === null || isString(value.env)) &&
+    isString(value.path)
+  );
+}
+
+/** Strict structural check of one analyzer count. */
+export function isAnalyzerCount(value: unknown): value is AnalyzerCount {
+  return (
+    isRecord(value) &&
+    hasKeys(value, ['code', 'package', 'count']) &&
+    oneOf(value.code, COUNT_CODES) &&
+    (value.package === null || isString(value.package)) &&
+    Number.isInteger(value.count) &&
+    (value.count as number) >= 0
+  );
+}
+
 /** Strict structural check of one fact: exact keys, enum values and evidence shapes. */
 export function isFact(value: unknown): value is Fact {
   if (!isRecord(value) || !isEvidenceList(value.evidence)) return false;
@@ -304,6 +440,28 @@ export function isFact(value: unknown): value is Fact {
         isString(value.package) &&
         isString(value.technology) &&
         isString(value.label)
+      );
+    case 'route':
+      return (
+        hasKeys(value, ['type', 'package', 'method', 'path', 'framework', 'evidence']) &&
+        isString(value.package) &&
+        oneOf(value.method, ROUTE_METHODS) &&
+        isString(value.path) &&
+        isString(value.framework)
+      );
+    case 'http-call':
+      return (
+        hasKeys(value, ['type', 'package', 'method', 'target', 'text', 'evidence']) &&
+        isString(value.package) &&
+        (value.method === null || isString(value.method)) &&
+        isCallTarget(value.target) &&
+        isString(value.text)
+      );
+    case 'env-reference':
+      return (
+        hasKeys(value, ['type', 'package', 'name', 'evidence']) &&
+        isString(value.package) &&
+        isString(value.name)
       );
     case 'relation':
       return (

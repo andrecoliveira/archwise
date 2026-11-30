@@ -56,6 +56,18 @@ const DIAGNOSTIC_CODES: readonly [prefix: string, code: string][] = [
   ['Repository not scanned', 'budget-exhausted'],
 ];
 
+/** Source-analysis counts (spec 2026-11-24 §8): informational, never a partial revision. */
+const NOTE_CODES: readonly [pattern: RegExp, code: string][] = [
+  [
+    /^[\d,]+ files? skipped by source analysis \(tests, type declarations, minified\)$/,
+    'source-excluded',
+  ],
+  [/^[\d,]+ source files? outside any package$/, 'source-outside-package'],
+  [/: [\d,]+ computed targets? in imports, routes or calls$/, 'dynamic-target'],
+];
+const noteCode = (message: string): string | null =>
+  NOTE_CODES.find(([pattern]) => pattern.test(message))?.[1] ?? null;
+
 const GAP_CODES: Readonly<Record<GapReason, string>> = {
   unsupported: 'unsupported-input',
   'invalid-syntax': 'invalid-syntax',
@@ -247,7 +259,8 @@ export function buildGraphRevision(
   });
 
   // Warnings: stable codes for the Studio's diagnostic texts.
-  const codes = [...new Set(graph.diagnostics.map(diagnosticCode))].sort();
+  const warnings = graph.diagnostics.filter((message) => noteCode(message) === null);
+  const codes = [...new Set(warnings.map(diagnosticCode))].sort();
   const diagnostics: Diagnostic[] = codes.map((code) => ({
     id: `diag-${code}`,
     severity: 'warning',
@@ -261,6 +274,10 @@ export function buildGraphRevision(
     if (!list.some((r) => r.kind === reference.kind && r.id === reference.id)) list.push(reference);
     info.set(code, list);
   };
+  for (const message of graph.diagnostics) {
+    const code = noteCode(message);
+    if (code !== null && !info.has(code)) info.set(code, []);
+  }
   for (const gap of analysis.gaps) {
     const id = `ev-${shortHash(`gap:${gap.analyzerId}:${gap.reason}:${gap.repositoryId}:${gap.path}`)}`;
     evidence.set(id, {
@@ -293,7 +310,7 @@ export function buildGraphRevision(
   const unreached = scan.repositories.some((r) => r.reached === false);
   const analysisIncomplete = analysis.coverage.some((c) => c.status !== 'complete');
   const status: GraphRevision['status'] =
-    graph.diagnostics.length === 0 && scan.truncated === null && !unreached && !analysisIncomplete
+    warnings.length === 0 && scan.truncated === null && !unreached && !analysisIncomplete
       ? 'complete'
       : 'partial';
 

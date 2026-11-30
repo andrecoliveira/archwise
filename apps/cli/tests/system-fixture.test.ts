@@ -113,16 +113,43 @@ describe('system fixture', () => {
     ).toBe(true);
   });
 
-  test('a complete scan has no diagnostics and no gaps', () => {
-    expect(graph.diagnostics).toEqual([]);
+  test('a complete scan has only the source notes and no gaps', () => {
+    expect(graph.diagnostics).toEqual([
+      '1 file skipped by source analysis (tests, type declarations, minified)',
+      '@shop/worker: 1 computed target in imports, routes or calls',
+    ]);
     expect(graph.gaps).toEqual([]);
   });
 
-  test('the graph contains no secret', () => {
+  test('the source facts land on their components', () => {
+    const byId = new Map(graph.nodes.map((node) => [node.id, node]));
+    const api = byId.get('package:apps/api/package.json')!;
+    expect(
+      api.routes?.map(
+        (r) => `${r.method} ${r.path} · ${r.evidence.path}:${r.evidence.lines?.start}`,
+      ),
+    ).toEqual([
+      'GET /orders · apps/api/src/server.ts:5',
+      'POST /orders · apps/api/src/server.ts:6',
+    ]);
+    expect(api.envNames?.map((e) => e.name)).toEqual(['DATABASE_URL']);
+    const web = byId.get('package:apps/web/package.json')!;
+    expect(web.outboundCalls?.map((c) => c.target)).toEqual(['${NEXT_PUBLIC_API_URL}/orders']);
+    const toDb = graph.edges.find(
+      (edge) =>
+        edge.id === 'dependency:package:apps/api/package.json->package:packages/db/package.json',
+    )!;
+    expect(toDb.reasons).toEqual(['dependency-declared', 'source-import:@shop/db']);
+  });
+
+  test('the graph contains no secret, and env names only as names', () => {
     const text = JSON.stringify(graph);
     expect(text).not.toContain('secret');
-    expect(text).not.toContain('DATABASE_URL');
+    expect(text).not.toContain('postgres://');
     expect(text).not.toContain('example-only');
+    expect(text).not.toContain('server.test.ts');
+    // DATABASE_URL appears only as the API's env name, never from `.env` or a value.
+    expect(text.split('DATABASE_URL').length - 1).toBe(1);
   });
 
   test('two runs are byte-identical', async () => {
@@ -185,6 +212,7 @@ test('every reason the resolver emits belongs to a declared family', async () =>
   );
   const extra = {
     'apps/billing/package.json': `${JSON.stringify({ name: '@shop/billing', dependencies: { pg: '8.0.0', '@sentry/node': '8.0.0' } })}\n`,
+    'apps/billing/src/index.ts': "import { db } from '@shop/db';\n",
   };
   const { fixture, inventory } = await scanFixture({
     ...SYSTEM_FIXTURE,
@@ -251,4 +279,115 @@ test('compose properties attach to the resolved component, masked', async () => 
   } finally {
     await fixture.dispose();
   }
+});
+
+describe('source facts', () => {
+  const SOURCE = {
+    'apps/api/src/app.ts': [
+      '// api entry',
+      'import fastify from "fastify";',
+      "import { db } from '@shop/db';",
+      'const app = fastify();',
+      "app.post('/orders', create);",
+      "app.get('/orders', list);",
+      "app.get('/health', health);",
+      'const url = process.env.DATABASE_URL;',
+      'const { PORT } = process.env;',
+    ].join('\n'),
+    'apps/api/src/hooks.ts': [
+      "fetch('https://user:tok@hooks.example.com/x');",
+      "fetch('https://maps.example.com/v1/geo?api_key=abc123SECRETvalue&q=1');",
+    ].join('\n'),
+    'apps/web/src/api.ts': [
+      "import { db } from '@shop/db';",
+      'export const load = () => fetch(`${process.env.NEXT_PUBLIC_API_URL}/orders`);',
+      "export const save = () => fetch('/orders', { method: 'POST' });",
+    ].join('\n'),
+  };
+  let fixture: Fixture;
+  let graph: ArchitectureGraph;
+  beforeAll(async () => {
+    // The fixture's own source files are left out, so only SOURCE states facts here.
+    const manifestsOnly = Object.fromEntries(
+      Object.entries(SYSTEM_FIXTURE).filter(([path]) => !path.includes('/src/')),
+    );
+    const scanned = await scanFixture({ ...manifestsOnly, ...SOURCE });
+    fixture = scanned.fixture;
+    graph = graphOf(scanned.inventory);
+  });
+  afterAll(async () => fixture.dispose());
+  const node = (id: string) => graph.nodes.find((item) => item.id === id)!;
+  const API = 'package:apps/api/package.json';
+  const WEB = 'package:apps/web/package.json';
+  const DB = 'package:packages/db/package.json';
+
+  test('import relations merge into the declared dependency edge', () => {
+    const matching = graph.edges.filter((edge) => edge.source === API && edge.target === DB);
+    expect(matching.map((edge) => edge.id)).toEqual([`dependency:${API}->${DB}`]);
+    expect(matching[0]!.reasons).toEqual(['dependency-declared', 'source-import:@shop/db']);
+    expect(matching[0]!.evidence).toEqual([
+      {
+        path: 'apps/api/package.json',
+        kind: 'package-dependency',
+        lines: null,
+        analyzer: 'node-manifest',
+      },
+      {
+        path: 'apps/api/src/app.ts',
+        kind: 'source-import',
+        lines: { start: 3, end: 3 },
+        analyzer: 'ts-source',
+      },
+    ]);
+  });
+
+  test('an undeclared import draws an observed depends-on edge', () => {
+    const edge = graph.edges.find((item) => item.source === WEB && item.target === DB)!;
+    expect(edge).toMatchObject({
+      id: `depends-on:${WEB}->${DB}`,
+      confidence: 'observed',
+      reasons: ['source-import:@shop/db'],
+    });
+  });
+
+  test('routes, env names and calls attach to their package', () => {
+    const api = node(API);
+    expect(api.routes?.map((r) => [r.method, r.path, r.framework, r.evidence.lines])).toEqual([
+      ['GET', '/health', 'fastify', { start: 7, end: 7 }],
+      ['GET', '/orders', 'fastify', { start: 6, end: 6 }],
+      ['POST', '/orders', 'fastify', { start: 5, end: 5 }],
+    ]);
+    expect(api.routes?.[0]?.evidence).toEqual({
+      path: 'apps/api/src/app.ts',
+      kind: 'route',
+      lines: { start: 7, end: 7 },
+      analyzer: 'ts-source',
+    });
+    expect(api.envNames?.map((e) => [e.name, e.evidence.path, e.evidence.lines?.start])).toEqual([
+      ['DATABASE_URL', 'apps/api/src/app.ts', 8],
+      ['PORT', 'apps/api/src/app.ts', 9],
+    ]);
+    const web = node(WEB);
+    expect(web.outboundCalls?.map((c) => [c.method, c.target, c.evidence.lines?.start])).toEqual([
+      [null, '${NEXT_PUBLIC_API_URL}/orders', 2],
+      ['POST', '/orders', 3],
+    ]);
+    expect(web.envNames?.map((e) => e.name)).toEqual(['NEXT_PUBLIC_API_URL']);
+    expect(web.routes).toBeUndefined();
+    expect(node(DB).routes).toBeUndefined();
+    expect(node(DB).envNames).toBeUndefined();
+    expect(node(DB).outboundCalls).toBeUndefined();
+    for (const item of [...api.routes!, ...api.envNames!, ...web.outboundCalls!]) {
+      expect(item.evidence.lines).not.toBeNull();
+    }
+  });
+
+  test('outbound call targets are masked', () => {
+    expect(node(API).outboundCalls?.map((c) => c.target)).toEqual([
+      'https://[redacted]@hooks.example.com/x',
+      'https://maps.example.com/v1/geo?…',
+    ]);
+    expect(JSON.stringify(graph)).not.toContain('tok@');
+    expect(JSON.stringify(graph)).not.toContain('abc123SECRETvalue');
+  });
 });

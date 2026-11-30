@@ -158,9 +158,34 @@
         {#each node.aliases as alias (alias)}
           <p class="alias">{aliasSource ? `Also called ${alias} · ${at(aliasSource)}` : `Also called ${alias}`}</p>
         {/each}
+        {#if (node.routes?.length ?? 0) > 0}
+          <h3>Routes</h3>
+          <ul class="source-list source-routes">
+            {#each node.routes ?? [] as route, i (i)}
+              <li><code>{route.method} {route.path}</code> · <span title={evidenceFile(route.evidence)}>{at(route.evidence)}</span></li>
+            {/each}
+          </ul>
+          <p class="quiet">Paths as the file states them; a router may be mounted under a prefix.</p>
+        {/if}
+        {#if (node.envNames?.length ?? 0) > 0}
+          <h3>Environment variables</h3>
+          <ul class="source-list source-env">
+            {#each node.envNames ?? [] as env, i (i)}
+              <li><code>{env.name}</code> · <span title={evidenceFile(env.evidence)}>{at(env.evidence)}</span></li>
+            {/each}
+          </ul>
+        {/if}
+        {#if (node.outboundCalls?.length ?? 0) > 0}
+          <h3>Calls not resolved</h3>
+          <ul class="source-list source-calls">
+            {#each node.outboundCalls ?? [] as call, i (i)}
+              <li><code>{call.method === null ? call.target : `${call.method} ${call.target}`}</code> · <span title={evidenceFile(call.evidence)}>{at(call.evidence)}</span></li>
+            {/each}
+          </ul>
+        {/if}
         {#if node.repository}<p>Repository: {node.repository.label}</p>{/if}
         {#if node.outsideWorkspace}<p>Outside the declared workspace</p>{/if}
-        {#if (node.properties?.length ?? 0) === 0 && node.aliases.length === 0}
+        {#if (node.properties?.length ?? 0) === 0 && node.aliases.length === 0 && (node.routes?.length ?? 0) === 0 && (node.envNames?.length ?? 0) === 0 && (node.outboundCalls?.length ?? 0) === 0}
           <p class="quiet">No configuration values recorded for this component.</p>
         {/if}
       {:else if tab === 'relations'}

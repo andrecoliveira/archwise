@@ -134,5 +134,6 @@ test('with the built-in analyzers, modules and edges keep their Phase 3 revision
     'node-roles',
     'node-workspace',
     'prisma-schema',
+    'ts-source',
   ]);
 });

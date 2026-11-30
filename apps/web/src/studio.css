@@ -1269,6 +1269,25 @@ aside {
   margin: 0;
   overflow-wrap: anywhere;
 }
+.source-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.source-list li {
+  overflow-wrap: anywhere;
+}
+.source-list code {
+  color: var(--ink);
+}
+.gap-group > summary {
+  cursor: pointer;
+}
+.gap-group ul {
+  margin: 4px 0 0;
+}
 .property-source {
   display: inline;
   margin-left: 6px;

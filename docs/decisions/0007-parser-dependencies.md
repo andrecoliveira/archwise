@@ -19,8 +19,11 @@ Both parsers handle untrusted input from analyzed repositories. Neither the Node
   - It parses the YAML 1.2 core schema and does not execute custom tags.
   - Archwise calls `parseDocument` with `schema: 'core'`, `uniqueKeys: true` and `maxAliasCount: 100`. A document with any error or warning is treated as invalid and becomes an `invalid-syntax` coverage gap.
   - Compose `${…}` interpolation is never resolved.
-- **`typescript`, from Phase 4 PR 2,** promoted from a dev dependency to a runtime dependency of `@archwise/analyzers`.
+- **`typescript` (exact version 5.9.3), from Phase 4 PR 2a,** promoted from a dev dependency to a runtime dependency of `@archwise/analyzers`. The `ts-source` analyzer uses it.
   - Only the parser API (`createSourceFile`) is used. There is no program, type checker, `tsconfig` loading or module resolution.
+  - The script kind follows the file extension: `.tsx` and `.jsx` parse as TSX and JSX, `.js`, `.mjs` and `.cjs` as JavaScript (which accepts JSX), and the rest as TypeScript.
+  - A file with any parse diagnostic becomes an `invalid-syntax` gap and yields no facts. Input the parser cannot handle at all, such as extreme nesting, becomes an `unsupported` gap instead of failing the analyzer.
+  - The dependency-cruiser rule `analyzers-inward-only` allows `typescript` next to `yaml`.
   - It is already in the toolchain, is pure JavaScript with no native binaries, and parses TS, TSX, JS and JSX exactly.
 
 ## Consequences

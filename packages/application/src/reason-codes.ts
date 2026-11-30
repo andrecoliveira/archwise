@@ -13,6 +13,7 @@ export const REASON_CODE_FAMILIES = [
   'framework-dependency',
   'manifest-declared',
   'prisma-datasource',
+  'source-import',
 ] as const;
 export type ReasonCodeFamily = (typeof REASON_CODE_FAMILIES)[number];
 

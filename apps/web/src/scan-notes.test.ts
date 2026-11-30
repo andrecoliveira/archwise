@@ -60,3 +60,36 @@ test('no diagnostic is dropped', () => {
   const diagnostics = ['one', 'two', 'three', 'four', 'five'];
   expect(scanNotes(graphOf([], [], { diagnostics })).notes).toEqual(diagnostics);
 });
+
+test('a reason with more than 10 files is one expandable line', () => {
+  const paths = Array.from({ length: 12 }, (_, i) => `src/f${String(i).padStart(2, '0')}.ts`);
+  const view = scanNotes(
+    graphOf([], [], {
+      gaps: [
+        ...[...paths].reverse().map((path) => gap(path, 'budget', 'ts-source')),
+        gap('compose.prod.yaml', 'unsupported'),
+      ],
+    }),
+  );
+  expect(view.gaps).toEqual([
+    { path: '12 files', reason: 'the analyzer ran out of budget', files: paths },
+    { path: 'compose.prod.yaml', reason: 'not supported yet' },
+  ]);
+  expect(view.headline).toBe('13 files not analyzed');
+});
+
+test('ten files of one reason stay listed one by one', () => {
+  const paths = Array.from({ length: 10 }, (_, i) => `src/f${i}.ts`);
+  const view = scanNotes(graphOf([], [], { gaps: paths.map((path) => gap(path, 'budget')) }));
+  expect(view.gaps).toHaveLength(10);
+  expect(view.gaps.every((item) => item.files === undefined)).toBe(true);
+});
+
+test('grouping 50,000 gaps stays fast', () => {
+  const gaps = Array.from({ length: 50000 }, (_, i) => gap(`src/f${i}.ts`, 'budget', 'ts-source'));
+  const started = performance.now();
+  const view = scanNotes(graphOf([], [], { gaps }));
+  expect(performance.now() - started).toBeLessThan(1000);
+  expect(view.gaps).toHaveLength(1);
+  expect(view.gaps[0]!.files).toHaveLength(50000);
+});

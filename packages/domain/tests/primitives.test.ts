@@ -10,6 +10,7 @@ import {
   isValidTimestamp,
   LIMITS,
   maskConfigLines,
+  maskUrlText,
   maskConfigValue,
   maskSecretsInValue,
   redactSensitiveText,
@@ -285,5 +286,36 @@ describe('masking gaps found in review', () => {
       '        [redacted]',
       '      PGUSER: app',
     ]);
+  });
+});
+
+describe('maskUrlText', () => {
+  test.each([
+    [
+      'https://api.example.com/v1/x?api_key=abc123SECRET&password=hunter2',
+      'https://api.example.com/v1/x?…',
+    ],
+    ['${API_URL}/users?key=' + 'AIza' + 'x'.repeat(20), '${API_URL}/users?…'],
+    ['/orders#access_token=abc', '/orders#…'],
+    [
+      // Synthetic, assembled at runtime so secret scanning does not flag it.
+      'https://hooks.' + 'slack.com/services/T0123ABCD/B0456EFGH/' + 'abcDEF123ghiJKL456mnoPQR',
+      'https://hooks.' + 'slack.com/services/T0123ABCD/B0456EFGH/[redacted]',
+    ],
+    [
+      'https://api.' +
+        'telegram.org/bot' +
+        '123456789:' +
+        'AAH' +
+        'x'.repeat(16) +
+        '7z' +
+        '/sendMessage',
+      'https://api.' + 'telegram.org/[redacted]/sendMessage',
+    ],
+    ['https://user:tok@hooks.example.com/x', 'https://[redacted]@hooks.example.com/x'],
+    ['http://api:3000/orders/${…}', 'http://api:3000/orders/${…}'],
+    ['/organizations/members/invitations', '/organizations/members/invitations'],
+  ])('%s', (input, expected) => {
+    expect(maskUrlText(input)).toBe(expected);
   });
 });

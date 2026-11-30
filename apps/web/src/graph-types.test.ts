@@ -157,6 +157,34 @@ test('rejects a non-string excerptId or category', () => {
   expect(isGraph(graphOf([{ ...node, category: 3 as never }]))).toBe(false);
 });
 
+test('graph-types accepts the optional fields and rejects malformed ones', () => {
+  const evidence = {
+    path: 'apps/api/src/app.ts',
+    kind: 'route',
+    lines: { start: 5, end: 5 },
+    analyzer: 'ts-source',
+  };
+  const fields = {
+    routes: [{ method: 'GET', path: '/orders', framework: 'fastify', evidence }],
+    envNames: [{ name: 'PORT', evidence }],
+    outboundCalls: [
+      { method: null, target: '/orders', evidence },
+      { method: 'POST', target: 'http://api/x', evidence },
+    ],
+  };
+  expect(isGraph(graphOf([discoveredNode('api', fields)]))).toBe(true);
+  for (const bad of [
+    { routes: [{ method: 'GET', path: '/orders', framework: 'fastify' }] },
+    { routes: [{ method: 1, path: '/orders', framework: 'fastify', evidence }] },
+    { routes: 'GET /orders' },
+    { envNames: [{ name: 3, evidence }] },
+    { outboundCalls: [{ method: 7, target: '/x', evidence }] },
+    { outboundCalls: [{ method: null, target: null, evidence }] },
+  ]) {
+    expect(isGraph(graphOf([discoveredNode('api', bad as never)]))).toBe(false);
+  }
+});
+
 test('search matches aliases as well as names and technology', () => {
   const node = discoveredNode('package:apps/api/package.json', {
     label: '@shop/api',

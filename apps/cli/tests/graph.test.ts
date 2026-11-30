@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { buildArchitectureGraph, viewNodeId } from '../src/graph.js';
-import type { InventoryManifest, InventoryResult } from '@archwise/application';
+import {
+  EMPTY_ANALYSIS,
+  type AnalysisResult,
+  type InventoryManifest,
+  type InventoryResult,
+} from '@archwise/application';
+import { createRevision } from '@archwise/domain';
+import { buildGraphRevision } from '../src/revision.js';
 import { repository } from './inventory-fixture.js';
 
 const manifest = (
@@ -183,4 +190,98 @@ describe('several roots', () => {
     });
     expect(graph.nodes.every((n) => !('repository' in n))).toBe(true);
   });
+});
+
+describe('source analysis notes', () => {
+  const analysis = (counts: AnalysisResult['counts']): AnalysisResult => ({
+    ...EMPTY_ANALYSIS,
+    counts,
+  });
+  const count = (
+    code: 'skipped-outside-package' | 'dynamic-target',
+    pkg: string | null,
+    n: number,
+  ) => ({ repositoryId: 'repo-root', analyzerId: 'ts-source', code, package: pkg, count: n });
+
+  test('counts become one note per kind', () => {
+    const graph = buildArchitectureGraph(
+      { ...sample, skipped: { 'excluded-input': { count: 312, examples: [] } } },
+      analysis([
+        count('skipped-outside-package', null, 2),
+        count('dynamic-target', 'apps/api/package.json', 4),
+      ]),
+    );
+    expect(graph.diagnostics).toEqual([
+      '2 source files outside any package',
+      '312 files skipped by source analysis (tests, type declarations, minified)',
+      '@demo/api: 4 computed targets in imports, routes or calls',
+    ]);
+  });
+
+  test('notes use the singular for one', () => {
+    const graph = buildArchitectureGraph(
+      { ...sample, skipped: { 'excluded-input': { count: 1, examples: [] } } },
+      analysis([
+        count('skipped-outside-package', null, 1),
+        count('dynamic-target', 'apps/web/package.json', 1),
+      ]),
+    );
+    expect(graph.diagnostics).toEqual([
+      '1 file skipped by source analysis (tests, type declarations, minified)',
+      '1 source file outside any package',
+      '@demo/web: 1 computed target in imports, routes or calls',
+    ]);
+  });
+
+  test('large counts use thousands separators, and zero shows nothing', () => {
+    const graph = buildArchitectureGraph(
+      { ...sample, skipped: { 'excluded-input': { count: 1204, examples: [] } } },
+      analysis([count('dynamic-target', 'apps/api/package.json', 0)]),
+    );
+    expect(graph.diagnostics).toEqual([
+      '1,204 files skipped by source analysis (tests, type declarations, minified)',
+    ]);
+  });
+});
+
+test('a package imported in more than 1,000 files keeps a recordable revision', () => {
+  const facts = Array.from({ length: 1002 }, (_, i) => ({
+    analyzerId: 'ts-source',
+    analyzerVersion: '1.0.0',
+    repositoryId: 'repo-root',
+    fact: {
+      type: 'relation' as const,
+      kind: 'depends-on' as const,
+      from: { package: 'apps/web/package.json' },
+      to: { package: 'apps/api/package.json' },
+      confidence: 'observed' as const,
+      reason: `source-import:@demo/api/sub${i % 3}`,
+      evidence: [
+        {
+          path: `apps/web/src/f${String(i).padStart(4, '0')}.ts`,
+          lines: { start: 1, end: 1 },
+          ruleId: 'source-import',
+        },
+      ],
+    },
+  }));
+  const analysis: AnalysisResult = { ...EMPTY_ANALYSIS, facts };
+  const graph = buildArchitectureGraph(sample, analysis);
+  const edge = graph.edges.find((item) => item.source === 'package:apps/web/package.json')!;
+  const imports = edge.evidence.filter((item) => item.kind === 'source-import');
+  expect(imports).toHaveLength(20);
+  expect(imports[0]!.path).toBe('apps/web/src/f0000.ts');
+  expect(edge.reasons).toContain('source-import:@demo/api/sub2');
+  const revision = buildGraphRevision(
+    graph,
+    sample,
+    {
+      revisionId: 'r',
+      workspaceId: 'w',
+      parentRevisionId: null,
+      createdAt: '2026-11-29T00:00:00.000Z',
+    },
+    analysis,
+  );
+  expect(createRevision(revision).ok).toBe(true);
 });

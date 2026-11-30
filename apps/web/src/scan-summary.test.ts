@@ -64,6 +64,9 @@ test('repository lines show counts or that a budget ran out first', () => {
 test('the skipped line lists reasons in a stable order', () => {
   expect(skippedLine(summary)).toBe('Skipped: ignored-builtin 3, symlink 1');
   expect(skippedLine({ ...summary, skipped: {} })).toBeNull();
+  expect(
+    skippedLine({ ...summary, skipped: { 'aaa-future': 2, 'excluded-input': 5, binary: 1 } }),
+  ).toBe('Skipped: binary 1, excluded-input 5, aaa-future 2');
 });
 
 test('node labels add the repository when there is one', () => {

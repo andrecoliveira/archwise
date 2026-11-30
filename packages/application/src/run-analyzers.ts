@@ -1,9 +1,13 @@
 import { compareCodeUnits } from '@archwise/domain';
 import {
+  isAnalyzerCount,
   isCoverageGap,
+  isExcludedInput,
   isFact,
   matchesInputName,
   type Analyzer,
+  type AnalyzerCount,
+  type CountCode,
   type Fact,
   type GapReason,
   type PackageFact,
@@ -13,7 +17,7 @@ export interface AnalyzerFileCandidate {
   /** Repository-relative, '/'-separated. */
   readonly path: string;
   readonly text: string | null;
-  readonly problem: 'too-large' | 'binary' | 'unreadable' | null;
+  readonly problem: 'too-large' | 'binary' | 'unreadable' | 'budget' | null;
 }
 
 export interface AnalysisRepositoryInput {
@@ -43,10 +47,19 @@ export interface AnalysisGap {
   readonly reason: GapReason;
 }
 
+export interface AnalysisCount {
+  readonly repositoryId: string;
+  readonly analyzerId: string;
+  readonly code: CountCode;
+  readonly package: string | null;
+  readonly count: number;
+}
+
 export interface AnalysisResult {
   readonly facts: readonly AnalysisFact[];
   readonly coverage: readonly AnalysisCoverage[];
   readonly gaps: readonly AnalysisGap[];
+  readonly counts: readonly AnalysisCount[];
   readonly failures: readonly { readonly repositoryId: string; readonly analyzerId: string }[];
 }
 
@@ -54,6 +67,7 @@ export const EMPTY_ANALYSIS: AnalysisResult = Object.freeze({
   facts: [],
   coverage: [],
   gaps: [],
+  counts: [],
   failures: [],
 });
 
@@ -68,10 +82,10 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
 function wants(analyzer: Analyzer, path: string): boolean {
   const name = baseName(path);
-  const { fileNames, extensions } = analyzer.descriptor.inputs;
+  const { fileNames, extensions, exclude } = analyzer.descriptor.inputs;
+  if (fileNames.some((pattern) => matchesInputName(name, pattern))) return true;
   return (
-    fileNames.some((pattern) => matchesInputName(name, pattern)) ||
-    extensions.some((extension) => name.endsWith(extension))
+    extensions.some((extension) => name.endsWith(extension)) && !isExcludedInput(path, exclude)
   );
 }
 
@@ -79,11 +93,24 @@ function wants(analyzer: Analyzer, path: string): boolean {
 export function analyzerInputs(analyzers: readonly Analyzer[]): {
   fileNames: string[];
   extensions: string[];
+  sourceExtensions: string[];
+  exclude: { names: string[]; directories: string[] };
 } {
   const unique = (values: string[]): string[] => [...new Set(values)].sort(compareCodeUnits);
   return {
     fileNames: unique(analyzers.flatMap((a) => [...a.descriptor.inputs.fileNames])),
     extensions: unique(analyzers.flatMap((a) => [...a.descriptor.inputs.extensions])),
+    sourceExtensions: unique(
+      analyzers.flatMap((a) =>
+        a.descriptor.inputs.source === true ? [...a.descriptor.inputs.extensions] : [],
+      ),
+    ),
+    exclude: {
+      names: unique(analyzers.flatMap((a) => [...(a.descriptor.inputs.exclude?.names ?? [])])),
+      directories: unique(
+        analyzers.flatMap((a) => [...(a.descriptor.inputs.exclude?.directories ?? [])]),
+      ),
+    },
   };
 }
 
@@ -91,13 +118,16 @@ function isOutput(value: unknown): value is {
   status: 'complete' | 'partial';
   facts: unknown[];
   gaps: unknown[];
+  counts?: unknown[];
 } {
   if (value === null || typeof value !== 'object') return false;
   const output = value as Record<string, unknown>;
   return (
     (output.status === 'complete' || output.status === 'partial') &&
     Array.isArray(output.facts) &&
-    Array.isArray(output.gaps)
+    Array.isArray(output.gaps) &&
+    (output.counts === undefined ||
+      (Array.isArray(output.counts) && output.counts.every(isAnalyzerCount)))
   );
 }
 
@@ -115,6 +145,7 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
   const facts: AnalysisFact[] = [];
   const coverage: AnalysisCoverage[] = [];
   const gaps: AnalysisGap[] = [];
+  const counts: AnalysisCount[] = [];
   const failures: { repositoryId: string; analyzerId: string }[] = [];
 
   for (const input of request.repositories) {
@@ -134,6 +165,7 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
             path: file.path,
             reason: file.problem ?? 'unreadable',
           });
+          if (file.problem === 'budget') status = 'partial';
         } else if (usable.length >= budget.maxFiles) {
           own.push({ repositoryId, analyzerId, path: file.path, reason: 'budget' });
           status = 'partial';
@@ -177,6 +209,9 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
       for (const gap of output.gaps as { path: string; reason: GapReason }[]) {
         gaps.push({ repositoryId, analyzerId, path: gap.path, reason: gap.reason });
       }
+      for (const count of (output.counts ?? []) as AnalyzerCount[]) {
+        counts.push({ repositoryId, analyzerId, ...count });
+      }
     }
   }
   const byOwner = (
@@ -189,6 +224,7 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
     facts: facts.sort(byOwner),
     coverage: coverage.sort(byOwner),
     gaps: gaps.sort(byOwner),
+    counts: counts.sort(byOwner),
     failures: failures.sort(byOwner),
   };
 }
