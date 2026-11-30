@@ -14,6 +14,8 @@ import { frameworksOf, lineRange, type FileContext } from './context.js';
 import { detectEnv } from './env.js';
 import { detectCall } from './http-calls.js';
 import { detectImport } from './imports.js';
+import { collectCron, detectJob } from './jobs.js';
+import { collectQueueLibrary, detectTopic } from './topics.js';
 import { collectRouter, detectNextRoutes, detectRoute } from './routes.js';
 import { ownerOf } from './ownership.js';
 
@@ -80,6 +82,9 @@ function analyzeFile(
       byName,
       frameworks: frameworksOf(owner),
       routers: new Set(),
+      bullmq: new Map(),
+      queues: new Map(),
+      cron: { modules: new Set(), functions: new Set() },
       emit: (fact, at) =>
         facts.push({
           fact,
@@ -93,17 +98,30 @@ function analyzeFile(
       evidence: (node, ruleId) => [{ path: file.path, lines: lineRange(node, source), ruleId }],
     };
     // Call-style routes wait for the walk, so a router bound later in the file still counts.
+    // Topics and jobs too: a queue or a library binding may be declared after its use.
     const calls: ts.CallExpression[] = [];
+    const later: ts.Node[] = [];
     walk(source, (node) => {
       detectImport(node, context);
       collectRouter(node, context);
+      collectQueueLibrary(node, context);
+      collectCron(node, context);
       if (!detectCall(node, context)) {
         if (ts.isCallExpression(node)) calls.push(node);
         else detectRoute(node, context);
       }
+      if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isClassDeclaration(node)) {
+        later.push(node);
+      }
       detectEnv(node, context);
     });
     for (const call of calls) detectRoute(call, context);
+    // Queue handles first, so `q.add(…, { repeat })` knows `q` wherever it is declared.
+    for (const node of later) if (ts.isNewExpression(node)) detectTopic(node, context);
+    for (const node of later) {
+      if (!ts.isNewExpression(node)) detectTopic(node, context);
+      detectJob(node, context);
+    }
     detectNextRoutes(context);
   } catch {
     // The parser recurses; input it cannot handle (such as extreme nesting) is a gap.
@@ -116,20 +134,21 @@ const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'
 
 /**
  * TypeScript and JavaScript source read as syntax (spec 2026-11-24 §5): imports of workspace
- * packages, routes, outbound HTTP calls with literal targets, and environment variable names.
+ * packages, routes, outbound HTTP calls with literal targets, environment variable names, queue
+ * topics and scheduled jobs.
  * Only `ts.createSourceFile` is used: no program, no type checker, nothing executed.
  */
 export const tsSource: Analyzer = Object.freeze({
   descriptor: Object.freeze({
     id: 'ts-source',
-    version: '1.0.0',
+    version: '1.1.0',
     inputs: Object.freeze({
       fileNames: [],
       extensions: EXTENSIONS,
       source: true,
       exclude: Object.freeze({
-        names: ['*.d.ts', '*.min.js', '*.test.*', '*.spec.*'],
-        directories: ['__tests__', '__mocks__', 'e2e'],
+        names: ['*.d.ts', '*.d.mts', '*.d.cts', '*.min.js', '*.test.*', '*.spec.*', '*.e2e-spec.*'],
+        directories: ['__tests__', '__mocks__', 'e2e', 'test', 'tests'],
       }),
     }),
     budget: Object.freeze({ timeMs: 30000, maxFiles: 5000 }),
