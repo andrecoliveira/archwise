@@ -31,10 +31,10 @@ The CLI owns path resolution, startup options, lifecycle, browser launch, and hu
 
 Discovery is a pipeline of independently testable analyzers.
 - `@archwise/discovery` inventories files and manifests and reads only the files analyzers declare, never deny-listed ones.
-- `@archwise/analyzers` holds the built-in analyzers. They are pure functions over that text, with no Node built-ins, that emit normalized facts with evidence.
+- `@archwise/analyzers` holds the built-in analyzers: `node-roles`, `node-workspace`, `docker-compose`, `prisma-schema` and `ts-source` (TypeScript and JavaScript parsed as syntax with the `typescript` parser API only). They are pure functions over that text, with no Node built-ins, that emit normalized facts with evidence.
 - `@archwise/application` defines the analyzer contract and runs analyzers in isolation, with per-analyzer time and file budgets. Its `resolveArchitecture` merges inventory and facts into the view graph: packages, services, frontends, datastores, queues and external systems, with typed edges.
 
-Analyzers declare their file names, extensions, version and budget. See [Discovery](discovery.md#architecture-analyzers).
+Analyzers declare their file names, extensions, exclusions, version and budget. Discovery skips excluded files unread and gives extension-matched inputs their own source budget, so source never truncates the inventory. See [Discovery](discovery.md#architecture-analyzers).
 
 ### Domain and application services
 

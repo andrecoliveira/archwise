@@ -113,16 +113,43 @@ describe('system fixture', () => {
     ).toBe(true);
   });
 
-  test('a complete scan has no diagnostics and no gaps', () => {
-    expect(graph.diagnostics).toEqual([]);
+  test('a complete scan has only the source notes and no gaps', () => {
+    expect(graph.diagnostics).toEqual([
+      '1 file skipped by source analysis (tests, type declarations, minified)',
+      '@shop/worker: 1 computed target in imports, routes or calls',
+    ]);
     expect(graph.gaps).toEqual([]);
   });
 
-  test('the graph contains no secret', () => {
+  test('the source facts land on their components', () => {
+    const byId = new Map(graph.nodes.map((node) => [node.id, node]));
+    const api = byId.get('package:apps/api/package.json')!;
+    expect(
+      api.routes?.map(
+        (r) => `${r.method} ${r.path} · ${r.evidence.path}:${r.evidence.lines?.start}`,
+      ),
+    ).toEqual([
+      'GET /orders · apps/api/src/server.ts:5',
+      'POST /orders · apps/api/src/server.ts:6',
+    ]);
+    expect(api.envNames?.map((e) => e.name)).toEqual(['DATABASE_URL']);
+    const web = byId.get('package:apps/web/package.json')!;
+    expect(web.outboundCalls?.map((c) => c.target)).toEqual(['${NEXT_PUBLIC_API_URL}/orders']);
+    const toDb = graph.edges.find(
+      (edge) =>
+        edge.id === 'dependency:package:apps/api/package.json->package:packages/db/package.json',
+    )!;
+    expect(toDb.reasons).toEqual(['dependency-declared', 'source-import:@shop/db']);
+  });
+
+  test('the graph contains no secret, and env names only as names', () => {
     const text = JSON.stringify(graph);
     expect(text).not.toContain('secret');
-    expect(text).not.toContain('DATABASE_URL');
+    expect(text).not.toContain('postgres://');
     expect(text).not.toContain('example-only');
+    expect(text).not.toContain('server.test.ts');
+    // DATABASE_URL appears only as the API's env name, never from `.env` or a value.
+    expect(text.split('DATABASE_URL').length - 1).toBe(1);
   });
 
   test('two runs are byte-identical', async () => {
@@ -277,7 +304,11 @@ describe('source facts', () => {
   let fixture: Fixture;
   let graph: ArchitectureGraph;
   beforeAll(async () => {
-    const scanned = await scanFixture({ ...SYSTEM_FIXTURE, ...SOURCE });
+    // The fixture's own source files are left out, so only SOURCE states facts here.
+    const manifestsOnly = Object.fromEntries(
+      Object.entries(SYSTEM_FIXTURE).filter(([path]) => !path.includes('/src/')),
+    );
+    const scanned = await scanFixture({ ...manifestsOnly, ...SOURCE });
     fixture = scanned.fixture;
     graph = graphOf(scanned.inventory);
   });

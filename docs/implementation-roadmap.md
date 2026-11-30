@@ -36,7 +36,7 @@ Finalization does not mean development stops. It establishes a reliable open-sou
 
 Snapshot as of 2026-11-24, after PRs #5 to #15, Phase 4 PR 1 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
 
-**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 PR 2 (TS/JS source analysis) is next.
+**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 PR 2 (TS/JS source analysis) followed: PR 2a is done, PR 2b is next.
 
 | Phase | State on `main` | What is missing for the exit gate |
 |---|---|---|
@@ -258,7 +258,13 @@ Status: in progress ([spec](superpowers/specs/2026-11-23-architecture-discovery-
 - the Studio's System view;
 - a golden graph and revision for the documented `system-fixture`.
 
-See [Discovery](discovery.md#architecture-analyzers). PR 2 adds source analysis of TypeScript and JavaScript. PR 3 adds deployment manifests and the precision review that closes the exit gate.
+PR 2a adds source analysis of TypeScript and JavaScript ([spec](superpowers/specs/2026-11-24-source-analysis-design.md)):
+- the `ts-source` analyzer, with `typescript` as a runtime dependency (parser API only, [ADR 0007](decisions/0007-parser-dependencies.md));
+- exclusions skipped unread and a separate source budget in discovery;
+- import edges with line evidence, and routes, environment variable names and unresolved outbound calls listed in the inspector's Details;
+- counted notes and grouped gap lines in Scan notes.
+
+See [Discovery](discovery.md#architecture-analyzers). PR 2b resolves calls into `calls` edges and adds queue topics and scheduled jobs. PR 3 adds deployment manifests and the precision review that closes the exit gate.
 
 ### Goal
 

@@ -137,6 +137,29 @@ test('diagnostic categories map to stable codes, once each', () => {
   ]);
 });
 
+test('source analysis notes are info and keep the revision complete', () => {
+  const empty: ArchitectureGraph = {
+    version: 2,
+    gaps: [],
+    nodes: [],
+    edges: [],
+    diagnostics: [
+      '1,204 files skipped by source analysis (tests, type declarations, minified)',
+      '2 source files outside any package',
+      '@shop/worker: 1 computed target in imports, routes or calls',
+    ],
+    inspectedEntries: 0,
+  };
+  const revision = buildGraphRevision(empty, scanOf(empty, 'empty'), ids);
+  expect(revision.status).toBe('complete');
+  expect(createRevision(revision).ok).toBe(true);
+  expect(revision.diagnostics.map((d) => [d.severity, d.code])).toEqual([
+    ['info', 'dynamic-target'],
+    ['info', 'source-excluded'],
+    ['info', 'source-outside-package'],
+  ]);
+});
+
 test('long root labels are trimmed to 256 code points', () => {
   const revision = buildGraphRevision(graph, scanOf(graph, '🚀'.repeat(300)), ids);
   expect([...revision.repositories[0]!.label]).toHaveLength(256);

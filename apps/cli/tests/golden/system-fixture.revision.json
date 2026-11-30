@@ -261,6 +261,18 @@
         "ruleId": "package-dependency",
         "path": "apps/worker/package.json",
         "lines": null
+      },
+      {
+        "id": "ev-fea69045148bc177",
+        "repositoryId": "repo-root",
+        "analyzerId": "ts-source",
+        "analyzerVersion": "1.0.0",
+        "ruleId": "source-import",
+        "path": "apps/api/src/server.ts",
+        "lines": {
+          "start": 2,
+          "end": 2
+        }
       }
     ],
     "nodes": [
@@ -405,9 +417,9 @@
         "targetId": "mod-c89735ad606b83e8",
         "confidence": {
           "level": "observed",
-          "reasons": ["dependency-declared"]
+          "reasons": ["dependency-declared", "source-import"]
         },
-        "evidenceIds": ["ev-ec64505b1798b169"]
+        "evidenceIds": ["ev-ec64505b1798b169", "ev-fea69045148bc177"]
       },
       {
         "id": "dep-5630374829778d23",
@@ -465,6 +477,19 @@
         "evidenceIds": ["ev-7ffdc9bcf7702bf4", "ev-cbcd39e1767e612b"]
       }
     ],
-    "diagnostics": []
+    "diagnostics": [
+      {
+        "id": "diag-dynamic-target",
+        "severity": "info",
+        "code": "dynamic-target",
+        "references": []
+      },
+      {
+        "id": "diag-source-excluded",
+        "severity": "info",
+        "code": "source-excluded",
+        "references": []
+      }
+    ]
   }
 }

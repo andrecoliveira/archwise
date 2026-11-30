@@ -755,6 +755,18 @@ try {
       });
     }
     await discoveredInspector.getByRole('tab', { name: 'Details' }).click();
+    // Source facts (Phase 4 PR 2a): Details lists routes and the calls no rule resolved.
+    const detailsPanel = discoveredInspector.getByRole('tabpanel');
+    await detailsPanel.getByRole('heading', { name: 'Routes' }).waitFor();
+    assert.ok(
+      (await detailsPanel.locator('.source-routes').textContent())?.includes('GET /orders'),
+      'Details lists the API routes',
+    );
+    await componentList.getByRole('button', { name: /^@shop\/web/ }).click();
+    await discoveredInspector.getByRole('heading', { name: '@shop/web' }).waitFor();
+    await detailsPanel.getByRole('heading', { name: 'Calls not resolved' }).waitFor();
+    await componentList.getByRole('button', { name: /^@shop\/api/ }).click();
+    await discoveredInspector.getByRole('heading', { name: '@shop/api' }).waitFor();
     // The inferred counter is a filter: it dims what it does not count; Esc clears it.
     await systemPage.locator('.viewport').focus();
     await systemPage.keyboard.press('Escape');
@@ -1058,7 +1070,7 @@ try {
 
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');
   console.log(
-    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout and no remote requests.',
+    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout and no remote requests.',
   );
 } finally {
   await browser?.close();
