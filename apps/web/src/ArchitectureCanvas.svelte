@@ -592,6 +592,7 @@
     deleteKey={null}
     minZoom={0.25}
     maxZoom={3}
+    onlyRenderVisibleElements
     edgesFocusable={mode === 'sandbox'}
     ariaLabelConfig={CANVAS_A11Y}
     onnodeclick={({ node }) => { selectedId = node.id; selectedEdgeId = null; }}

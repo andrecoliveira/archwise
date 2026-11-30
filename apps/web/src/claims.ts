@@ -166,7 +166,9 @@ export function edgeLabels(
 ): { label: string; focusLabel: string } {
   const label = edge.indirect
     ? `${relationWording(edge.type)} · through ${edge.indirect.through.join(', ')}`
-    : relationWording(edge.type);
+    : edge.merged !== undefined && edge.merged > 1
+      ? `${relationWording(edge.type)} · ${edge.merged.toLocaleString('en-US')} relations`
+      : relationWording(edge.type);
   const step = edge.indirect ? edge.indirect.steps[0] : edge;
   const code = step?.reasons[0];
   const subject = step ? nodes.get(step.source) : undefined;

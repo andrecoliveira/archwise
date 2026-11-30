@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import ArchitectureCanvas from './ArchitectureCanvas.svelte';
   import SessionsPanel from './SessionsPanel.svelte';
   import { createAutosave, type Autosave, type AutosaveStatus } from './autosave.js';
@@ -37,6 +37,7 @@
   import Inspector, { type InspectorTab } from './Inspector.svelte';
   import { excerptIdsFrom } from './excerpt-client.js';
   import StudioTopBar from './StudioTopBar.svelte';
+  import { groupLibraries } from './library-groups.js';
   import {
     connectLive,
     connectionLine,
@@ -190,7 +191,7 @@
   }
 
   const graph = $derived(graphData);
-  let graphView: StudioView = $state('system');
+  let graphView = $state<StudioView>('system');
   /** True when the System view would be empty, so the Studio opened on All packages. */
   const nothingRecognized = $derived(graph !== null && showsNothingRecognized(graph, historical));
   const shownGraph = $derived(graph ? graphForView(graph, graphView) : null);
@@ -201,6 +202,34 @@
     ) ?? [],
   );
   const visibleIds = $derived(new Set(visible.map((node) => node.id)));
+  // Large graphs (Phase 5c): the canvas folds libraries by folder in All packages; the component
+  // list keeps every package, and selecting a folded one opens its folder.
+  let expandedGroups = $state<ReadonlySet<string>>(new Set());
+  const canvasGraph = $derived(
+    shownGraph && graphView === 'all' ? groupLibraries(shownGraph, expandedGroups) : shownGraph,
+  );
+  const canvasVisibleIds = $derived(
+    new Set(
+      (canvasGraph?.nodes ?? [])
+        .filter((node) =>
+          node.group ? node.group.members.some((id) => visibleIds.has(id)) : visibleIds.has(node.id),
+        )
+        .map((node) => node.id),
+    ),
+  );
+  const selectedGroup = $derived(
+    canvasGraph?.nodes.find((node) => node.id === selectedId && node.group) ?? null,
+  );
+  const labelOf = $derived(new Map((graph?.nodes ?? []).map((node) => [node.id, node.label])));
+  function expandGroup(key: string): void {
+    expandedGroups = new Set([...expandedGroups, key]);
+  }
+  $effect(() => {
+    const id = selectedId;
+    if (id === null || !canvasGraph) return;
+    const folded = canvasGraph.nodes.find((node) => node.group?.members.includes(id));
+    if (folded?.group) untrack(() => expandGroup(folded.group!.key));
+  });
   const selected = $derived(graph?.nodes.find((node) => node.id === selectedId) ?? null);
   const chip = $derived(
     graph ? revisionChip({ scan, graph, storeEnabled, historical, now }) : null,
@@ -510,7 +539,7 @@
           </div>
         {:else}
         {#key workspaceKey}
-          <ArchitectureCanvas {graph} view={shownGraph} {visibleIds} bind:selectedId bind:mode={studioMode} {addRequest} {nodeStyle} filter={countFilter}
+          <ArchitectureCanvas {graph} view={canvasGraph} visibleIds={canvasVisibleIds} bind:selectedId bind:mode={studioMode} {addRequest} {nodeStyle} filter={countFilter}
             {initialDocument} onDocumentChange={(text) => autosave?.schedule(text)}
             onRestoreFailed={restoreFailed} />
         {/key}
@@ -523,6 +552,18 @@
       {#if selectedId?.startsWith('sandbox-')}
         <h2>Hypothetical component</h2>
         <p>This component exists only in Sandbox; it does not modify repository files.</p>
+      {:else if selectedGroup?.group}
+        <section class="group-panel" aria-label="Library folder">
+          <h2>{selectedGroup.group.key}/</h2>
+          <p>{selectedGroup.group.members.length.toLocaleString('en-US')} libraries, folded to keep a large graph readable.</p>
+          <button type="button" onclick={() => expandGroup(selectedGroup.group!.key)}>Show these libraries</button>
+          <ul>
+            {#each selectedGroup.group.members.slice(0, 200) as id (id)}
+              <li><button type="button" class="link" onclick={() => (selectedId = id)}>{labelOf.get(id) ?? id}</button></li>
+            {/each}
+            {#if selectedGroup.group.members.length > 200}<li>…and {(selectedGroup.group.members.length - 200).toLocaleString('en-US')} more</li>{/if}
+          </ul>
+        </section>
       {:else if graph && shownGraph}
         <Inspector node={selected} view={shownGraph} full={graph} {excerptIds} {historical}
           bind:tab={inspectorTab} onSelect={(id) => (selectedId = id)} />
