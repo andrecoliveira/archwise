@@ -44,6 +44,8 @@ export interface LiveScanDeps {
       readonly notices: readonly string[];
       readonly changes?: GraphChanges | null;
     };
+    /** Closes the store after a failed or cancelled scan; returns its pending notices. */
+    readonly abandon?: () => readonly string[];
   }>;
   /**
    * A scan error as the terminal prints it (actionable, may name paths) and as the browser shows
@@ -58,7 +60,12 @@ export interface LiveScanDeps {
 export type LiveScanOutcome =
   | { readonly kind: 'complete'; readonly notices: readonly string[] }
   | { readonly kind: 'cancelled' }
-  | { readonly kind: 'failed'; readonly message: string };
+  | {
+      readonly kind: 'failed';
+      readonly message: string;
+      /** Store notices (quarantine, backup) that the failed scan would otherwise lose. */
+      readonly notices: readonly string[];
+    };
 
 const isAbort = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError';
 
@@ -67,7 +74,10 @@ const yieldToEvents = (): Promise<void> => new Promise((resolve) => setImmediate
 
 export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise<LiveScanOutcome> {
   const started = Date.now();
+  let store: Awaited<ReturnType<LiveScanDeps['openStore']>> | null = null;
+  const abandon = (): readonly string[] => store?.abandon?.() ?? [];
   const cancelled = (): LiveScanOutcome => {
+    abandon();
     feed.finish({ ok: false, message: 'Scan cancelled.' });
     return { kind: 'cancelled' };
   };
@@ -89,7 +99,7 @@ export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise
         elapsedMs: Date.now() - started,
       });
     progress('analysis');
-    const store = await deps.openStore(result);
+    store = await deps.openStore(result);
     await yieldToEvents();
     const analysis = runAnalyzers({
       analyzers: deps.analyzers,
@@ -106,7 +116,9 @@ export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise
       new Date().toISOString(),
       deps.analyzers.map((a) => ({ id: a.descriptor.id, version: a.descriptor.version })),
     );
-    const { sessions, notices, changes } = store.record({ record, graph, analysis });
+    const recorded = store.record({ record, graph, analysis });
+    store = null;
+    const { sessions, notices, changes } = recorded;
     feed.publish({
       graph,
       stage: 'complete',
@@ -119,8 +131,9 @@ export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise
     return { kind: 'complete', notices };
   } catch (error) {
     if (isAbort(error)) return cancelled();
+    const notices = abandon();
     const message = deps.describeError(error);
     feed.finish({ ok: false, message: message.browser });
-    return { kind: 'failed', message: message.terminal };
+    return { kind: 'failed', message: message.terminal, notices };
   }
 }

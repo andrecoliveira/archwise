@@ -13,7 +13,12 @@ import {
   type GapReason,
   type PackageFact,
 } from './analyzer.js';
-import { CACHE_FORMAT, type AnalysisCache, type AnalysisCacheKey } from './analysis-cache.js';
+import {
+  CACHE_FORMAT,
+  type AnalysisCache,
+  type AnalysisCacheKey,
+  type CachedOutput,
+} from './analysis-cache.js';
 import type { Digest } from './ports.js';
 
 export interface AnalyzerFileCandidate {
@@ -109,6 +114,15 @@ function stableJson(value: unknown): string {
     return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`;
   }
   return JSON.stringify(value);
+}
+
+/** Stores an output; a failed write only means the next scan reanalyzes. */
+function saveQuietly(store: AnalysisCache, key: AnalysisCacheKey, output: CachedOutput): void {
+  try {
+    store.set(key, output);
+  } catch {
+    // Disk full, a busy database or a read-only file: skip the write.
+  }
 }
 
 function isCachedOutput(value: unknown): value is {
@@ -269,6 +283,7 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
           descriptorDigest: descriptorDigest(analyzer, cache.digest),
           inputDigest: cache.digest.sha256Hex(
             stableJson([
+              input.repository,
               input.packages,
               wanted.map((file) => [
                 file.path,
@@ -295,7 +310,15 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
           usable.push({ path: file.path, text: file.text });
         }
       }
-      const cached = key && !cache!.fresh ? cache!.store.get(key) : null;
+      // A cache fault is a miss: the cache may only save work, never fail a scan.
+      let cached: unknown = null;
+      if (key && !cache!.fresh) {
+        try {
+          cached = cache!.store.get(key);
+        } catch {
+          cached = null;
+        }
+      }
       if (cached !== null && isCachedOutput(cached)) {
         coverage.push({ repositoryId, analyzerId, analyzerVersion, status });
         runs.push({ repositoryId, analyzerId, reused: true });
@@ -339,7 +362,7 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
       }
       // Only an output the analyzer itself called complete is reproducible (a deadline is not).
       if (key && output.status === 'complete') {
-        cache!.store.set(key, {
+        saveQuietly(cache!.store, key, {
           facts: output.facts,
           gaps: (output.gaps as { path: string; reason: GapReason }[]).map(({ path, reason }) => ({
             path,

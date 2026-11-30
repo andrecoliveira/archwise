@@ -166,6 +166,41 @@ describe('runLiveScan', () => {
     expect(second).toBe(`record:${total}/${total}`);
   });
 
+  test('a scan failing after the store opened closes it and keeps its notices', async () => {
+    const feed = new StudioFeed();
+    const { inventory, release } = gatedInventory();
+    let closed = false;
+    const broken = BUILTIN_ANALYZERS.map((analyzer) => ({
+      ...analyzer,
+      analyze: () => {
+        throw new Error('never reached');
+      },
+    }));
+    const running = runLiveScan(
+      feed,
+      deps(inventory, {
+        analyzers: broken,
+        openStore: async () => ({
+          cache: undefined,
+          record: () => {
+            throw new Error('revision write failed');
+          },
+          abandon: () => {
+            closed = true;
+            return ['Store migrated; backup at /data/archwise.db.backup-v2-x.'];
+          },
+        }),
+      }),
+    );
+    release();
+    expect(await running).toEqual({
+      kind: 'failed',
+      message: 'revision write failed',
+      notices: ['Store migrated; backup at /data/archwise.db.backup-v2-x.'],
+    });
+    expect(closed).toBe(true);
+  });
+
   test('a failing scan finishes the feed with its message and publishes nothing', async () => {
     const feed = new StudioFeed();
     const inventory: WorkspaceInventory = {
@@ -176,6 +211,7 @@ describe('runLiveScan', () => {
     expect(await runLiveScan(feed, deps(inventory))).toEqual({
       kind: 'failed',
       message: 'Path does not exist: --path /missing',
+      notices: [],
     });
     expect(feed.state().stage).toBe('scanning');
     // The browser never gets the path; the terminal does.

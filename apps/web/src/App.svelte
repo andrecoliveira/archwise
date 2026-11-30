@@ -308,7 +308,7 @@
       const payload = upgradeGraph(await response.json());
       if (payload === null) throw new Error('Unsupported graph format.');
       void loadScan(signal);
-      void fetchChanges(signal).then((next) => {
+      void fetchChanges(signal, live ? loadedNumber : undefined).then((next) => {
         if (!signal.aborted) changes = next;
       });
       const current = await getCurrent();

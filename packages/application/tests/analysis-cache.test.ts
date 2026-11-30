@@ -252,3 +252,37 @@ test('the runner budget still applies to a reused analysis', () => {
   expect(second.coverage[0]!.status).toBe('partial');
   expect(second.gaps).toEqual(first.gaps);
 });
+
+test('a failing cache never fails the analysis', () => {
+  const ts = counting('ts', '.ts');
+  const broken: AnalysisCache = {
+    get: () => {
+      throw new Error('SQLITE_BUSY');
+    },
+    set: () => {
+      throw new Error('disk full');
+    },
+  };
+  const request = { analyzers: [ts.analyzer], repositories: [repo('repo-a', { 'a.ts': 'one' })] };
+  const result = runAnalyzers({ ...request, cache: workspace(broken) });
+  expect(result.runs).toEqual([{ repositoryId: 'repo-a', analyzerId: 'ts', reused: false }]);
+  expect(strip(result)).toEqual(strip(runAnalyzers(request)));
+});
+
+test('a relabelled repository is reanalyzed', () => {
+  const store = createMemoryAnalysisCache();
+  const ts = counting('ts', '.ts');
+  const files = { 'a.ts': 'one' };
+  runAnalyzers({
+    analyzers: [ts.analyzer],
+    repositories: [repo('repo-a', files)],
+    cache: workspace(store),
+  });
+  const renamed = { ...repo('repo-a', files), repository: { id: 'repo-a', label: 'renamed' } };
+  const result = runAnalyzers({
+    analyzers: [ts.analyzer],
+    repositories: [renamed],
+    cache: workspace(store),
+  });
+  expect(result.runs[0]!.reused).toBe(false);
+});

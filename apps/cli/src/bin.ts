@@ -176,6 +176,10 @@ if (command.kind === 'output') {
                 ],
               };
             },
+            abandon: () => {
+              if (opened.kind === 'open') opened.store.close();
+              return opened.notices;
+            },
           };
         },
         describeError: (error) => ({
@@ -189,6 +193,7 @@ if (command.kind === 'output') {
         if (outcome.kind === 'complete') {
           for (const notice of outcome.notices) process.stderr.write(`${notice}\n`);
         } else if (outcome.kind === 'failed') {
+          for (const notice of outcome.notices) process.stderr.write(`${notice}\n`);
           process.stderr.write(`${outcome.message}\n`);
         }
         process.stdout.write('Press Ctrl+C to stop.\n');
@@ -238,6 +243,9 @@ if (command.kind === 'output') {
           ...(cache ? { cache } : {}),
         });
       } catch (error) {
+        // The store opened before the analyzers: report what it noticed, and close it.
+        for (const notice of opened.notices) process.stderr.write(`${notice}\n`);
+        if (opened.kind === 'open') opened.store.close();
         if (error instanceof Error && error.name === 'AbortError') {
           process.stderr.write('Scan cancelled.\n');
           process.exit(130);

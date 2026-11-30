@@ -87,7 +87,7 @@ interface AnalysisCache {
 }
 ```
 
-The interface has a memory adapter and a SQLite adapter (migration 3, table `analysis_cache`). `runAnalyzers` takes an optional `cache: { store: AnalysisCache; workspaceId; digest: Digest; fresh: boolean }`. `fresh` skips reads but still writes. The result gains `runs: { repositoryId, analyzerId, reused: boolean }[]`.
+The interface has a memory adapter and a SQLite adapter (migration 3, table `analysis_cache`). `runAnalyzers` takes an optional `cache: { store: AnalysisCache; workspaceId; digest: Digest; fresh?: boolean }`. `fresh` skips reads but still writes. A cache that throws counts as a miss, or as a skipped write: the cache may save work but never fail a scan. The input digest also covers the repository's id and label, which analyzers receive. The result gains `runs: { repositoryId, analyzerId, reused: boolean }[]`.
 
 **CLI.**
 
@@ -97,15 +97,15 @@ The interface has a memory adapter and a SQLite adapter (migration 3, table `ana
 ## 5. Child revisions and change summaries (PR 6a)
 
 - **Parents.** Revisions already take the latest stored revision as their parent, and an unchanged fingerprint reuses it.
-- **What the scan record adds.** `runs` (the pairs above) and `changes`, saved in the existing JSON `summary` column, so no migration is needed.
+- **What the scan record adds.** `analyses` (`total`, `reused`, and the `reran` pairs, at most 500) and `changes` (totals), saved in the existing JSON `summary` column, so no migration is needed.
 - **`diffGraphs(previous, next)`** in `@archwise/application` compares two `ArchitectureGraph` views:
   - by node and edge id;
   - a node or edge has "changed" when its label, type, confidence, reasons or evidence differ.
-  - It returns `{ added, removed, changed }` id lists (each capped at 500, with totals).
+  - It returns `{ added, removed, changed }` id lists. Each category lists at most 500 ids, nodes first and then edges, and the totals stay exact.
 - **The CLI after a store-backed scan** prints "Revision rev-… (child of rev-…): 2 added, 1 changed, 0 removed".
 - **The server.**
   - The `graph` event and `/api/v1/status` carry `changes` with totals only.
-  - `GET /api/v1/changes` returns the id lists against the previous graph served in this process.
+  - `GET /api/v1/changes` returns `{ number, changes }`: the id lists against the workspace's previous stored revision, or `null` for a first revision or with the store off. The Studio uses them only when `number` is the graph it loaded.
 - **The Studio.**
   - It tags components that were added or changed "Changed". The tag is text, so it needs no legend.
   - **Scan details** says "Since the previous revision: A added, C changed, R removed".

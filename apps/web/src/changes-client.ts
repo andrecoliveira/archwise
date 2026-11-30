@@ -43,8 +43,14 @@ export function isGraphChanges(value: unknown): value is GraphChanges {
   );
 }
 
-/** The changes of the graph now served, or null (none known, older server, or an error). */
-export async function fetchChanges(signal?: AbortSignal): Promise<GraphChanges | null> {
+/**
+ * The changes of the graph now served, or null (none known, older server, or an error). With
+ * `graphNumber`, changes that belong to another live graph are null too.
+ */
+export async function fetchChanges(
+  signal?: AbortSignal,
+  graphNumber?: number,
+): Promise<GraphChanges | null> {
   try {
     const response = await fetch('/api/v1/changes', {
       credentials: 'same-origin',
@@ -52,6 +58,7 @@ export async function fetchChanges(signal?: AbortSignal): Promise<GraphChanges |
     });
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok || !isRecord(body)) return null;
+    if (graphNumber !== undefined && body.number !== graphNumber) return null;
     return isGraphChanges(body.changes) ? body.changes : null;
   } catch {
     return null;

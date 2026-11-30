@@ -51,3 +51,14 @@ test('reads the route, and treats errors and older servers as unknown', async ()
   );
   expect(await fetchChanges()).toBeNull();
 });
+
+test('changes of another live graph are ignored', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() =>
+      Promise.resolve(new Response(JSON.stringify({ number: 2, changes }), { status: 200 })),
+    ),
+  );
+  expect(await fetchChanges(undefined, 1)).toBeNull();
+  expect(await fetchChanges(undefined, 2)).toEqual(changes);
+});
