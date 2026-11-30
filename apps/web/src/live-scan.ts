@@ -19,10 +19,20 @@ export interface LiveGraph {
   readonly stage: GraphStage;
 }
 
+/** Watch mode (Phase 6b); `off` without `--watch`, absent from older servers. */
+export interface WatchStatus {
+  readonly state: 'off' | 'watching' | 'paused' | 'stopped';
+  readonly reason: string | null;
+  readonly stale: boolean;
+}
+
 export interface LiveStatus {
   readonly graph: LiveGraph;
   readonly progress: LiveProgress | null;
   readonly done: LiveOutcome | null;
+  readonly watch?: WatchStatus;
+  /** Set by the Studio between a `begin` and its `done` (watch mode). */
+  readonly rescanning?: boolean;
 }
 
 type Shape = Record<string, unknown>;
@@ -58,13 +68,38 @@ export function isLiveOutcome(value: unknown): value is LiveOutcome {
   );
 }
 
+export function isWatchStatus(value: unknown): value is WatchStatus {
+  return (
+    isRecord(value) &&
+    (value.state === 'off' ||
+      value.state === 'watching' ||
+      value.state === 'paused' ||
+      value.state === 'stopped') &&
+    (value.reason === null || typeof value.reason === 'string') &&
+    typeof value.stale === 'boolean'
+  );
+}
+
 export function isLiveStatus(value: unknown): value is LiveStatus {
   return (
     isRecord(value) &&
     isLiveGraph(value.graph) &&
     (value.progress === null || isLiveProgress(value.progress)) &&
-    (value.done === null || isLiveOutcome(value.done))
+    (value.done === null || isLiveOutcome(value.done)) &&
+    (value.watch === undefined || isWatchStatus(value.watch))
   );
+}
+
+/** True while a rescan runs over a complete graph (watch mode). */
+export function isRescanning(status: LiveStatus | null): boolean {
+  return status?.rescanning === true && status.done === null;
+}
+
+/** "Watching for changes", "Watching paused", or why watching stopped; null when off. */
+export function watchLine(watch: WatchStatus | undefined): string | null {
+  if (watch === undefined || watch.state === 'off') return null;
+  if (watch.state === 'stopped') return watch.reason ?? 'File watching stopped.';
+  return watch.state === 'paused' ? 'Watching paused' : 'Watching for changes';
 }
 
 /** "Scanning · 12,340 entries · shop", "Analyzing files…", "Scan failed: …"; '' when done. */
@@ -79,9 +114,11 @@ export function liveLine(status: LiveStatus): string {
 
 /** The notice over a preliminary graph, or null (also once the scan has ended). */
 export function liveBanner(status: LiveStatus): string | null {
-  return status.graph.stage === 'packages' && status.done === null
-    ? 'Packages found; analyzing files…'
-    : null;
+  if (status.graph.stage === 'packages' && status.done === null) {
+    return 'Packages found; analyzing files…';
+  }
+  if (status.watch?.stale) return status.watch.reason ?? 'Evidence may be stale.';
+  return isRescanning(status) ? 'Rescanning; the graph updates when it completes.' : null;
 }
 
 /** True while the graph shown is not final and the scan is still running. */
@@ -108,6 +145,9 @@ export interface LiveHandlers {
    * or too many tabs).
    */
   readonly onConnection: (state: 'open' | 'reconnecting' | 'closed') => void;
+  /** A rescan started (watch mode): progress and the outcome clear. */
+  readonly onBegin?: () => void;
+  readonly onWatch?: (watch: WatchStatus) => void;
 }
 
 /** `EventSource.CLOSED`, without needing the global in tests. */
@@ -144,6 +184,8 @@ export function connectLive(
   listen('graph', isLiveGraph, handlers.onGraph);
   listen('progress', isLiveProgress, handlers.onProgress);
   listen('done', isLiveOutcome, handlers.onDone);
+  listen('watch', isWatchStatus, (watch) => handlers.onWatch?.(watch));
+  listen('begin', isRecord, () => handlers.onBegin?.());
   // A heartbeat only proves the stream is alive.
   source.addEventListener('ping', alive);
   source.onerror = () => {
@@ -154,4 +196,22 @@ export function connectLive(
     }
   };
   return () => source.close();
+}
+
+/** Pauses or resumes watching, or rescans; false when the server refused. */
+export async function sendWatchControl(
+  action: { readonly paused: boolean } | { readonly fresh: boolean },
+): Promise<boolean> {
+  const path = 'paused' in action ? '/api/v1/watch' : '/api/v1/rescan';
+  try {
+    const response = await fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(action),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }

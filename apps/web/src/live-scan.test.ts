@@ -4,8 +4,12 @@ import {
   connectionLine,
   isLiveStatus,
   isPreliminary,
+  isRescanning,
+  isWatchStatus,
   liveBanner,
   liveLine,
+  sendWatchControl,
+  watchLine,
   type LiveStatus,
 } from './live-scan.js';
 
@@ -150,4 +154,70 @@ test('connectLive forwards events, reports a lost connection and ignores bad dat
   expect(onConnection.mock.calls).toEqual([['reconnecting'], ['open'], ['closed']]);
   stop();
   expect(source.closed).toBe(true);
+});
+
+test('watch status is validated, described, and drives the rescan banner', () => {
+  const watching = { state: 'watching' as const, reason: null, stale: false };
+  expect(isLiveStatus(status({ watch: watching }))).toBe(true);
+  expect(isLiveStatus({ ...status(), watch: { state: 'on', reason: null, stale: false } })).toBe(
+    false,
+  );
+  expect(isWatchStatus({ state: 'paused', reason: 'x', stale: 'no' })).toBe(false);
+  expect(watchLine(undefined)).toBeNull();
+  expect(watchLine({ ...watching, state: 'off' })).toBeNull();
+  expect(watchLine(watching)).toBe('Watching for changes');
+  expect(watchLine({ ...watching, state: 'paused' })).toBe('Watching paused');
+  expect(
+    watchLine({ state: 'stopped', reason: 'File watching stopped (EMFILE).', stale: false }),
+  ).toBe('File watching stopped (EMFILE).');
+  const complete = status({ graph: { number: 3, stage: 'complete' }, watch: watching });
+  expect(liveBanner(complete)).toBeNull();
+  expect(isRescanning(complete)).toBe(false);
+  const rescanning = { ...complete, rescanning: true };
+  expect(isRescanning(rescanning)).toBe(true);
+  expect(liveBanner(rescanning)).toBe('Rescanning; the graph updates when it completes.');
+  expect(isPreliminary(rescanning)).toBe(false);
+  expect(
+    liveBanner({ ...rescanning, watch: { ...watching, stale: true, reason: 'Branch changed.' } }),
+  ).toBe('Branch changed.');
+  expect(isRescanning({ ...rescanning, done: { ok: true } })).toBe(false);
+});
+
+test('connectLive forwards watch and begin events', () => {
+  const onWatch = vi.fn();
+  const onBegin = vi.fn();
+  connectLive(
+    {
+      onGraph: vi.fn(),
+      onProgress: vi.fn(),
+      onDone: vi.fn(),
+      onConnection: vi.fn(),
+      onWatch,
+      onBegin,
+    },
+    (url) => new FakeSource(url) as unknown as EventSource,
+  );
+  FakeSource.last.emit('watch', { state: 'paused', reason: null, stale: false });
+  FakeSource.last.emit('watch', { state: 'nope' });
+  FakeSource.last.emit('begin', {});
+  expect(onWatch.mock.calls).toEqual([[{ state: 'paused', reason: null, stale: false }]]);
+  expect(onBegin).toHaveBeenCalledOnce();
+});
+
+test('watch controls post JSON to their routes', async () => {
+  const calls: [string, RequestInit][] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((path: string, init: RequestInit) => {
+      calls.push([path, init]);
+      return Promise.resolve(new Response(null, { status: path.endsWith('rescan') ? 409 : 204 }));
+    }),
+  );
+  expect(await sendWatchControl({ paused: true })).toBe(true);
+  expect(await sendWatchControl({ fresh: true })).toBe(false);
+  expect(calls.map(([path, init]) => [path, init.method, init.body])).toEqual([
+    ['/api/v1/watch', 'POST', '{"paused":true}'],
+    ['/api/v1/rescan', 'POST', '{"fresh":true}'],
+  ]);
+  vi.unstubAllGlobals();
 });
