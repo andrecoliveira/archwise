@@ -7,7 +7,9 @@ import {
   type InventoryManifest,
   type InventoryResult,
 } from '@archwise/application';
+import { createRevision } from '@archwise/domain';
 import { buildArchitectureGraph } from '../src/graph.js';
+import { buildGraphRevision } from '../src/revision.js';
 import { repository } from './inventory-fixture.js';
 
 /* Resolution of source facts into connections (spec 2026-11-24 §6, §7). */
@@ -490,5 +492,108 @@ describe('topics and jobs', () => {
       ['apps/worker/src/a.ts:3', 'apps/worker/src/a.ts:9'],
       ['apps/worker/src/b.ts:1'],
     ]);
+  });
+});
+
+describe('revision', () => {
+  const ids = {
+    revisionId: 'r',
+    workspaceId: 'w',
+    parentRevisionId: null,
+    createdAt: '2026-11-30T00:00:00.000Z',
+  };
+  const revisionOf = (scan: InventoryResult, facts: Fact[]) => {
+    const result = analysis(facts);
+    return buildGraphRevision(buildArchitectureGraph(scan, result), scan, ids, result);
+  };
+
+  test('topics, jobs and new edges map to domain kinds', () => {
+    const revision = revisionOf(withWorker(), [
+      route(API, 'apps/api/src/server.ts', 5, 'GET', '/orders'),
+      call(ADMIN, 'apps/admin/src/o.ts', 4, { kind: 'relative', path: '/orders' }),
+      topic(API, 'apps/api/src/server.ts', 4, 'emails', 'publishes'),
+      topic(WORKER, 'apps/worker/src/index.ts', 3, 'emails', 'consumes'),
+      job(WORKER, 'apps/worker/src/index.ts', 7, '0 * * * *'),
+    ]);
+    const created = createRevision(revision);
+    expect(created.ok).toBe(true);
+    expect(revision.nodes.filter((n) => n.kind === 'topic').map((n) => n.id.slice(0, 3))).toEqual([
+      'tp-',
+    ]);
+    const jobNode = revision.nodes.find((n) => n.kind === 'job')!;
+    expect(jobNode.id.startsWith('job-')).toBe(true);
+    expect(jobNode.repositoryId).toBe('repo-root');
+    expect(jobNode.label).toBe('0 * * * *');
+    expect([...new Set(revision.edges.map((e) => e.kind))].sort()).toEqual([
+      'calls',
+      'consumes',
+      'contains',
+      'depends-on',
+      'publishes',
+    ]);
+    const jobEvidence = revision.evidence.filter((e) => jobNode.evidenceIds.includes(e.id));
+    expect(jobEvidence.map((e) => `${e.path}:${e.lines?.start}:${e.ruleId}`)).toEqual([
+      'apps/worker/src/index.ts:7:job-schedule',
+    ]);
+    expect(revision.status).toBe('complete');
+  });
+
+  test('long topic labels keep the revision valid', () => {
+    const revision = revisionOf(inventory(), [
+      topic(API, 'apps/api/src/q.ts', 2, 'y'.repeat(300), 'publishes', 'kafka', 'observed'),
+    ]);
+    expect(createRevision(revision).ok).toBe(true);
+  });
+
+  test('ambiguous calls are a warning', () => {
+    const revision = revisionOf(inventory([manifest(OTHER, '@shop/other')]), [
+      route(API, 'apps/api/src/a.ts', 1, 'GET', '/orders'),
+      route(OTHER, 'apps/other/src/a.ts', 1, 'GET', '/orders'),
+      call(ADMIN, 'apps/admin/src/a.ts', 1, { kind: 'relative', path: '/orders' }, 'GET'),
+    ]);
+    expect(revision.diagnostics.map((d) => `${d.severity} ${d.code}`)).toContain(
+      'warning ambiguous-call',
+    );
+    expect(revision.status).toBe('partial');
+  });
+
+  test('multi-root topics and jobs keep evidence in their repository', () => {
+    const apiId = 'repo-1111111111111111';
+    const workerId = 'repo-2222222222222222';
+    const inRoot = (rootId: string, name: string): InventoryManifest => ({
+      ...manifest('package.json', name),
+      repositoryId: rootId,
+      rootId,
+    });
+    const scan: InventoryResult = {
+      ...inventory(),
+      roots: ['/w/api', '/w/worker'],
+      repositories: [
+        repository({ id: apiId, rootId: apiId, label: 'api', path: '', nested: false }),
+        repository({ id: workerId, rootId: workerId, label: 'worker', path: '', nested: false }),
+      ],
+      manifests: [inRoot(apiId, '@shop/api'), inRoot(workerId, '@shop/worker')],
+    };
+    const result: AnalysisResult = {
+      ...EMPTY_ANALYSIS,
+      facts: [
+        { repositoryId: apiId, fact: topic('package.json', 'src/q.ts', 2, 'emails', 'publishes') },
+        { repositoryId: workerId, fact: job('package.json', 'src/i.ts', 3, '0 * * * *') },
+      ].map((item) => ({ analyzerId: 'ts-source', analyzerVersion: '1.1.0', ...item })),
+    };
+    const graph = buildArchitectureGraph(scan, result);
+    expect(graph.nodes.filter((n) => n.type === 'topic').map((n) => n.id)).toEqual([
+      `topic:${apiId}/bullmq:emails`,
+    ]);
+    const revision = buildGraphRevision(graph, scan, ids, result);
+    expect(createRevision(revision).ok).toBe(true);
+    const topicNode = revision.nodes.find((n) => n.kind === 'topic')!;
+    expect(topicNode.repositoryId).toBe(apiId);
+    expect(revision.nodes.find((n) => n.kind === 'job')!.repositoryId).toBe(workerId);
+    const pathsOf = (node: { evidenceIds: readonly string[] }) =>
+      revision.evidence
+        .filter((e) => node.evidenceIds.includes(e.id))
+        .map((e) => `${e.repositoryId}:${e.path}`);
+    expect(pathsOf(topicNode)).toEqual([`${apiId}:src/q.ts`]);
   });
 });

@@ -50,6 +50,7 @@ const shortHash = (text: string): string =>
 const DIAGNOSTIC_CODES: readonly [prefix: string, code: string][] = [
   ['Ambiguous package name', 'ambiguous-package-name'],
   ['Ambiguous resource', 'ambiguous-resource'],
+  ['Ambiguous call', 'ambiguous-call'],
   ['Analyzer failed', 'analyzer-failed'],
   ['Unresolved dependency', 'unresolved-dependency'],
   ['Scan truncated', 'scan-truncated'],
@@ -87,6 +88,7 @@ const KINDS: Readonly<Record<ArchitectureNode['type'], { kind: NodeKind; prefix:
   queue: { kind: 'queue', prefix: 'q' },
   'external-system': { kind: 'external-system', prefix: 'ext' },
   job: { kind: 'job', prefix: 'job' },
+  topic: { kind: 'topic', prefix: 'tp' },
 };
 
 function diagnosticCode(message: string): string {
@@ -140,13 +142,26 @@ export function buildGraphRevision(
       path: owner.path === '' ? path : path.slice(owner.path.length + 1),
     };
   };
-  /** User root of a view node; null for workspace-wide technology nodes. */
-  const rootOfNode = (node: ArchitectureNode): string | null => {
+  /** A job's owner: the source of the `contains` edge into it. */
+  const containers = new Map(
+    graph.edges.filter((edge) => edge.type === 'contains').map((e) => [e.target, e.source]),
+  );
+  const byViewId = new Map(graph.nodes.map((node) => [node.id, node]));
+  /**
+   * User root of a view node; null for workspace-wide technology nodes. Compose and topic ids
+   * carry the root in multi-root workspaces; a job lives in the root of its container.
+   */
+  const rootOfNode = (node: ArchitectureNode, depth = 0): string | null => {
     if (node.id.startsWith('package:'))
       return ownerOf(node.id, node.evidence[0]?.path ?? '').rootId;
-    if (node.id.startsWith('compose:')) {
+    for (const prefix of ['compose:', 'topic:']) {
+      if (!node.id.startsWith(prefix)) continue;
       if (!multiRoot) return scan.repositories.find((r) => !r.nested)?.id ?? ROOT_REPOSITORY_ID;
-      return node.id.slice('compose:'.length, node.id.indexOf('/'));
+      return node.id.slice(prefix.length, node.id.indexOf('/'));
+    }
+    if (node.id.startsWith('job:') && depth === 0) {
+      const container = byViewId.get(containers.get(node.id) ?? '');
+      return container ? rootOfNode(container, 1) : null;
     }
     return null;
   };
