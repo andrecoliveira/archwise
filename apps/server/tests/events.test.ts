@@ -116,6 +116,7 @@ test('status and graph follow the feed; the session routes wait for the store', 
     graph: { number: 0, stage: 'scanning', changes: null },
     progress: null,
     done: null,
+    watch: { state: 'off', reason: null, stale: false },
   });
   feed.report({ phase: 'inventory', listedEntries: 12, repository: 'shop', elapsedMs: 5 });
   feed.publish({ graph: graphOf(['a']), stage: 'packages' });
@@ -137,7 +138,7 @@ test('the event stream replays the latest state, then follows the feed', async (
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
   expect(response.headers.get('cache-control')).toBe('no-store');
-  const pending = events(response, 3);
+  const pending = events(response, 4);
   setTimeout(() => {
     feed.publish({ graph: graphOf(['a', 'b']), stage: 'complete' });
     feed.finish({ ok: true });
@@ -145,20 +146,21 @@ test('the event stream replays the latest state, then follows the feed', async (
   const received = await pending;
   expect(received.map((e) => [e.event, e.data])).toEqual([
     ['graph', { number: 1, stage: 'packages', changes: null }],
+    ['watch', { state: 'off', reason: null, stale: false }],
     ['graph', { number: 2, stage: 'complete', changes: null }],
     ['done', { ok: true }],
   ]);
   const ids = received.map((e) => Number(e.id));
   expect(ids).toEqual([...ids].sort((a, b) => a - b));
-  expect(new Set(ids).size).toBe(3);
+  expect(new Set(ids).size).toBe(4);
 });
 
 test('the stream sends a ping heartbeat', async () => {
   const feed = new StudioFeed();
   const { server, cookie } = await started(feed, { heartbeatMs: 30 });
   const response = await fetch(`${server.address}/api/v1/events`, { headers: { cookie } });
-  const received = await events(response, 2);
-  expect(received.map((e) => e.event)).toEqual(['graph', 'ping']);
+  const received = await events(response, 3);
+  expect(received.map((e) => e.event)).toEqual(['graph', 'watch', 'ping']);
 });
 
 test('streams need the session, refuse foreign origins and are capped at eight', async () => {
@@ -216,4 +218,95 @@ test('progress elapsed time is whole milliseconds', () => {
   const feed = new StudioFeed();
   feed.report({ phase: 'inventory', listedEntries: 1, repository: 'shop', elapsedMs: 12.6 });
   expect(feed.progress()?.elapsedMs).toBe(13);
+});
+
+test('a rescan begins on the same graph, and watch changes are streamed once each', async () => {
+  const feed = new StudioFeed();
+  feed.publish({ graph: graphOf(['a']), stage: 'complete' });
+  feed.finish({ ok: true });
+  const seen: string[] = [];
+  feed.subscribe((event) => seen.push(event.type));
+  feed.setWatch({ state: 'watching' });
+  feed.setWatch({ state: 'watching' });
+  feed.setWatch({ stale: true, reason: 'Branch changed to feat/x' });
+  feed.begin();
+  expect(feed.outcome()).toBeNull();
+  expect(feed.progress()).toBeNull();
+  expect(feed.state()).toMatchObject({ number: 1, stage: 'complete' });
+  expect(feed.watch()).toEqual({
+    state: 'watching',
+    reason: 'Branch changed to feat/x',
+    stale: true,
+  });
+  expect(seen).toEqual(['watch', 'watch', 'begin']);
+});
+
+test('watch controls need the session, a same origin, JSON and a small body', async () => {
+  const feed = new StudioFeed();
+  const calls: string[] = [];
+  let busy = false;
+  const server = await startStudioServer(feed, {
+    control: {
+      setPaused: (paused) => calls.push(`paused:${paused}`),
+      rescan: (fresh) => {
+        calls.push(`rescan:${fresh}`);
+        return busy ? 'busy' : 'started';
+      },
+    },
+  });
+  servers.push(server);
+  const cookie = (await fetch(server.bootstrapUrl, { redirect: 'manual' })).headers
+    .get('set-cookie')!
+    .split(';')[0]!;
+  const origin = server.address;
+  const post = (path: string, body: string, headers: Record<string, string> = {}) =>
+    fetch(`${server.address}${path}`, {
+      method: 'POST',
+      headers: { cookie, origin, 'content-type': 'application/json', ...headers },
+      body,
+    });
+  expect((await post('/api/v1/watch', '{"paused":true}')).status).toBe(204);
+  expect((await post('/api/v1/rescan', '{"fresh":false}')).status).toBe(204);
+  busy = true;
+  expect((await post('/api/v1/rescan', '{"fresh":true}')).status).toBe(409);
+  expect(calls).toEqual(['paused:true', 'rescan:false', 'rescan:true']);
+  expect(
+    (
+      await fetch(`${server.address}/api/v1/watch`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: '{"paused":true}',
+      })
+    ).status,
+  ).toBe(401);
+  expect(
+    (
+      await fetch(`${server.address}/api/v1/watch`, {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: '{"paused":true}',
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await post('/api/v1/watch', '{"paused":true}', { 'content-type': 'text/plain' })).status,
+  ).toBe(415);
+  expect((await post('/api/v1/watch', `{"paused":true,"x":"${'y'.repeat(1100)}"}`)).status).toBe(
+    413,
+  );
+  expect((await post('/api/v1/watch', '{"paused":"yes"}')).status).toBe(422);
+  expect((await post('/api/v1/watch', 'nope')).status).toBe(400);
+  expect((await fetch(`${server.address}/api/v1/watch`, { headers: { cookie } })).status).toBe(405);
+  expect(calls).toHaveLength(3);
+});
+
+test('without watch mode the controls are not found', async () => {
+  const feed = new StudioFeed();
+  const { server, cookie } = await started(feed);
+  const response = await fetch(`${server.address}/api/v1/rescan`, {
+    method: 'POST',
+    headers: { cookie, origin: server.address, 'content-type': 'application/json' },
+    body: '{"fresh":false}',
+  });
+  expect(response.status).toBe(404);
 });

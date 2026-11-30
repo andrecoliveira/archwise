@@ -36,7 +36,20 @@ export interface StudioState {
 /** Change totals as events and the status carry them; the lists are at /api/v1/changes. */
 export type ChangeTotals = GraphChanges['totals'];
 
+/** Watch mode (spec 2026-11-30 §6): off without `--watch`. */
+export interface WatchStatus {
+  readonly state: 'off' | 'watching' | 'paused' | 'stopped';
+  /** Why watching stopped, or what the Studio should know (a branch switch); else null. */
+  readonly reason: string | null;
+  /** True after a branch switch until the rescan completes: evidence may be outdated. */
+  readonly stale: boolean;
+}
+
+export const WATCH_OFF: WatchStatus = Object.freeze({ state: 'off', reason: null, stale: false });
+
 export type FeedEvent =
+  | { readonly type: 'begin' }
+  | { readonly type: 'watch'; readonly watch: WatchStatus }
   | { readonly type: 'progress'; readonly progress: ScanProgress }
   | {
       readonly type: 'graph';
@@ -68,6 +81,7 @@ export class StudioFeed {
   };
   #progress: ScanProgress | null = null;
   #outcome: ScanOutcome | null = null;
+  #watch: WatchStatus = WATCH_OFF;
   #listeners = new Set<(event: FeedEvent) => void>();
   #lastProgressAt = -Infinity;
   #pending: ReturnType<typeof setTimeout> | null = null;
@@ -82,6 +96,37 @@ export class StudioFeed {
 
   outcome(): ScanOutcome | null {
     return this.#outcome;
+  }
+
+  watch(): WatchStatus {
+    return this.#watch;
+  }
+
+  /** Updates the watch status; listeners hear it only when it changes. */
+  setWatch(update: Partial<WatchStatus>): void {
+    const next = { ...this.#watch, ...update };
+    if (
+      next.state === this.#watch.state &&
+      next.reason === this.#watch.reason &&
+      next.stale === this.#watch.stale
+    ) {
+      return;
+    }
+    this.#watch = next;
+    this.#emit({ type: 'watch', watch: next });
+  }
+
+  /**
+   * Starts another scan of the same workspace (a rescan): progress and the outcome clear, and
+   * the current graph stays served until the next one is published.
+   */
+  begin(): void {
+    if (this.#pending !== null) clearTimeout(this.#pending);
+    this.#pending = null;
+    this.#progress = null;
+    this.#outcome = null;
+    this.#lastProgressAt = -Infinity;
+    this.#emit({ type: 'begin' });
   }
 
   subscribe(listener: (event: FeedEvent) => void): () => void {
