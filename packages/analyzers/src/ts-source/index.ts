@@ -142,7 +142,7 @@ const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'
 export const tsSource: Analyzer = Object.freeze({
   descriptor: Object.freeze({
     id: 'ts-source',
-    version: '1.1.0',
+    version: '1.2.0',
     inputs: Object.freeze({
       fileNames: [],
       extensions: EXTENSIONS,

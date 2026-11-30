@@ -39,3 +39,8 @@ export async function createFixture(files: Readonly<Record<string, string>>): Pr
 }
 export * from './system-fixture.js';
 export * from './demo-analyzer.js';
+
+/** Trimmed open-source projects of the Phase 4 precision review (see `src/oss/LICENSES.md`). */
+export { MICROSERVICES_DEMO_FIXTURE } from './oss/msdemo.js';
+export { TURBOREPO_DOCKER_FIXTURE } from './oss/turbo.js';
+export { VOTING_APP_FIXTURE } from './oss/voting.js';

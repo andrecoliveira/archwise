@@ -105,6 +105,36 @@ function buildDirectory(build: unknown, composeDirectory: string): string | null
   return directory === '..' || directory.startsWith('../') ? null : directory;
 }
 
+/**
+ * The package whose directory is the nearest ancestor of `directory` (itself included), never
+ * the repository root: a root package is what the context fallback already gives.
+ */
+function nearestPackage(
+  directory: string,
+  packages: ReadonlyMap<string, string>,
+): string | undefined {
+  for (
+    let current = directory;
+    current !== '' && current !== '.';
+    current = dirnamePosix(current)
+  ) {
+    const found = packages.get(current);
+    if (found !== undefined) return found;
+    if (!current.includes('/')) break;
+  }
+  return undefined;
+}
+
+/** The directory of `build.dockerfile`, resolved from the context; null when not literal. */
+function dockerfileDirectoryOf(build: unknown, context: string): string | null {
+  const raw = isMapping(build) ? build.dockerfile : undefined;
+  if (typeof raw !== 'string' || raw.includes('$')) return null;
+  const dockerfile = raw.replaceAll('\\', '/');
+  if (dockerfile.startsWith('/') || /^[A-Za-z]:/.test(dockerfile)) return null;
+  const directory = normalizePosix(dirnamePosix(joinPosix(context, dockerfile)));
+  return directory === '..' || directory.startsWith('../') ? null : directory;
+}
+
 function dependencies(value: unknown): string[] {
   if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string');
   return isMapping(value) ? Object.keys(value) : [];
@@ -119,7 +149,7 @@ function dependencies(value: unknown): string[] {
 export const dockerCompose: Analyzer = Object.freeze({
   descriptor: Object.freeze({
     id: 'docker-compose',
-    version: '1.1.0',
+    version: '1.2.0',
     inputs: Object.freeze({ fileNames: [...BASE_FILES, ...VARIANT_FILES].sort(), extensions: [] }),
     budget: Object.freeze({ timeMs: 3000, maxFiles: 200 }),
   }),
@@ -147,7 +177,15 @@ export const dockerCompose: Analyzer = Object.freeze({
         const serviceLines = parsed.lines(['services', service]);
         if (definition.build !== undefined) {
           const context = buildDirectory(definition.build, directory);
-          const linked = context === null ? undefined : packages.get(context);
+          // A Dockerfile inside a package directory names the app even when the context is the
+          // monorepo root (`context: .`, `dockerfile: apps/web/Dockerfile`).
+          const dockerfileDirectory =
+            context === null ? null : dockerfileDirectoryOf(definition.build, context);
+          const linked =
+            (dockerfileDirectory === null
+              ? undefined
+              : nearestPackage(dockerfileDirectory, packages)) ??
+            (context === null ? undefined : packages.get(context));
           if (linked === undefined) unmatched = true;
           facts.push({
             type: 'compose-service',

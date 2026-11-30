@@ -17,7 +17,7 @@
       {
         "repositoryId": "repo-root",
         "analyzerId": "docker-compose",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "status": "complete"
       },
       {
@@ -59,7 +59,7 @@
       {
         "repositoryId": "repo-root",
         "analyzerId": "ts-source",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "status": "complete"
       }
     ],
@@ -116,7 +116,7 @@
         "id": "ev-47bbf006487dd222",
         "repositoryId": "repo-root",
         "analyzerId": "docker-compose",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "compose-image",
         "path": "compose.yaml",
         "lines": {
@@ -128,7 +128,7 @@
         "id": "ev-484ed33af61a48fa",
         "repositoryId": "repo-root",
         "analyzerId": "docker-compose",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "compose-image",
         "path": "compose.yaml",
         "lines": {
@@ -140,7 +140,7 @@
         "id": "ev-4ec971dd896dc0ea",
         "repositoryId": "repo-root",
         "analyzerId": "docker-compose",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "compose-build",
         "path": "compose.yaml",
         "lines": {
@@ -164,7 +164,7 @@
         "id": "ev-59b915692c22d0f3",
         "repositoryId": "repo-root",
         "analyzerId": "ts-source",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "http-call",
         "path": "apps/web/src/api.ts",
         "lines": {
@@ -176,7 +176,7 @@
         "id": "ev-6a3a892384060678",
         "repositoryId": "repo-root",
         "analyzerId": "ts-source",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "topic-consume",
         "path": "apps/worker/src/index.ts",
         "lines": {
@@ -188,7 +188,7 @@
         "id": "ev-741a51e65743bcd4",
         "repositoryId": "repo-root",
         "analyzerId": "ts-source",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "http-call",
         "path": "apps/admin/src/orders.ts",
         "lines": {
@@ -221,7 +221,7 @@
         "id": "ev-817b5a27a6bc633a",
         "repositoryId": "repo-root",
         "analyzerId": "docker-compose",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "compose-depends-on",
         "path": "compose.yaml",
         "lines": {
@@ -287,7 +287,7 @@
         "id": "ev-9e2abacadd969106",
         "repositoryId": "repo-root",
         "analyzerId": "ts-source",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "route",
         "path": "apps/api/src/server.ts",
         "lines": {
@@ -299,7 +299,7 @@
         "id": "ev-ae7defc06c1041b1",
         "repositoryId": "repo-root",
         "analyzerId": "docker-compose",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "compose-build",
         "path": "compose.yaml",
         "lines": {
@@ -332,7 +332,7 @@
         "id": "ev-cfd85122e9bc9055",
         "repositoryId": "repo-root",
         "analyzerId": "ts-source",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "topic-publish",
         "path": "apps/api/src/server.ts",
         "lines": {
@@ -353,7 +353,7 @@
         "id": "ev-ed3101221f4e46eb",
         "repositoryId": "repo-root",
         "analyzerId": "ts-source",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "job-schedule",
         "path": "apps/worker/src/index.ts",
         "lines": {
@@ -365,7 +365,7 @@
         "id": "ev-ee7f9dec39abc7cc",
         "repositoryId": "repo-root",
         "analyzerId": "docker-compose",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "compose-depends-on",
         "path": "compose.yaml",
         "lines": {
@@ -407,7 +407,7 @@
         "id": "ev-fb2dea7ee7be9896",
         "repositoryId": "repo-root",
         "analyzerId": "ts-source",
-        "analyzerVersion": "1.1.0",
+        "analyzerVersion": "1.2.0",
         "ruleId": "source-import",
         "path": "apps/api/src/server.ts",
         "lines": {

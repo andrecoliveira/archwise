@@ -136,9 +136,8 @@ Phase 4 turns the inventory into a system-level graph ([spec](superpowers/specs/
 - PR 1: package roles, workspace membership, Docker Compose and Prisma;
 - PR 2a: source analysis of TypeScript and JavaScript for imports, routes, environment variable names and outbound HTTP calls ([spec](superpowers/specs/2026-11-24-source-analysis-design.md));
 - PR 2b: call resolution into `calls` edges, queue topics with `publishes` and `consumes`, and scheduled jobs;
-- PR 3a: Dockerfiles and Kubernetes manifests as deployments ([spec](superpowers/specs/2026-11-30-deployment-manifests-design.md)).
-
-Not implemented yet: the precision review that closes Phase 4 (PR 3b).
+- PR 3a: Dockerfiles and Kubernetes manifests as deployments ([spec](superpowers/specs/2026-11-30-deployment-manifests-design.md));
+- PR 3b: the [precision review](precision-review.md) on three open-source projects, which closed Phase 4.
 
 **Contract.** An analyzer implements `Analyzer` from `@archwise/application`. It is a pure, synchronous function that receives the text of the files it declares, by base name (one `*` wildcard allowed, as in `compose.*.yaml`) or name suffix, plus the repository's parsed `package.json` files. It may also declare `inputs.exclude`: name patterns (any number of `*`) and directory names whose extension-matched files discovery skips unread. It returns facts, coverage gaps, a `complete` or `partial` status and, optionally, `counts` of what it did not list (`skipped-outside-package`, `dynamic-target`). Analyzers never touch the filesystem or execute anything. A boundary rule forbids Node built-ins in `@archwise/analyzers`. `packages/test-fixtures/src/demo-analyzer.ts` shows that an analyzer can be written outside the core with only the public contract.
 
@@ -150,11 +149,11 @@ Not implemented yet: the precision review that closes Phase 4 (PR 3b).
 |---|---|---|---|
 | `node-roles` | 1.1.0 | parsed `package.json` only | package roles and client-library infrastructure |
 | `node-workspace` | 1.0.0 | `pnpm-workspace.yaml`; `nx.json`, `project.json`, `lerna.json` as gaps | packages outside the declared workspace |
-| `docker-compose` | 1.1.0 | `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`; `compose.<name>.yaml` and `docker-compose.<name>.yml` variants as gaps | Compose services, images, `depends_on` and the allowlisted properties, with line ranges |
+| `docker-compose` | 1.2.0 | `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`; `compose.<name>.yaml` and `docker-compose.<name>.yml` variants as gaps | Compose services, images, `depends_on` and the allowlisted properties, with line ranges |
 | `prisma-schema` | 1.0.0 | `*.prisma` | the `datasource` provider |
 | `dockerfile` | 1.0.0 | `Dockerfile`, `Dockerfile.*`, `*.Dockerfile`, `Containerfile` | the final stage's base image and exposed ports, and the deployable role of the package in the same directory |
 | `kubernetes-manifest` | 1.0.0 | `*.yaml`, `*.yml` with top-level `apiVersion:` and `kind:` lines (source budget) | `Deployment`, `StatefulSet` and `CronJob` containers with a literal image, replicas, ports and schedules, and `Service` ports |
-| `ts-source` | 1.1.0 | `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, except `*.d.ts`, `*.d.mts`, `*.d.cts`, `*.min.js`, `*.test.*`, `*.spec.*`, `*.e2e-spec.*` and anything under `__tests__/`, `__mocks__/`, `e2e/`, `test/` or `tests/` | imports of workspace packages, routes, outbound HTTP calls, environment variable names, queue topics and scheduled jobs, with line ranges |
+| `ts-source` | 1.2.0 | `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, except `*.d.ts`, `*.d.mts`, `*.d.cts`, `*.min.js`, `*.test.*`, `*.spec.*`, `*.e2e-spec.*` and anything under `__tests__/`, `__mocks__/`, `e2e/`, `test/` or `tests/` | imports of workspace packages, routes, outbound HTTP calls, environment variable names, queue topics and scheduled jobs, with line ranges |
 
 The catalogs of frameworks, client libraries and container images live in `packages/analyzers/src/catalog.ts`. Each external-system entry has a **category**: `payments` (Stripe), `email` (SendGrid, Resend), `storage` (Amazon S3), `monitoring` (Sentry), `ai` (OpenAI, Anthropic) or `other` (Twilio, Firebase, Slack); `auth` is reserved. The category reaches the view graph as the node's optional `category`. The Studio uses it to choose the piece (Stripe is a payments terminal) and for the summary line ("Payments API").
 
@@ -164,7 +163,7 @@ The catalogs of frameworks, client libraries and container images live in `packa
 
 **Docker Compose.** Compose files are parsed as data with the YAML 1.2 core schema, merge keys, unique keys and at most 100 aliases. A file with any error is the gap `invalid-syntax`. Only `image`, `build`, `ports` and `depends_on` are read. `environment`, `env_file`, `secrets`, `configs`, `labels`, `command` and `entrypoint` are never looked at, and `${…}` interpolation is never resolved. Evidence carries line ranges: a service's own lines, and the lines of its `depends_on`. A key a service inherits through a `<<` merge key or an alias cites the lines where it is written.
 - An image in the catalog, such as `postgres`, `redis`, `rabbitmq` or `bitnami/kafka`, becomes an `observed` datastore or queue, named after the Compose service. The registry host, tag and digest are ignored.
-- A `build` context that is a package directory links that package to the Compose service. The package keeps its node, and the inspector lists every Compose service that builds it as "Also called".
+- A `build` context that is a package directory links that package to the Compose service. When `build.dockerfile` is a literal path inside a package directory, that package is linked instead: a monorepo builds `apps/web` with `context: .` and `dockerfile: apps/web/Dockerfile`. The package keeps its node, and the inspector lists every Compose service that builds it as "Also called".
 - A build context matching no package is a service with the gap `unmatched-build-context`.
 - Any other image is a service whose technology is the image name.
 - `depends_on`, in list or map form, becomes `observed` edges.
@@ -176,7 +175,7 @@ The catalogs of frameworks, client libraries and container images live in `packa
 - **Literal rules.** A value counts only when it is a string literal or a template literal with no substitution. For URLs, a template also counts when its text before the first `${` is not empty, or when it starts from `process.env.NAME` or `import.meta.env.NAME`. Anything else is a computed target: it draws nothing and is counted per package.
 - **Imports.** `import … from 'x'`, `export … from 'x'`, `import('x')`, `require('x')` and `import x = require('x')`, where `x` is a workspace package name or `name/subpath`, become an `observed` `depends-on` relation with the reason `source-import:<specifier>` and the statement's lines. It merges into the declared dependency edge when there is one. Type-only imports (`import type`, or `import { type A, type B }` where every name is a type), relative paths, external packages and imports of the package itself draw nothing.
 - **Routes,** only in a package that depends on the framework:
-  - Express, Fastify and Koa: `app.get('/p', handler)` and the other methods (`all` is `ANY`), `router.route('/p').post(h)`, and `fastify.route({ method, url })`. A method call counts only on an app or router: a name the file binds to `express()`, `express.Router()`, `fastify()`, `new Koa()` or `new Router()`, or a name such as `app`, `router`, `server`, `fastify`, `instance` or `…Router`. It also needs a handler as its last argument, and calls on `axios` or `ky` are never routes;
+  - Express, Fastify and Koa: `app.get('/p', handler)` and the other methods (`all` is `ANY`), `router.route('/p').post(h)`, and `fastify.route({ method, url })`. A method call counts only on an app or router (followed back through a method chain, as in `app.use(json()).get('/p', h)`): a name the file binds to `express()`, `express.Router()`, `fastify()`, `new Koa()` or `new Router()`, or a name such as `app`, `router`, `server`, `fastify`, `instance` or `…Router`. It also needs a handler as its last argument, and calls on `axios` or `ky` are never routes;
   - NestJS: `@Controller('p')` classes with `@Get('q')`-style methods;
   - Next.js: `app/**/route.*` files exporting `GET`, `POST` and the other methods, with route groups dropped, and `pages/api/**` files with a default export (method `ANY`).
 

@@ -47,7 +47,7 @@ const dynamic = (output: AnalyzerOutput, pkgPath = API.path) =>
 test('descriptor declares the source inputs and exclusions', () => {
   expect(tsSource.descriptor).toEqual({
     id: 'ts-source',
-    version: '1.1.0',
+    version: '1.2.0',
     inputs: {
       fileNames: [],
       extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
@@ -650,4 +650,40 @@ test('Bull queues consume with process and repeat with cron', () => {
     'bullmq 0 6 * * * mail job-schedule',
     'bullmq 0 7 * * * mail job-schedule',
   ]);
+});
+
+test('routes chained after other app calls still count', () => {
+  const output = run({
+    'apps/api/src/server.ts': [
+      "import express from 'express';",
+      'const app = express();',
+      'app',
+      "  .disable('x-powered-by')",
+      '  .use(json())',
+      "  .get('/message/:name', (req, res) => res.json({}))",
+      "  .get('/status', (_, res) => res.json({}));",
+      "cache.wrap(1).get('/k', handler);",
+      '',
+    ].join('\n'),
+  });
+  expect(routes(output)).toEqual(['GET /message/:param express', 'GET /status express']);
+});
+
+test('chains count only through methods that return the app or router', () => {
+  const output = run({
+    'apps/api/src/server.ts': [
+      "import express from 'express';",
+      'const app = express();',
+      'const server = app;',
+      "app.get(ConfigService).get('/k', fallback);",
+      "app.get(Redis).get('/cache/key', (e, v) => {});",
+      "server.cache('x').get('/k2', cb);",
+      "router.getRoutes().get('/users', handler);",
+      "app.service('users').get('/1', params);",
+      "app.set('trust proxy', 1).get('/ok', handler);",
+      "app.get('/a', h).post('/b', h);",
+      '',
+    ].join('\n'),
+  });
+  expect(routes(output)).toEqual(['GET /ok express', 'GET /a express', 'POST /b express']);
 });
