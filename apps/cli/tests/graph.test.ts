@@ -6,6 +6,8 @@ import {
   type InventoryManifest,
   type InventoryResult,
 } from '@archwise/application';
+import { createRevision } from '@archwise/domain';
+import { buildGraphRevision } from '../src/revision.js';
 import { repository } from './inventory-fixture.js';
 
 const manifest = (
@@ -240,4 +242,46 @@ describe('source analysis notes', () => {
       '1,204 files skipped by source analysis (tests, type declarations, minified)',
     ]);
   });
+});
+
+test('a package imported in more than 1,000 files keeps a recordable revision', () => {
+  const facts = Array.from({ length: 1002 }, (_, i) => ({
+    analyzerId: 'ts-source',
+    analyzerVersion: '1.0.0',
+    repositoryId: 'repo-root',
+    fact: {
+      type: 'relation' as const,
+      kind: 'depends-on' as const,
+      from: { package: 'apps/web/package.json' },
+      to: { package: 'apps/api/package.json' },
+      confidence: 'observed' as const,
+      reason: `source-import:@demo/api/sub${i % 3}`,
+      evidence: [
+        {
+          path: `apps/web/src/f${String(i).padStart(4, '0')}.ts`,
+          lines: { start: 1, end: 1 },
+          ruleId: 'source-import',
+        },
+      ],
+    },
+  }));
+  const analysis: AnalysisResult = { ...EMPTY_ANALYSIS, facts };
+  const graph = buildArchitectureGraph(sample, analysis);
+  const edge = graph.edges.find((item) => item.source === 'package:apps/web/package.json')!;
+  const imports = edge.evidence.filter((item) => item.kind === 'source-import');
+  expect(imports).toHaveLength(20);
+  expect(imports[0]!.path).toBe('apps/web/src/f0000.ts');
+  expect(edge.reasons).toContain('source-import:@demo/api/sub2');
+  const revision = buildGraphRevision(
+    graph,
+    sample,
+    {
+      revisionId: 'r',
+      workspaceId: 'w',
+      parentRevisionId: null,
+      createdAt: '2026-11-29T00:00:00.000Z',
+    },
+    analysis,
+  );
+  expect(createRevision(revision).ok).toBe(true);
 });

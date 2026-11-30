@@ -187,6 +187,17 @@ function byEvidence(a: ViewEvidence, b: ViewEvidence): number {
   );
 }
 
+/**
+ * Import statements kept as evidence per relation. A package imported in thousands of files
+ * would otherwise overflow the revision's reference limits; the first ones by place suffice.
+ */
+export const MAX_IMPORT_EVIDENCE = 20;
+
+function capImports(items: ViewEvidence[]): ViewEvidence[] {
+  let kept = 0;
+  return items.filter((item) => item.kind !== 'source-import' || ++kept <= MAX_IMPORT_EVIDENCE);
+}
+
 /** Unique evidence; `keepFirst` pins the first item (a package's manifest) in place. */
 function tidyEvidence(items: readonly ViewEvidence[], keepFirst: boolean): ViewEvidence[] {
   const seen = new Set<string>();
@@ -720,7 +731,7 @@ export function resolveArchitecture(
         confidence: edge.confidence,
         reasons: [...edge.reasons].sort(compareCodeUnits),
         origin: 'discovered',
-        evidence: tidyEvidence(edge.evidence, edge.id.startsWith('dependency:')),
+        evidence: capImports(tidyEvidence(edge.evidence, edge.id.startsWith('dependency:'))),
       })),
     diagnostics: [...diagnostics].sort(compareCodeUnits),
     gaps: uniqueGaps,
