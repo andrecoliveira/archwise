@@ -420,7 +420,7 @@ describe('topics and jobs', () => {
       analysis([topic(API, 'apps/api/src/q.ts', 2, long, 'publishes', 'kafka', 'observed')]),
     );
     const node = graph.nodes.find((item) => item.type === 'topic')!;
-    expect(node.id).toBe(`topic:kafka:${long}`);
+    expect(node.id).toBe(`topic:kafka:${'x'.repeat(256)}`);
     expect(Array.from(node.label)).toHaveLength(256);
   });
 
@@ -543,6 +543,25 @@ describe('revision', () => {
       topic(API, 'apps/api/src/q.ts', 2, 'y'.repeat(300), 'publishes', 'kafka', 'observed'),
     ]);
     expect(createRevision(revision).ok).toBe(true);
+  });
+
+  test('empty, control-character and secret-shaped names keep the revision valid', () => {
+    const token = ['sk', 'live', 'a1B2c3D4e5F6g7H8i9J0k1L2'].join('_');
+    const revision = revisionOf(withWorker(), [
+      topic(API, 'apps/api/src/q.ts', 2, '', 'publishes', 'kafka', 'observed'),
+      topic(API, 'apps/api/src/q.ts', 3, 'a\nb\tc', 'publishes', 'kafka', 'observed'),
+      topic(API, 'apps/api/src/q.ts', 4, token, 'publishes', 'kafka', 'observed'),
+      job(WORKER, 'apps/worker/src/i.ts', 5, '\u0007'),
+    ]);
+    expect(createRevision(revision).ok).toBe(true);
+    const labels = revision.nodes.map((node) => node.label);
+    expect(labels).toEqual(expect.arrayContaining(['(unnamed)', 'a b c']));
+    expect(JSON.stringify(revision)).not.toContain(token);
+    const graph = buildArchitectureGraph(
+      withWorker(),
+      analysis([topic(API, 'apps/api/src/q.ts', 4, token, 'publishes', 'kafka', 'observed')]),
+    );
+    expect(JSON.stringify(graph)).not.toContain(token);
   });
 
   test('ambiguous calls are a warning', () => {

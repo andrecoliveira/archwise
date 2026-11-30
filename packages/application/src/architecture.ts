@@ -17,7 +17,7 @@ import type {
   GapReason,
   ResourceKind,
 } from './analyzer.js';
-import { resolveCall, type CallCandidate } from './call-resolution.js';
+import { createCallResolver, type CallCandidate } from './call-resolution.js';
 import type { InventoryManifest, InventoryResult } from './inventory.js';
 import type { AnalysisResult } from './run-analyzers.js';
 
@@ -172,9 +172,22 @@ interface EdgeDraft {
   evidence: ViewEvidence[];
 }
 
-/** Labels taken from source text: masked and bounded to the revision's label limit. */
-const sourceLabel = (text: string): string =>
-  Array.from(redactSensitiveText(text)).slice(0, LIMITS.label).join('');
+/**
+ * Labels taken from source text: well-formed, masked, without control characters, bounded to
+ * the revision's label limit and never empty, so any literal yields a valid revision label.
+ */
+function sourceLabel(text: string): string {
+  const wellFormed = text.replace(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+    '\uFFFD',
+  );
+  const clean = redactSensitiveText(maskSecretsInValue(wellFormed))
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')
+    .trim();
+  const bounded = Array.from(clean).slice(0, LIMITS.label).join('').trim();
+  return bounded === '' ? '(unnamed)' : bounded;
+}
 
 /** Catalog labels of queue technologies, for topics whose broker the catalog did not name. */
 const TOPIC_TECHNOLOGY_LABELS: Readonly<Record<string, string>> = {
@@ -542,7 +555,7 @@ export function resolveArchitecture(
   }
   for (const [id, total] of dynamic) {
     diagnostics.add(
-      `${nodes.get(id)!.label}: ${counted(total, 'computed target', 'computed targets')} in imports, routes or calls`,
+      `${nodes.get(id)!.label}: ${counted(total, 'computed target', 'computed targets')} in imports, routes, calls, topics or schedules`,
     );
   }
 
@@ -581,8 +594,12 @@ export function resolveArchitecture(
     });
     candidatesByRoot.set(node.rootId, list);
   }
+  const resolvers = new Map(
+    [...candidatesByRoot].map(([rootId, list]) => [rootId, createCallResolver(list)]),
+  );
   for (const { at, fact, node, evidence } of httpCalls) {
-    const result = resolveCall(fact, node.id, candidatesByRoot.get(at.rootId) ?? []);
+    const resolve = resolvers.get(at.rootId);
+    const result = resolve ? resolve(fact, node.id) : ({ kind: 'unresolved' } as const);
     if (result.kind === 'resolved') {
       const key = pairKey(node.id, result.target, 'calls');
       const edge = edges.get(key) ?? {
@@ -762,8 +779,9 @@ export function resolveArchitecture(
     edge.evidence.push(...evidence);
     edges.set(key, edge);
   };
+  // Ids use the masked, bounded label too: the view graph is printed and stored.
   const topicId = (rootId: string, technology: string, name: string): string =>
-    `topic:${multiRoot ? `${rootId}/` : ''}${technology}:${name}`;
+    `topic:${multiRoot ? `${rootId}/` : ''}${technology}:${sourceLabel(name)}`;
   const topicTechnologies = new Map<string, string>();
   for (const at of located) {
     const { fact } = at;
@@ -827,7 +845,7 @@ export function resolveArchitecture(
       else if (nodes.has(topic)) owner = topic;
     }
     const evidence = fact.evidence.map((item) => view(at, item));
-    const id = `job:${owner}#${evidence[0]?.path ?? ''}#${fact.schedule}`;
+    const id = `job:${owner}#${evidence[0]?.path ?? ''}#${sourceLabel(fact.schedule)}`;
     const reason = `job-schedule:${sourceLabel(fact.schedule)}`;
     const existing = nodes.get(id);
     if (existing) existing.evidence.push(...evidence);
