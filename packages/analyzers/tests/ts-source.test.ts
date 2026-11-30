@@ -668,3 +668,22 @@ test('routes chained after other app calls still count', () => {
   });
   expect(routes(output)).toEqual(['GET /message/:param express', 'GET /status express']);
 });
+
+test('chains count only through methods that return the app or router', () => {
+  const output = run({
+    'apps/api/src/server.ts': [
+      "import express from 'express';",
+      'const app = express();',
+      'const server = app;',
+      "app.get(ConfigService).get('/k', fallback);",
+      "app.get(Redis).get('/cache/key', (e, v) => {});",
+      "server.cache('x').get('/k2', cb);",
+      "router.getRoutes().get('/users', handler);",
+      "app.service('users').get('/1', params);",
+      "app.set('trust proxy', 1).get('/ok', handler);",
+      "app.get('/a', h).post('/b', h);",
+      '',
+    ].join('\n'),
+  });
+  expect(routes(output)).toEqual(['GET /ok express', 'GET /a express', 'POST /b express']);
+});

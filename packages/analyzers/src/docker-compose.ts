@@ -105,12 +105,32 @@ function buildDirectory(build: unknown, composeDirectory: string): string | null
   return directory === '..' || directory.startsWith('../') ? null : directory;
 }
 
+/**
+ * The package whose directory is the nearest ancestor of `directory` (itself included), never
+ * the repository root: a root package is what the context fallback already gives.
+ */
+function nearestPackage(
+  directory: string,
+  packages: ReadonlyMap<string, string>,
+): string | undefined {
+  for (
+    let current = directory;
+    current !== '' && current !== '.';
+    current = dirnamePosix(current)
+  ) {
+    const found = packages.get(current);
+    if (found !== undefined) return found;
+    if (!current.includes('/')) break;
+  }
+  return undefined;
+}
+
 /** The directory of `build.dockerfile`, resolved from the context; null when not literal. */
 function dockerfileDirectoryOf(build: unknown, context: string): string | null {
-  const dockerfile = isMapping(build) ? build.dockerfile : undefined;
-  if (typeof dockerfile !== 'string' || dockerfile.includes('${') || dockerfile.startsWith('/')) {
-    return null;
-  }
+  const raw = isMapping(build) ? build.dockerfile : undefined;
+  if (typeof raw !== 'string' || raw.includes('$')) return null;
+  const dockerfile = raw.replaceAll('\\', '/');
+  if (dockerfile.startsWith('/') || /^[A-Za-z]:/.test(dockerfile)) return null;
   const directory = normalizePosix(dirnamePosix(joinPosix(context, dockerfile)));
   return directory === '..' || directory.startsWith('../') ? null : directory;
 }
@@ -162,7 +182,9 @@ export const dockerCompose: Analyzer = Object.freeze({
           const dockerfileDirectory =
             context === null ? null : dockerfileDirectoryOf(definition.build, context);
           const linked =
-            (dockerfileDirectory === null ? undefined : packages.get(dockerfileDirectory)) ??
+            (dockerfileDirectory === null
+              ? undefined
+              : nearestPackage(dockerfileDirectory, packages)) ??
             (context === null ? undefined : packages.get(context));
           if (linked === undefined) unmatched = true;
           facts.push({

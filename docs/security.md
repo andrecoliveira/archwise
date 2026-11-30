@@ -85,7 +85,7 @@ Remote transmission is deny-by-default. Enabling a provider does not enable sour
 
 - Commit lockfiles and use reproducible builds.
 - Pin GitHub Actions to immutable commit SHAs.
-- Run dependency, license, secret, and static-analysis scans in CI.
+- Run dependency, license, secret, and static-analysis scans in CI. Secret scanning uses gitleaks' default rules (`.gitleaks.toml`). Its one path exception is the generated precision-review fixtures in `packages/test-fixtures/src/oss/`, public upstream examples whose sample credentials are not secrets.
 - Generate SBOMs and signed checksums for releases; adopt artifact provenance as the release pipeline matures.
 - Require review for changes to parsers, provider boundaries, persistence migrations, export formats, and local-server security.
 

@@ -61,6 +61,9 @@ const nodes = (graph: ArchitectureGraph): string[] =>
     (node) =>
       `${node.type} ${node.confidence} ${node.id} [${(node.deployments ?? []).length} deployments]`,
   );
+/** Node reasons by id, so inferred attachments (`k8s-image-match`, `k8s-workload`) are pinned. */
+const reasons = (graph: ArchitectureGraph): Record<string, string> =>
+  Object.fromEntries(graph.nodes.map((node) => [node.id, node.reasons.join(', ')]));
 const edges = (graph: ArchitectureGraph): string[] =>
   graph.edges.map((edge) => `${edge.type} ${edge.confidence} ${edge.source} -> ${edge.target}`);
 
@@ -83,6 +86,15 @@ describe('precision review', () => {
       'depends-on observed compose:docker-compose.yml#worker -> compose:docker-compose.yml#redis',
       'depends-on observed package:result/package.json -> compose:docker-compose.yml#db',
     ]);
+    // The inferred attachments the review counts: Deployments matched by name and technology.
+    expect(reasons(graph)).toMatchObject({
+      'compose:docker-compose.yml#db': 'compose-image, k8s-image:postgres:15-alpine',
+      'compose:docker-compose.yml#redis': 'compose-image, k8s-image:redis:alpine',
+      'compose:docker-compose.yml#vote': 'compose-service, k8s-workload:Deployment/vote',
+      'compose:docker-compose.yml#worker': 'compose-service, k8s-workload:Deployment/worker',
+      'package:result/package.json':
+        'compose-build:result, dockerfile:node:18-slim, framework-dependency:express, k8s-workload:Deployment/result',
+    });
     expect(graph.nodes.find((n) => n.id === 'package:result/package.json')?.routes).toEqual([
       expect.objectContaining({ method: 'GET', path: '/' }),
     ]);
@@ -108,7 +120,13 @@ describe('precision review', () => {
       'service observed package:src/currencyservice/package.json [4 deployments]',
       'service observed package:src/paymentservice/package.json [4 deployments]',
     ]);
-    // gRPC calls between services are not analyzed (Phase 4 reads HTTP clients only): misses.
+    const digest =
+      'dockerfile:alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b';
+    expect(reasons(graph)).toMatchObject({
+      'package:src/currencyservice/package.json': `${digest}, k8s-image-match:currencyservice, k8s-workload:Deployment/currencyservice`,
+      'package:src/paymentservice/package.json': `${digest}, k8s-image-match:paymentservice, k8s-workload:Deployment/paymentservice`,
+    });
+    // gRPC calls between services are not analyzed (Phase 4 reads HTTP clients only): out of scope.
     expect(edges(graph)).toEqual([]);
     expect(graph.diagnostics).toEqual([]);
   });
@@ -126,6 +144,13 @@ describe('precision review', () => {
       'module observed package:packages/typescript-config/package.json [0 deployments]',
       'module observed package:packages/ui/package.json [0 deployments]',
     ]);
+    expect(reasons(graph)).toMatchObject({
+      'package:apps/api/package.json':
+        'compose-build:api, dockerfile:node:${NODE_VERSION}-alpine, framework-dependency:express',
+      'package:apps/web/package.json':
+        'compose-build:web, dockerfile:node:${NODE_VERSION}-alpine, framework-dependency:next',
+      'package:package.json': 'manifest-declared',
+    });
     const declared = (source: string, target: string) =>
       `depends-on observed package:${source}/package.json -> package:packages/${target}/package.json`;
     expect(edges(graph)).toEqual([

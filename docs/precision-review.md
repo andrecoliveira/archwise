@@ -19,12 +19,14 @@ The gate: **no false `observed` item.** Inferred precision is reported, not gate
 ## Method
 
 - **Projects.** Each is a trimmed copy in `packages/test-fixtures/src/oss/` at a pinned commit. It keeps only the files the analyzers read, unmodified ([licenses](../packages/test-fixtures/src/oss/LICENSES.md)). `scripts/vendor-precision-fixtures.mjs` regenerates the copies.
-- **Review.** Each graph was produced by the built-in analyzers and reviewed against the project's files:
-  - every node;
-  - every edge;
-  - every attachment of a deployment to a component (counted as an item, because it is a claim);
-  - every route.
-- **Pinning.** `apps/cli/tests/precision.test.ts` pins the reviewed graphs, so any change to a node, an edge or a deployment count fails CI. It also checks that each revision is valid.
+- **Review.** Each graph was produced by the built-in analyzers and reviewed against the project's files: every node, edge and route, and every deployment and Compose link on a component.
+- **Counting.**
+  - One item per node, per edge and per route.
+  - A component's own Dockerfile, its Compose build link and the copies of one workload across manifest files are part of the claim about that component. They are checked with it, not counted again.
+  - A workload or Compose service attached to another component *by name or image* is a separate, inferred item, because the match is Archwise's inference.
+  - A reason on an edge (such as the `pg` client library on `result → db`) is checked, not counted.
+- **Pinning.** `apps/cli/tests/precision.test.ts` pins the reviewed graphs: every node with its confidence, reasons and deployment count; every edge; and the routes it lists. Any change fails CI, and each revision is checked valid.
+- **Not a held-out measurement.** The same three projects were used to find defects and then to measure. The defects below were fixed between the two, some in PR #22 (Kubernetes identity and name matching) and the rest in PR #23. So 100% observed precision is what these projects show after the fixes, not an estimate for unseen projects. The pinned graphs keep it from regressing. Future reviews should add projects that were not used for fixing.
 - **What counts as a miss.** A miss is a relation or component the files state in a form Archwise claims to support. Relations stated only in languages or protocols outside Phase 4's scope (Python, .NET, Go, gRPC) are listed as out of scope, not as misses.
 
 The first runs found the following defects. **All were fixed before this report.** The numbers below are after the fixes.
@@ -33,10 +35,10 @@ The first runs found the following defects. **All were fixed before this report.
 |---|---|---|
 | voting app | Kubernetes workloads and Compose services were the same components drawn twice, and the duplicate PostgreSQL made the `pg` client edge ambiguous. | A catalog workload named like a Compose resource is that component. Workloads attach by name to Compose services. Client libraries prefer Compose resources. |
 | microservices-demo | The same workloads in `kubernetes-manifests/`, `kustomize/base/` and `release/` became three boxes each. 37 false "ambiguous selector" notes. | A workload is one per namespace, kind and name. Services match in their namespace. |
-| microservices-demo | `currencyservice` (package `grpc-currency-service`) was not linked to its Deployment. | Packages also answer to their directory name. |
+| microservices-demo | `currencyservice` (package `grpc-currency-service`) was not linked to its Deployment. | Packages also answer to their directory name (fixed in PR #22, like the two rows above). |
 | microservices-demo | `node:20-alpine@sha256:…` was masked as if it carried credentials. | Credentials in an image are masked only before a registry host and a path. |
 | with-docker | Compose `context: .` with `dockerfile: apps/web/Dockerfile` linked both services to the workspace root package (false `observed` services). | A Dockerfile inside a package directory names the package (`docker-compose` 1.2.0). |
-| with-docker | Express routes declared after `app.disable(…).use(…)` were missed. | The router receiver is followed back through method chains (`ts-source` 1.2.0). |
+| with-docker | Express routes declared after `app.disable(…).use(…)` were missed. | The router receiver is followed back through method chains, but only through calls that return the app or router (`use`, `set(k, v)`, a route with a handler…), so `app.get(Token).get('/k', fn)` stays a non-route (`ts-source` 1.2.0). |
 
 ## dockersamples/example-voting-app
 

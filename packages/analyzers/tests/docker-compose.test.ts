@@ -112,6 +112,27 @@ test('a Dockerfile inside a package directory links that package, not the contex
   ]);
 });
 
+test('a Dockerfile nested in a package directory, or with backslashes, links that package', () => {
+  const output = run(
+    [
+      'services:',
+      '  web:',
+      '    build: { context: ., dockerfile: apps/web/docker/Dockerfile }',
+      '  api:',
+      '    build: { context: ., dockerfile: "apps\\\\api\\\\Dockerfile" }',
+      '  env:',
+      '    build: { context: ., dockerfile: $DOCKERFILE }',
+      '',
+    ].join('\n'),
+    { packages: [pkg(''), pkg('apps/web'), pkg('apps/api')] },
+  );
+  expect(ofType(output, 'compose-service').map((f) => [f.service, f.package])).toEqual([
+    ['web', 'apps/web/package.json'],
+    ['api', 'apps/api/package.json'],
+    ['env', 'package.json'],
+  ]);
+});
+
 test('a compose file in a subdirectory resolves contexts from its directory', () => {
   const output = run('services:\n  api:\n    build: ../apps/api\n', {
     path: 'deploy/compose.yaml',

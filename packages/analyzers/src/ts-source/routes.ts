@@ -99,6 +99,27 @@ export function collectRouter(node: ts.Node, context: FileContext): void {
   if (name !== null && ROUTER_FACTORIES.has(name)) context.routers.add(node.name.text);
 }
 
+/** Express, Koa and Fastify methods that return the app or router they are called on. */
+const CHAINABLE: ReadonlySet<string> = new Set([
+  'use',
+  'disable',
+  'enable',
+  'engine',
+  'param',
+  'register',
+  'addHook',
+  'decorate',
+  'basePath',
+]);
+
+/** True when a call in a chain returns its receiver: chainable methods, `set(k, v)`, routes. */
+function returnsReceiver(call: ts.CallExpression): boolean {
+  const name = calledMethod(call) ?? '';
+  if (CHAINABLE.has(name)) return true;
+  if (name === 'set') return call.arguments.length === 2;
+  return CALL_METHODS.has(name) && call.arguments.length >= 2 && isHandler(call.arguments.at(-1));
+}
+
 /**
  * True when `x` in `x.get(…)` is an app or router: bound in this file, or named like one. A
  * receiver that is itself a method chain (`app.disable(…).use(…).get(…)`) is followed back to
@@ -110,6 +131,9 @@ function isRouterReceiver(target: ts.Expression, context: FileContext): boolean 
     if (!ts.isCallExpression(receiver) || !ts.isPropertyAccessExpression(receiver.expression)) {
       break;
     }
+    // Only calls that return the app or router itself keep the chain; `app.get(Token)` or
+    // `server.cache('x')` return something else, so what follows is not a route.
+    if (!returnsReceiver(receiver)) return false;
     receiver = receiver.expression.expression;
   }
   const name = ts.isIdentifier(receiver)

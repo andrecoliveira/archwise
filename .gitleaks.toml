@@ -1,0 +1,10 @@
+# Secret scanning (the `secrets` job in .github/workflows/security.yml) uses gitleaks' default
+# rules. The one exception is the generated, vendored precision-review fixtures: trimmed copies
+# of public open-source examples whose sample credentials (such as `postgres:postgres`) are
+# upstream example values, regenerated only by scripts/vendor-precision-fixtures.mjs.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Vendored public open-source fixtures of the precision review"
+paths = ['''^packages/test-fixtures/src/oss/''']

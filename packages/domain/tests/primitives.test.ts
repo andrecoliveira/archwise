@@ -328,4 +328,10 @@ test('maskImageReference masks registry credentials but keeps digests', () => {
     'node:20-alpine@sha256:28bd5fe8b56d1bd0',
   );
   expect(maskImageReference('ghcr.io/acme/api:1.2')).toBe('ghcr.io/acme/api:1.2');
+  expect(maskImageReference(`user:pa@${password}@reg.io/x:1`)).toBe('[redacted]@reg.io/x:1');
+  expect(maskImageReference('u:p@registry:5000/app')).toBe('[redacted]@registry:5000/app');
+  expect(maskImageReference('registry:5000/app:1')).toBe('registry:5000/app:1');
+  const started = performance.now();
+  maskImageReference(`a:${'b@'.repeat(50_000)}`);
+  expect(performance.now() - started).toBeLessThan(500);
 });
