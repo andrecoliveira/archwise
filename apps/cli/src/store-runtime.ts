@@ -57,6 +57,16 @@ export function isWithin(child: string, parent: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
+/**
+ * Opens and closes the store before a live `--serve` starts, so an unusable data directory still
+ * stops it with `StoreUnavailableError`. Never touches a data directory inside an analyzed root
+ * (the scan then disables the store, as `prepareStore` does).
+ */
+export async function probeStore(dataDir: string, rootPaths: readonly string[]): Promise<void> {
+  if (rootPaths.some((root) => isWithin(dataDir, root))) return;
+  (await openStore(dataDir)).close();
+}
+
 export async function prepareStore(options: PrepareStoreOptions): Promise<StoreRuntime> {
   if (!options.enabled) return { kind: 'disabled', notices: [] };
   if (options.rootPaths.some((root) => isWithin(options.dataDir, root))) {

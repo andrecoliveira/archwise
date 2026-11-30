@@ -28,12 +28,14 @@ import {
 } from './inventory-output.js';
 import { parseCli } from './index.js';
 import { WorkspaceFileError, loadWorkspaceFile } from './workspace-file.js';
-import { startLocalGraphServer } from '@archwise/server';
+import { StudioFeed, startLocalGraphServer, startStudioServer } from '@archwise/server';
+import { runLiveScan } from './serve.js';
 import { buildExcerptIndex, excerptSource } from './excerpts.js';
 import {
   applyResume,
   formatSessionList,
   prepareStore,
+  probeStore,
   storeUnavailableMessage,
 } from './store-runtime.js';
 
@@ -47,6 +49,19 @@ if (
   typeof metadata.version !== 'string'
 ) {
   throw new Error('Invalid CLI package metadata');
+}
+
+/** The built Studio assets, or undefined when only the JSON API can be served. */
+async function studioAssets(): Promise<string | undefined> {
+  const webDistPath = resolve(fileURLToPath(new URL('../../web/dist/', import.meta.url)));
+  try {
+    const { stat } = await import('node:fs/promises');
+    if ((await stat(resolve(webDistPath, 'index.html'))).isFile()) return webDistPath;
+  } catch {
+    // Reported by the caller.
+  }
+  process.stderr.write('Browser assets are not built; serving JSON API only.\n');
+  return undefined;
 }
 
 /** Best-effort browser launch without interpreting URLs via a shell. */
@@ -90,124 +105,190 @@ if (command.kind === 'output') {
     const startedAt = new Date().toISOString();
     const controller = new AbortController();
     const cancel = (): void => controller.abort();
-    process.once('SIGINT', cancel);
-    const progress = process.stderr.isTTY
-      ? (progress: InventoryProgress) =>
-          process.stderr.write(
-            `\rScanning ${progress.repository}… ${progress.listedEntries} entries, ` +
-              `${Math.floor(progress.elapsedMs / 1000)} s\x1b[K`,
-          )
-      : undefined;
-    let outcome;
-    try {
-      outcome = await runScan(filesystemInventory, {
-        roots,
-        knownHomes,
-        inputs: analyzerInputs(BUILTIN_ANALYZERS),
-        signal: controller.signal,
-        ...(progress ? { onProgress: progress } : {}),
+    if (command.serve && command.resume === null) {
+      // Live (Phase 5b): the Studio opens at once and follows the scan; `--resume` keeps the
+      // scan-first flow below, because it needs the store before serving.
+      // An unusable data directory stops `--serve` before anything opens, as before Phase 5b.
+      if (command.store) {
+        const requested = await Promise.all(
+          roots.map(({ path }) => realpath(resolve(path)).catch(() => resolve(path))),
+        );
+        await probeStore(dataDir, requested);
+      }
+      const feed = new StudioFeed();
+      const assets = await studioAssets();
+      const server = await startStudioServer(feed, assets ? { webDistPath: assets } : {});
+      process.stdout.write(`Archwise API listening at ${server.address}\n`);
+      process.stdout.write(`Local session URL: ${server.bootstrapUrl}\n`);
+      if (command.open && assets) openBrowser(server.bootstrapUrl);
+      let closing = false;
+      process.once('SIGINT', () => {
+        closing = true;
+        controller.abort();
+        void server.close().finally(() => process.exit(130));
       });
-    } finally {
-      process.off('SIGINT', cancel);
-      if (progress) process.stderr.write('\r\x1b[K');
-    }
-    if (outcome.kind === 'cancelled') {
-      process.stderr.write('Scan cancelled.\n');
-      process.exit(130);
-    }
-    const result = outcome.result;
-    let analysis: AnalysisResult;
-    process.once('SIGINT', cancel);
-    try {
-      analysis = runAnalyzers({
+      const outcome = await runLiveScan(feed, {
+        inventory: filesystemInventory,
+        request: { roots, knownHomes, inputs: analyzerInputs(BUILTIN_ANALYZERS) },
         analyzers: BUILTIN_ANALYZERS,
-        repositories: analysisInputs(result),
         signal: controller.signal,
+        startedAt,
+        bytesPerFile: DEFAULT_BUDGETS.bytesPerFile,
+        prepare: async (scan) => {
+          const runtime = await prepareStore({
+            enabled: command.store,
+            dataDir,
+            rootPaths: scan.result.roots,
+            scan: scan.result,
+            scanRecord: scan.record,
+            graph: scan.graph,
+            analysis: scan.analysis,
+          }).catch((error: unknown) => {
+            if (error instanceof StoreUnavailableError) {
+              return {
+                kind: 'disabled' as const,
+                notices: [storeUnavailableMessage(error.reason, dataDir)],
+              };
+            }
+            throw error;
+          });
+          return {
+            sessions: runtime.kind === 'ready' ? runtime.service : null,
+            notices: [
+              ...runtime.notices,
+              runtime.kind === 'ready'
+                ? 'Local session store ready (outside the project). List saved sessions with --sessions.'
+                : 'Local session store disabled for this run.',
+            ],
+          };
+        },
+        describeError: (error) =>
+          rootErrorMessage(error, rootInputs) ??
+          `Unable to inspect workspace: ${error instanceof Error ? error.message : 'Unknown error'}`,
       });
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
+      if (!closing) {
+        if (outcome.kind === 'complete') {
+          for (const notice of outcome.notices) process.stderr.write(`${notice}\n`);
+        } else if (outcome.kind === 'failed') {
+          process.stderr.write(`${outcome.message}\n`);
+        }
+        process.stdout.write('Press Ctrl+C to stop.\n');
+      }
+    } else {
+      process.once('SIGINT', cancel);
+      const progress = process.stderr.isTTY
+        ? (progress: InventoryProgress) =>
+            process.stderr.write(
+              `\rScanning ${progress.repository}… ${progress.listedEntries} entries, ` +
+                `${Math.floor(progress.elapsedMs / 1000)} s\x1b[K`,
+            )
+        : undefined;
+      let outcome;
+      try {
+        outcome = await runScan(filesystemInventory, {
+          roots,
+          knownHomes,
+          inputs: analyzerInputs(BUILTIN_ANALYZERS),
+          signal: controller.signal,
+          ...(progress ? { onProgress: progress } : {}),
+        });
+      } finally {
+        process.off('SIGINT', cancel);
+        if (progress) process.stderr.write('\r\x1b[K');
+      }
+      if (outcome.kind === 'cancelled') {
         process.stderr.write('Scan cancelled.\n');
         process.exit(130);
       }
-      throw error;
-    } finally {
-      process.off('SIGINT', cancel);
-    }
-    const record = scanRecord(
-      result,
-      startedAt,
-      new Date().toISOString(),
-      BUILTIN_ANALYZERS.map((a) => ({ id: a.descriptor.id, version: a.descriptor.version })),
-    );
-    const graph = buildArchitectureGraph(result, analysis);
-    const prepareRuntime = async (enabled: boolean) => {
-      const runtime = await prepareStore({
-        enabled,
-        dataDir,
-        rootPaths: result.roots,
-        scan: result,
-        scanRecord: record,
-        graph,
-        analysis,
-      });
-      for (const notice of runtime.notices) process.stderr.write(`${notice}\n`);
-      return runtime;
-    };
-    if (command.sessions) {
-      const runtime = await prepareRuntime(true);
-      if (runtime.kind === 'ready') {
-        process.stdout.write(formatSessionList(runtime.service.list(), runtime.service.lastScan()));
-        runtime.store.close();
-      } else {
-        process.exitCode = 1;
-      }
-    } else if (command.serve) {
-      const runtime = await prepareRuntime(command.store);
-      const resumeError = command.resume === null ? null : applyResume(runtime, command.resume);
-      if (resumeError !== null) {
-        process.stderr.write(`${resumeError}\n`);
-        if (runtime.kind === 'ready') runtime.store.close();
-        process.exitCode = 2;
-      } else {
-        const webDistPath = resolve(fileURLToPath(new URL('../../web/dist/', import.meta.url)));
-        // CLI/API mode works before the browser bundle is built; serve assets if available.
-        let assets: string | undefined;
-        try {
-          const { stat } = await import('node:fs/promises');
-          if ((await stat(resolve(webDistPath, 'index.html'))).isFile()) assets = webDistPath;
-        } catch {
-          process.stderr.write('Browser assets are not built; serving JSON API only.\n');
-        }
-        const server = await startLocalGraphServer(graph, {
-          ...(assets ? { webDistPath: assets } : {}),
-          sessions: runtime.kind === 'ready' ? runtime.service : null,
-          scan: scanSummary(result, startedAt),
-          excerpts: excerptSource(buildExcerptIndex(graph, result), DEFAULT_BUDGETS.bytesPerFile),
+      const result = outcome.result;
+      let analysis: AnalysisResult;
+      process.once('SIGINT', cancel);
+      try {
+        analysis = runAnalyzers({
+          analyzers: BUILTIN_ANALYZERS,
+          repositories: analysisInputs(result),
+          signal: controller.signal,
         });
-        process.stdout.write(`Archwise API listening at ${server.address}\n`);
-        process.stdout.write(`Local session URL: ${server.bootstrapUrl}\n`);
-        process.stdout.write(
-          runtime.kind === 'ready'
-            ? 'Local session store ready (outside the project). List saved sessions with --sessions.\n'
-            : 'Local session store disabled for this run.\n',
-        );
-        process.stdout.write('Press Ctrl+C to stop.\n');
-        if (command.open && assets) openBrowser(server.bootstrapUrl);
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+          process.stderr.write('Scan cancelled.\n');
+          process.exit(130);
+        }
+        throw error;
+      } finally {
+        process.off('SIGINT', cancel);
       }
-    } else if (command.graph) {
-      process.stdout.write(`${JSON.stringify(graph, null, 2)}\n`);
-    } else if (command.json) {
-      const portable = portableInventory(result);
-      process.stdout.write(`${JSON.stringify(portable, null, 2)}\n`);
-    } else {
-      process.stdout.write(formatInventorySummary(result));
-      for (const warning of result.diagnostics) process.stderr.write(`Warning: ${warning}\n`);
-      for (const warning of graph.diagnostics.filter((d) => d.startsWith('Analyzer failed'))) {
-        process.stderr.write(`Warning: ${warning}\n`);
-      }
-      process.stdout.write(
-        'Run with --graph for graph JSON, --serve to open the local Studio, or --sessions to list saved sessions.\n',
+      const record = scanRecord(
+        result,
+        startedAt,
+        new Date().toISOString(),
+        BUILTIN_ANALYZERS.map((a) => ({ id: a.descriptor.id, version: a.descriptor.version })),
       );
+      const graph = buildArchitectureGraph(result, analysis);
+      const prepareRuntime = async (enabled: boolean) => {
+        const runtime = await prepareStore({
+          enabled,
+          dataDir,
+          rootPaths: result.roots,
+          scan: result,
+          scanRecord: record,
+          graph,
+          analysis,
+        });
+        for (const notice of runtime.notices) process.stderr.write(`${notice}\n`);
+        return runtime;
+      };
+      if (command.sessions) {
+        const runtime = await prepareRuntime(true);
+        if (runtime.kind === 'ready') {
+          process.stdout.write(
+            formatSessionList(runtime.service.list(), runtime.service.lastScan()),
+          );
+          runtime.store.close();
+        } else {
+          process.exitCode = 1;
+        }
+      } else if (command.serve) {
+        const runtime = await prepareRuntime(command.store);
+        const resumeError = command.resume === null ? null : applyResume(runtime, command.resume);
+        if (resumeError !== null) {
+          process.stderr.write(`${resumeError}\n`);
+          if (runtime.kind === 'ready') runtime.store.close();
+          process.exitCode = 2;
+        } else {
+          // CLI/API mode works before the browser bundle is built; serve assets if available.
+          const assets = await studioAssets();
+          const server = await startLocalGraphServer(graph, {
+            ...(assets ? { webDistPath: assets } : {}),
+            sessions: runtime.kind === 'ready' ? runtime.service : null,
+            scan: scanSummary(result, startedAt),
+            excerpts: excerptSource(buildExcerptIndex(graph, result), DEFAULT_BUDGETS.bytesPerFile),
+          });
+          process.stdout.write(`Archwise API listening at ${server.address}\n`);
+          process.stdout.write(`Local session URL: ${server.bootstrapUrl}\n`);
+          process.stdout.write(
+            runtime.kind === 'ready'
+              ? 'Local session store ready (outside the project). List saved sessions with --sessions.\n'
+              : 'Local session store disabled for this run.\n',
+          );
+          process.stdout.write('Press Ctrl+C to stop.\n');
+          if (command.open && assets) openBrowser(server.bootstrapUrl);
+        }
+      } else if (command.graph) {
+        process.stdout.write(`${JSON.stringify(graph, null, 2)}\n`);
+      } else if (command.json) {
+        const portable = portableInventory(result);
+        process.stdout.write(`${JSON.stringify(portable, null, 2)}\n`);
+      } else {
+        process.stdout.write(formatInventorySummary(result));
+        for (const warning of result.diagnostics) process.stderr.write(`Warning: ${warning}\n`);
+        for (const warning of graph.diagnostics.filter((d) => d.startsWith('Analyzer failed'))) {
+          process.stderr.write(`Warning: ${warning}\n`);
+        }
+        process.stdout.write(
+          'Run with --graph for graph JSON, --serve to open the local Studio, or --sessions to list saved sessions.\n',
+        );
+      }
     }
   } catch (error) {
     const rootError = rootErrorMessage(error, rootInputs);
