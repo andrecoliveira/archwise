@@ -96,6 +96,53 @@
       "category": "payments"
     },
     {
+      "id": "job:package:apps/worker/package.json#apps/worker/src/index.ts#0 * * * *",
+      "type": "job",
+      "label": "0 * * * *",
+      "technology": "node-cron",
+      "confidence": "observed",
+      "reasons": ["job-schedule:0 * * * *"],
+      "outsideWorkspace": false,
+      "aliases": [],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "apps/worker/src/index.ts",
+          "kind": "job-schedule",
+          "lines": {
+            "start": 5,
+            "end": 5
+          },
+          "analyzer": "ts-source"
+        }
+      ]
+    },
+    {
+      "id": "package:apps/admin/package.json",
+      "type": "frontend",
+      "label": "@shop/admin",
+      "technology": "next",
+      "confidence": "inferred",
+      "reasons": ["framework-dependency:next"],
+      "outsideWorkspace": false,
+      "aliases": [],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "apps/admin/package.json",
+          "kind": "package-manifest",
+          "lines": null,
+          "analyzer": "node-manifest"
+        },
+        {
+          "path": "apps/admin/package.json",
+          "kind": "framework-dependency",
+          "lines": null,
+          "analyzer": "node-roles"
+        }
+      ]
+    },
+    {
       "id": "package:apps/api/package.json",
       "type": "service",
       "label": "@shop/api",
@@ -165,8 +212,8 @@
             "path": "apps/api/src/server.ts",
             "kind": "route",
             "lines": {
-              "start": 5,
-              "end": 5
+              "start": 7,
+              "end": 7
             },
             "analyzer": "ts-source"
           }
@@ -179,8 +226,8 @@
             "path": "apps/api/src/server.ts",
             "kind": "route",
             "lines": {
-              "start": 6,
-              "end": 6
+              "start": 8,
+              "end": 8
             },
             "analyzer": "ts-source"
           }
@@ -193,8 +240,8 @@
             "path": "apps/api/src/server.ts",
             "kind": "env-reference",
             "lines": {
-              "start": 7,
-              "end": 7
+              "start": 9,
+              "end": 9
             },
             "analyzer": "ts-source"
           }
@@ -294,6 +341,20 @@
             "analyzer": "docker-compose"
           }
         }
+      ],
+      "envNames": [
+        {
+          "name": "HEARTBEAT_URL",
+          "evidence": {
+            "path": "apps/worker/src/index.ts",
+            "kind": "env-reference",
+            "lines": {
+              "start": 5,
+              "end": 5
+            },
+            "analyzer": "ts-source"
+          }
+        }
       ]
     },
     {
@@ -371,15 +432,99 @@
       "origin": "discovered",
       "evidence": [
         {
+          "path": "apps/api/package.json",
+          "kind": "client-library",
+          "lines": null,
+          "analyzer": "node-roles"
+        },
+        {
+          "path": "apps/api/src/server.ts",
+          "kind": "topic-publish",
+          "lines": {
+            "start": 6,
+            "end": 6
+          },
+          "analyzer": "ts-source"
+        },
+        {
           "path": "apps/worker/package.json",
           "kind": "client-library",
           "lines": null,
           "analyzer": "node-roles"
+        },
+        {
+          "path": "apps/worker/src/index.ts",
+          "kind": "topic-consume",
+          "lines": {
+            "start": 4,
+            "end": 4
+          },
+          "analyzer": "ts-source"
+        }
+      ]
+    },
+    {
+      "id": "topic:bullmq:emails",
+      "type": "topic",
+      "label": "emails",
+      "technology": "BullMQ",
+      "confidence": "observed",
+      "reasons": ["topic-consume:emails", "topic-publish:emails"],
+      "outsideWorkspace": false,
+      "aliases": [],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "apps/api/src/server.ts",
+          "kind": "topic-publish",
+          "lines": {
+            "start": 6,
+            "end": 6
+          },
+          "analyzer": "ts-source"
+        },
+        {
+          "path": "apps/worker/src/index.ts",
+          "kind": "topic-consume",
+          "lines": {
+            "start": 4,
+            "end": 4
+          },
+          "analyzer": "ts-source"
         }
       ]
     }
   ],
   "edges": [
+    {
+      "id": "calls:package:apps/admin/package.json->package:apps/api/package.json",
+      "type": "calls",
+      "source": "package:apps/admin/package.json",
+      "target": "package:apps/api/package.json",
+      "confidence": "inferred",
+      "reasons": ["http-route:GET /orders"],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "apps/admin/src/orders.ts",
+          "kind": "http-call",
+          "lines": {
+            "start": 2,
+            "end": 2
+          },
+          "analyzer": "ts-source"
+        },
+        {
+          "path": "apps/api/src/server.ts",
+          "kind": "route",
+          "lines": {
+            "start": 7,
+            "end": 7
+          },
+          "analyzer": "ts-source"
+        }
+      ]
+    },
     {
       "id": "calls:package:apps/web/package.json->package:apps/api/package.json",
       "type": "calls",
@@ -395,6 +540,46 @@
           "lines": {
             "start": 2,
             "end": 2
+          },
+          "analyzer": "ts-source"
+        }
+      ]
+    },
+    {
+      "id": "consumes:package:apps/worker/package.json->topic:bullmq:emails",
+      "type": "consumes",
+      "source": "package:apps/worker/package.json",
+      "target": "topic:bullmq:emails",
+      "confidence": "observed",
+      "reasons": ["topic-consume:emails"],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "apps/worker/src/index.ts",
+          "kind": "topic-consume",
+          "lines": {
+            "start": 4,
+            "end": 4
+          },
+          "analyzer": "ts-source"
+        }
+      ]
+    },
+    {
+      "id": "contains:package:apps/worker/package.json->job:package:apps/worker/package.json#apps/worker/src/index.ts#0 * * * *",
+      "type": "contains",
+      "source": "package:apps/worker/package.json",
+      "target": "job:package:apps/worker/package.json#apps/worker/src/index.ts#0 * * * *",
+      "confidence": "observed",
+      "reasons": ["job-schedule:0 * * * *"],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "apps/worker/src/index.ts",
+          "kind": "job-schedule",
+          "lines": {
+            "start": 5,
+            "end": 5
           },
           "analyzer": "ts-source"
         }
@@ -419,8 +604,8 @@
           "path": "apps/api/src/server.ts",
           "kind": "source-import",
           "lines": {
-            "start": 2,
-            "end": 2
+            "start": 3,
+            "end": 3
           },
           "analyzer": "ts-source"
         }
@@ -501,6 +686,23 @@
       ]
     },
     {
+      "id": "depends-on:package:apps/api/package.json->queue:bullmq",
+      "type": "depends-on",
+      "source": "package:apps/api/package.json",
+      "target": "queue:bullmq",
+      "confidence": "inferred",
+      "reasons": ["client-library:bullmq"],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "apps/api/package.json",
+          "kind": "client-library",
+          "lines": null,
+          "analyzer": "node-roles"
+        }
+      ]
+    },
+    {
       "id": "depends-on:package:apps/worker/package.json->compose:compose.yaml#cache",
       "type": "depends-on",
       "source": "package:apps/worker/package.json",
@@ -562,6 +764,55 @@
           "analyzer": "prisma-schema"
         }
       ]
+    },
+    {
+      "id": "depends-on:topic:bullmq:emails->queue:bullmq",
+      "type": "depends-on",
+      "source": "topic:bullmq:emails",
+      "target": "queue:bullmq",
+      "confidence": "inferred",
+      "reasons": ["topic-broker:bullmq"],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "apps/api/src/server.ts",
+          "kind": "topic-publish",
+          "lines": {
+            "start": 6,
+            "end": 6
+          },
+          "analyzer": "ts-source"
+        },
+        {
+          "path": "apps/worker/src/index.ts",
+          "kind": "topic-consume",
+          "lines": {
+            "start": 4,
+            "end": 4
+          },
+          "analyzer": "ts-source"
+        }
+      ]
+    },
+    {
+      "id": "publishes:package:apps/api/package.json->topic:bullmq:emails",
+      "type": "publishes",
+      "source": "package:apps/api/package.json",
+      "target": "topic:bullmq:emails",
+      "confidence": "inferred",
+      "reasons": ["topic-publish:emails"],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "apps/api/src/server.ts",
+          "kind": "topic-publish",
+          "lines": {
+            "start": 6,
+            "end": 6
+          },
+          "analyzer": "ts-source"
+        }
+      ]
     }
   ],
   "diagnostics": [
@@ -569,5 +820,5 @@
     "@shop/worker: 1 computed target in imports, routes or calls"
   ],
   "gaps": [],
-  "inspectedEntries": 26
+  "inspectedEntries": 30
 }

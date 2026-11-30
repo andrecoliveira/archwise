@@ -601,6 +601,9 @@ try {
       `"${LONG_NAME}"`,
     ),
     'compose.prod.yaml': 'services:\n  api:\n    image: node:22\n',
+    // A public API call no rule resolves, so Details lists it under "Calls not resolved".
+    'apps/web/src/status.ts':
+      "export const status = () => fetch('https://status.example.com/ping');\n",
   });
   try {
     await stopServer();
@@ -643,9 +646,24 @@ try {
       'The System view is the default',
     );
     const canvasNodes = systemPage.locator('.svelte-flow__node');
-    for (const label of ['@shop/web', '@shop/api', '@shop/worker', 'Stripe', 'BullMQ']) {
+    // Phase 4 PR 2b: the topic and the job appear in the System view as components.
+    for (const label of [
+      '@shop/web',
+      '@shop/admin',
+      '@shop/api',
+      '@shop/worker',
+      'Stripe',
+      'BullMQ',
+      'emails',
+      '0 * * * *',
+    ]) {
       await canvasNodes.filter({ hasText: label }).first().waitFor();
     }
+    assert.equal(
+      await systemPage.locator('.iso-piece[data-piece="topic"]').count(),
+      1,
+      'The topic draws the conveyor piece in its own fill',
+    );
     await canvasNodes.filter({ hasText: 'PostgreSQL' }).first().waitFor();
     assert.equal(
       await canvasNodes.filter({ hasText: '@shop/db' }).count(),
@@ -765,6 +783,19 @@ try {
     await componentList.getByRole('button', { name: /^@shop\/web/ }).click();
     await discoveredInspector.getByRole('heading', { name: '@shop/web' }).waitFor();
     await detailsPanel.getByRole('heading', { name: 'Calls not resolved' }).waitFor();
+    assert.ok(
+      (await detailsPanel.textContent())?.includes('status.example.com'),
+      'Details lists the call no rule resolved',
+    );
+    // Phase 4 PR 2b: the env-name call to the API is a "calls" relation with its reason.
+    await discoveredInspector.getByRole('tab', { name: 'Relations' }).click();
+    const relations = discoveredInspector.getByRole('tabpanel');
+    await relations.getByText('calls', { exact: true }).first().waitFor();
+    assert.ok(
+      (await relations.textContent())?.includes('calls the URL in NEXT_PUBLIC_API_URL'),
+      'The calls relation reads its reason as a sentence',
+    );
+    await discoveredInspector.getByRole('tab', { name: 'Details' }).click();
     await componentList.getByRole('button', { name: /^@shop\/api/ }).click();
     await discoveredInspector.getByRole('heading', { name: '@shop/api' }).waitFor();
     // The inferred counter is a filter: it dims what it does not count; Esc clears it.

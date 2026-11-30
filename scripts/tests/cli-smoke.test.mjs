@@ -191,7 +191,7 @@ async function systemFixture() {
   return createFixture(SYSTEM_FIXTURE);
 }
 
-test('--graph on the system fixture prints a version 2 graph with a frontend, a service and a datastore', async () => {
+test('--graph on the system fixture prints a version 2 graph with services, a datastore and connections', async () => {
   const fixture = await systemFixture();
   try {
     const run = spawnSync(process.execPath, [entry, '--path', fixture.root, '--graph'], {
@@ -203,6 +203,12 @@ test('--graph on the system fixture prints a version 2 graph with a frontend, a 
     assert.ok(graph.nodes.some((n) => n.type === 'frontend'));
     assert.ok(graph.nodes.some((n) => n.type === 'service'));
     assert.ok(graph.nodes.some((n) => n.id === 'compose:compose.yaml#db'));
+    // The connections of spec 2026-11-24 §11: calls, a topic with its two ends, and a job.
+    const kinds = new Set(graph.edges.map((e) => e.type));
+    for (const kind of ['calls', 'publishes', 'consumes', 'contains'])
+      assert.ok(kinds.has(kind), kind);
+    assert.ok(graph.nodes.some((n) => n.type === 'topic' && n.label === 'emails'));
+    assert.ok(graph.nodes.some((n) => n.type === 'job' && n.label === '0 * * * *'));
     assert.doesNotMatch(run.stdout, /secret|postgres:\/\/|example-only/);
     // DATABASE_URL appears once, as the API's env name from source; `.env` is never read.
     assert.equal(run.stdout.split('DATABASE_URL').length - 1, 1);

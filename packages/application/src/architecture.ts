@@ -564,7 +564,7 @@ export function resolveArchitecture(
   }
 
   // ---- Calls (spec §6): one service, or none ----
-  const candidatesByRoot = new Map<string, CallCandidate[]>();
+  const candidatesByRoot = new Map<string, CallCandidate<ViewRoute>[]>();
   for (const node of nodes.values()) {
     if (!node.id.startsWith('package:') || node.rootId === null) continue;
     const list = candidatesByRoot.get(node.rootId) ?? [];

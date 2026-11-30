@@ -1,6 +1,11 @@
 import { compareCodeUnits } from '@archwise/domain';
 import type { CallTarget } from './analyzer.js';
-import type { ViewRoute } from './architecture.js';
+
+/** What resolution reads of a route; the resolver passes its own route records through. */
+export interface RouteLike {
+  readonly method: string;
+  readonly path: string;
+}
 
 /*
  * Resolving an outbound HTTP call to one service (spec 2026-11-24 §6). The rules are tried in
@@ -40,21 +45,21 @@ export function pathsMatch(call: string, route: string): boolean {
   );
 }
 
-export interface CallCandidate {
+export interface CallCandidate<R extends RouteLike = RouteLike> {
   readonly id: string;
   readonly label: string;
   /** Compose service names linked to the package. */
   readonly aliases: ReadonlySet<string>;
   /** Sorted by path, then method, then place. */
-  readonly routes: readonly ViewRoute[];
+  readonly routes: readonly R[];
 }
 
-export type CallResolution =
+export type CallResolution<R extends RouteLike = RouteLike> =
   | {
       readonly kind: 'resolved';
       readonly target: string;
       readonly reason: string;
-      readonly route: ViewRoute | null;
+      readonly route: R | null;
     }
   | { readonly kind: 'ambiguous'; readonly labels: readonly string[] }
   /** The only match is the caller itself: nothing is drawn or listed. */
@@ -70,14 +75,14 @@ const methodMatches = (call: string | null, route: string): boolean =>
  * Resolves one call made by `self` against the packages of its own user root (cross-root
  * resolution is Phase 6). Candidates other than `self` decide; `self` alone is dropped.
  */
-export function resolveCall(
+export function resolveCall<R extends RouteLike>(
   call: { readonly method: string | null; readonly target: CallTarget },
   self: string,
-  candidates: readonly CallCandidate[],
-): CallResolution {
+  candidates: readonly CallCandidate<R>[],
+): CallResolution<R> {
   const { target } = call;
-  let matches: { candidate: CallCandidate; route: ViewRoute | null }[];
-  let reason: (match: { route: ViewRoute | null }) => string;
+  let matches: { candidate: CallCandidate<R>; route: R | null }[];
+  let reason: (match: { route: R | null }) => string;
   if (target.kind === 'absolute' && target.host !== null) {
     const host = target.host;
     matches = candidates
