@@ -520,3 +520,42 @@ test('analyzerInputs lists the extensions of source analyzers only', () => {
   });
   expect(analyzerInputs([source, prisma]).sourceExtensions).toEqual(['.js', '.ts']);
 });
+
+test('isFact accepts deployment facts', () => {
+  const deployment = {
+    type: 'deployment',
+    package: null,
+    file: 'k8s/api.yaml',
+    kind: 'Deployment',
+    name: 'api',
+    image: 'ghcr.io/shop/api:1.0',
+    resource: null,
+    ports: [3000],
+    replicas: 2,
+    schedule: null,
+    labels: { app: 'api' },
+    evidence: ev,
+  };
+  for (const good of [
+    deployment,
+    { ...deployment, kind: 'dockerfile', package: 'apps/api/package.json', labels: {} },
+    {
+      ...deployment,
+      resource: { kind: 'datastore', technology: 'postgresql', label: 'PostgreSQL' },
+    },
+    { ...deployment, kind: 'CronJob', schedule: '0 * * * *', replicas: null },
+  ]) {
+    expect(isFact(good)).toBe(true);
+  }
+  for (const bad of [
+    { ...deployment, kind: 'Pod' },
+    { ...deployment, ports: ['3000'] },
+    { ...deployment, ports: [1.5] },
+    { ...deployment, labels: { app: 3 } },
+    { ...deployment, replicas: -1 },
+    { ...deployment, resource: { kind: 'cache', technology: 'x', label: 'x' } },
+    { ...deployment, extra: 1 },
+  ]) {
+    expect(isFact(bad)).toBe(false);
+  }
+});

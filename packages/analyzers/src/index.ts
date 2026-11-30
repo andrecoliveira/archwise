@@ -1,5 +1,6 @@
 import type { Analyzer } from '@archwise/application';
 import { dockerCompose } from './docker-compose.js';
+import { dockerfile } from './dockerfile.js';
 import { nodeRoles } from './node-roles.js';
 import { nodeWorkspace } from './node-workspace.js';
 import { prismaSchema } from './prisma-schema.js';
@@ -8,6 +9,7 @@ import { tsSource } from './ts-source/index.js';
 export * from './catalog.js';
 export * from './paths.js';
 export { dockerCompose, normalizeImage } from './docker-compose.js';
+export { dockerfile, parseDockerfile, type ParsedDockerfile } from './dockerfile.js';
 export { nodeRoles } from './node-roles.js';
 export { nodeWorkspace } from './node-workspace.js';
 export { prismaSchema } from './prisma-schema.js';
@@ -18,6 +20,7 @@ export { parseYaml, type YamlResult } from './yaml.js';
 /** The built-in analyzers, sorted by ID. */
 export const BUILTIN_ANALYZERS: readonly Analyzer[] = Object.freeze([
   dockerCompose,
+  dockerfile,
   nodeRoles,
   nodeWorkspace,
   prismaSchema,

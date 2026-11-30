@@ -6,6 +6,7 @@ test('BUILTIN_ANALYZERS are sorted, unique and versioned semver', () => {
   const ids = BUILTIN_ANALYZERS.map((analyzer) => analyzer.descriptor.id);
   expect(ids).toEqual([
     'docker-compose',
+    'dockerfile',
     'node-roles',
     'node-workspace',
     'prisma-schema',
@@ -19,6 +20,10 @@ test('BUILTIN_ANALYZERS are sorted, unique and versioned semver', () => {
 test('the built-in inputs are the exact sorted union', () => {
   expect(analyzerInputs(BUILTIN_ANALYZERS)).toEqual({
     fileNames: [
+      '*.Dockerfile',
+      'Containerfile',
+      'Dockerfile',
+      'Dockerfile.*',
       'compose.*.yaml',
       'compose.*.yml',
       'compose.yaml',

@@ -40,7 +40,11 @@ export interface CallTarget {
 }
 
 /** What an analyzer counts instead of listing (spec §8). */
-export const COUNT_CODES = ['skipped-outside-package', 'dynamic-target'] as const;
+export const COUNT_CODES = [
+  'skipped-outside-package',
+  'dynamic-target',
+  'ambiguous-selector',
+] as const;
 export type CountCode = (typeof COUNT_CODES)[number];
 
 export interface AnalyzerCount {
@@ -51,6 +55,10 @@ export interface AnalyzerCount {
 }
 
 export const FACT_CONFIDENCES = ['observed', 'inferred'] as const;
+
+/** What deploys a component: a Dockerfile, or a Kubernetes workload kind. */
+export const DEPLOYMENT_KINDS = ['dockerfile', 'Deployment', 'StatefulSet', 'CronJob'] as const;
+export type DeploymentKind = (typeof DEPLOYMENT_KINDS)[number];
 
 /** Whether a package puts messages on a topic or takes them off it. */
 export const TOPIC_DIRECTIONS = ['publishes', 'consumes'] as const;
@@ -170,6 +178,32 @@ export type Fact =
       readonly schedule: string;
       /** BullMQ repeat jobs only: the literal queue name the job is added to. */
       readonly queue: string | null;
+      readonly evidence: readonly FactEvidence[];
+    }
+  | {
+      /**
+       * A Dockerfile (owned by the package in its directory) or one container of a Kubernetes
+       * workload (resolved to a package by image name in the resolver). Data only: no
+       * environment, commands or secrets.
+       */
+      readonly type: 'deployment';
+      readonly package: string | null;
+      readonly file: string;
+      readonly kind: DeploymentKind;
+      readonly name: string;
+      /** As written, masked; null when not a literal. */
+      readonly image: string | null;
+      /** Set when the image is in the infrastructure catalog (`postgres`, `redis`, …). */
+      readonly resource: {
+        readonly kind: ResourceKind;
+        readonly technology: string;
+        readonly label: string;
+      } | null;
+      readonly ports: readonly number[];
+      readonly replicas: number | null;
+      readonly schedule: string | null;
+      /** Workload template labels, literal strings only; used to match Services. */
+      readonly labels: Readonly<Record<string, string>>;
       readonly evidence: readonly FactEvidence[];
     }
   | {
@@ -513,6 +547,41 @@ export function isFact(value: unknown): value is Fact {
         isString(value.technology) &&
         isString(value.schedule) &&
         (value.queue === null || isString(value.queue))
+      );
+    case 'deployment':
+      return (
+        hasKeys(value, [
+          'type',
+          'package',
+          'file',
+          'kind',
+          'name',
+          'image',
+          'resource',
+          'ports',
+          'replicas',
+          'schedule',
+          'labels',
+          'evidence',
+        ]) &&
+        (value.package === null || isString(value.package)) &&
+        isString(value.file) &&
+        oneOf(value.kind, DEPLOYMENT_KINDS) &&
+        isString(value.name) &&
+        (value.image === null || isString(value.image)) &&
+        (value.resource === null ||
+          (isRecord(value.resource) &&
+            hasKeys(value.resource, ['kind', 'technology', 'label']) &&
+            oneOf(value.resource.kind, RESOURCE_KINDS) &&
+            isString(value.resource.technology) &&
+            isString(value.resource.label))) &&
+        Array.isArray(value.ports) &&
+        value.ports.every((port: unknown) => Number.isInteger(port) && (port as number) > 0) &&
+        (value.replicas === null ||
+          (Number.isInteger(value.replicas) && (value.replicas as number) >= 0)) &&
+        (value.schedule === null || isString(value.schedule)) &&
+        isRecord(value.labels) &&
+        Object.values(value.labels).every(isString)
       );
     case 'relation':
       return (
