@@ -574,3 +574,104 @@ describe('analyzer inputs', () => {
     });
   });
 });
+
+describe('source inputs', () => {
+  const source = {
+    fileNames: ['compose.yaml'],
+    extensions: ['.ts'],
+    exclude: { names: ['*.test.*', '*.d.ts'], directories: ['__tests__'] },
+  };
+
+  test('excluded inputs are skipped without reading', async () => {
+    const manifest = pkg('root');
+    const root = await tree({
+      'package.json': manifest,
+      'src/a.ts': 'export const a = 1;\n',
+      'src/a.test.ts': 'x'.repeat(100),
+      'src/types.d.ts': 'y'.repeat(100),
+      'src/__tests__/b.ts': 'z'.repeat(100),
+    });
+    const result = await scan(root, { inputs: source });
+    expect(result.files.map((file) => file.path)).toEqual(['src/a.ts']);
+    expect(skipped(result, 'excluded-input').count).toBe(3);
+    expect(result.repositories[0]!.skipped['excluded-input']).toBe(3);
+    expect(result.bytesRead).toBe(
+      Buffer.byteLength(manifest) + Buffer.byteLength('export const a = 1;\n'),
+    );
+  });
+
+  test('an exclusion never hides a name-matched input', async () => {
+    const root = await tree({ 'e2e/compose.yaml': 'services: {}\n' });
+    const result = await scan(root, {
+      inputs: { ...source, exclude: { names: [], directories: ['e2e'] } },
+    });
+    expect(result.files.map((file) => file.path)).toEqual(['e2e/compose.yaml']);
+  });
+
+  test('source budget never truncates the inventory', async () => {
+    const root = await tree({
+      'package.json': pkg('root'),
+      'apps/a/package.json': pkg('a'),
+      'apps/a/src/1.ts': 'one',
+      'apps/a/src/2.ts': 'two',
+      'apps/a/src/3.ts': 'three',
+      'zz/compose.yaml': 'services: {}\n',
+      'zz/package.json': pkg('zz'),
+    });
+    const result = await scan(root, { inputs: source, budgets: { inputFiles: 2 } });
+    expect(result.truncated).toBeNull();
+    expect(result.manifests.map((m) => m.path)).toEqual([
+      'apps/a/package.json',
+      'package.json',
+      'zz/package.json',
+    ]);
+    expect(result.files.map((file) => [file.path, file.problem, file.text])).toEqual([
+      ['apps/a/src/1.ts', null, 'one'],
+      ['apps/a/src/2.ts', null, 'two'],
+      ['apps/a/src/3.ts', 'budget', null],
+      ['zz/compose.yaml', null, 'services: {}\n'],
+    ]);
+  });
+
+  test('source byte budget', async () => {
+    const root = await tree({
+      'package.json': pkg('root'),
+      'src/1.ts': 'aaaa',
+      'src/2.ts': 'bbbb',
+      'src/3.ts': 'cccc',
+      'src/4.ts': 'd',
+      'z/compose.yaml': 'services: {}\n',
+    });
+    const result = await scan(root, { inputs: source, budgets: { inputBytes: 10 } });
+    expect(result.truncated).toBeNull();
+    // Once the source budget is reached, later source files are not read, even small ones.
+    expect(result.files.map((file) => [file.path, file.problem])).toEqual([
+      ['src/1.ts', null],
+      ['src/2.ts', null],
+      ['src/3.ts', 'budget'],
+      ['src/4.ts', 'budget'],
+      ['z/compose.yaml', null],
+    ]);
+  });
+
+  test('name-matched inputs stay on the inventory budget', async () => {
+    const root = await tree({ 'compose.yaml': 'services: {}\n', 'src/a.ts': 'x' });
+    const result = await scan(root, { inputs: source, budgets: { inputFiles: 0 } });
+    expect(result.files.map((file) => [file.path, file.problem])).toEqual([
+      ['compose.yaml', null],
+      ['src/a.ts', 'budget'],
+    ]);
+  });
+
+  test('source bytes do not count against the inventory byte budget', async () => {
+    const manifest = pkg('root');
+    const root = await tree({ 'a/big.ts': 'x'.repeat(200), 'z/package.json': manifest });
+    const result = await scan(root, {
+      inputs: source,
+      budgets: { bytesTotal: Buffer.byteLength(manifest) },
+    });
+    expect(result.truncated).toBeNull();
+    expect(result.manifests.map((m) => m.path)).toEqual(['z/package.json']);
+    expect(result.files.map((file) => file.problem)).toEqual([null]);
+  });
+});

@@ -4,6 +4,7 @@ import { isAbsolute, join, relative } from 'node:path';
 import {
   DEFAULT_BUDGETS,
   InventoryRootError,
+  matchesExcludeName,
   matchesInputName,
   type BudgetName,
   type InventoryBudgets,
@@ -99,16 +100,33 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
   const files: InventoryFile[] = [];
   const inputNames = request.inputs?.fileNames ?? [];
   const inputExtensions = request.inputs?.extensions ?? [];
-  /** A declared analyzer input that is not a manifest and not on the deny list. */
-  const isInput = (name: string, path: string): boolean =>
-    name !== MANIFEST &&
-    (inputNames.some((pattern) => matchesInputName(name, pattern)) ||
-      inputExtensions.some((extension) => name.endsWith(extension))) &&
-    !isDeniedInput(path);
+  const excludeNames = request.inputs?.exclude?.names ?? [];
+  const excludeDirectories = new Set(request.inputs?.exclude?.directories ?? []);
+  /**
+   * How a file is an analyzer input: by exact name (inventory budget), by extension (source
+   * budget), or excluded unread. Never a manifest, never on the deny list.
+   */
+  const inputKind = (name: string, path: string): 'name' | 'source' | 'excluded' | null => {
+    if (name === MANIFEST || isDeniedInput(path)) return null;
+    if (inputNames.some((pattern) => matchesInputName(name, pattern))) return 'name';
+    if (!inputExtensions.some((extension) => name.endsWith(extension))) return null;
+    const excluded =
+      excludeNames.some((pattern) => matchesExcludeName(name, pattern)) ||
+      path
+        .split('/')
+        .slice(0, -1)
+        .some((segment) => excludeDirectories.has(segment));
+    return excluded ? 'excluded' : 'source';
+  };
   const diagnostics = new Set<string>();
   const skips = new Map<SkipReason, { count: number; examples: string[] }>();
   let listedEntries = 0;
   let bytesRead = 0;
+  /** Bytes charged to `bytesTotal`: everything except source inputs. */
+  let inventoryBytes = 0;
+  let sourceFiles = 0;
+  let sourceBytes = 0;
+  let sourceExhausted = false;
   let truncated: BudgetName | null = null;
   let depthReached = false;
 
@@ -135,10 +153,26 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
   };
   const readBounded = async (absolute: string, size: number): Promise<Buffer> => {
     checkClock();
-    if (bytesRead + size > budgets.bytesTotal) stop('bytes-total');
+    if (inventoryBytes + size > budgets.bytesTotal) stop('bytes-total');
     const bytes = await readFile(absolute);
     bytesRead += bytes.byteLength;
+    inventoryBytes += bytes.byteLength;
     return bytes;
+  };
+  /** Reads a source input charged to the source budget; never truncates the inventory. */
+  const readSource = async (absolute: string): Promise<Buffer> => {
+    checkClock();
+    const bytes = await readFile(absolute);
+    bytesRead += bytes.byteLength;
+    sourceBytes += bytes.byteLength;
+    sourceFiles += 1;
+    return bytes;
+  };
+  /** Sticky: once a source file does not fit, later ones are not read either. */
+  const sourceFits = (size: number): boolean => {
+    sourceExhausted ||=
+      sourceFiles + 1 > budgets.inputFiles || sourceBytes + size > budgets.inputBytes;
+    return !sourceExhausted;
   };
   const progress = (repository: string): void =>
     request.onProgress?.({ listedEntries, repository, elapsedMs: Math.max(0, now() - started) });
@@ -268,7 +302,12 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
           continue;
         }
         if (entry.isFile() || stats?.isFile()) {
-          if (isInput(entry.name, childRoot)) {
+          const kind = inputKind(entry.name, childRoot);
+          if (kind === 'excluded') {
+            skip('excluded-input', childRoot);
+            continue;
+          }
+          if (kind !== null) {
             const owner = { repositoryId: frame.repository.id, rootId: frame.root.id };
             const size = (await lstat(childAbsolute)).size;
             if (size > budgets.bytesPerFile) {
@@ -276,9 +315,16 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
               files.push({ ...owner, path: childRoot, text: null, problem: 'too-large' });
               continue;
             }
+            if (kind === 'source' && !sourceFits(size)) {
+              files.push({ ...owner, path: childRoot, text: null, problem: 'budget' });
+              continue;
+            }
             let bytes: Buffer;
             try {
-              bytes = await readBounded(childAbsolute, size);
+              bytes =
+                kind === 'source'
+                  ? await readSource(childAbsolute)
+                  : await readBounded(childAbsolute, size);
             } catch (error) {
               if (error instanceof Truncated || (error as Error).name === 'AbortError') throw error;
               skip('unreadable', childRoot);

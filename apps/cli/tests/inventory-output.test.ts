@@ -296,3 +296,15 @@ describe('several repositories', () => {
     expect(JSON.stringify(summary)).not.toContain('/');
   });
 });
+
+test('excluded inputs are summarised after the existing reasons', () => {
+  const text = formatInventorySummary({
+    ...result,
+    skipped: {
+      'excluded-input': { count: 312, examples: [] },
+      'unsupported-name': { count: 1, examples: ['a\\b'] },
+      symlink: { count: 1, examples: ['link'] },
+    },
+  });
+  expect(text).toContain('Skipped: symlink 1, unsupported-name 1, excluded-input 312');
+});

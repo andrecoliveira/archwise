@@ -14,6 +14,7 @@ const REASON_ORDER = [
   'special-file',
   'budget-exhausted',
   'unsupported-name',
+  'excluded-input',
 ];
 
 type Counts = Readonly<Record<string, number>>;
