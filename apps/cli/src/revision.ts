@@ -51,6 +51,7 @@ const DIAGNOSTIC_CODES: readonly [prefix: string, code: string][] = [
   ['Ambiguous package name', 'ambiguous-package-name'],
   ['Ambiguous resource', 'ambiguous-resource'],
   ['Ambiguous call', 'ambiguous-call'],
+  ['Ambiguous Kubernetes image', 'ambiguous-k8s-image'],
   ['Analyzer failed', 'analyzer-failed'],
   ['Unresolved dependency', 'unresolved-dependency'],
   ['Scan truncated', 'scan-truncated'],
@@ -65,6 +66,7 @@ const NOTE_CODES: readonly [pattern: RegExp, code: string][] = [
   ],
   [/^[\d,]+ source files? outside any package$/, 'source-outside-package'],
   [/: [\d,]+ computed targets? in imports, routes, calls, topics or schedules$/, 'dynamic-target'],
+  [/^[\d,]+ Kubernetes services? selects? more than one workload$/, 'k8s-ambiguous-selector'],
 ];
 const noteCode = (message: string): string | null =>
   NOTE_CODES.find(([pattern]) => pattern.test(message))?.[1] ?? null;
@@ -154,14 +156,18 @@ export function buildGraphRevision(
   const rootOfNode = (node: ArchitectureNode, depth = 0): string | null => {
     if (node.id.startsWith('package:'))
       return ownerOf(node.id, node.evidence[0]?.path ?? '').rootId;
-    for (const prefix of ['compose:', 'topic:']) {
+    for (const prefix of ['compose:', 'topic:', 'k8s:']) {
       if (!node.id.startsWith(prefix)) continue;
       if (!multiRoot) return scan.repositories.find((r) => !r.nested)?.id ?? ROOT_REPOSITORY_ID;
       return node.id.slice(prefix.length, node.id.indexOf('/'));
     }
     if (node.id.startsWith('job:') && depth === 0) {
       const container = byViewId.get(containers.get(node.id) ?? '');
-      return container ? rootOfNode(container, 1) : null;
+      if (container) return rootOfNode(container, 1);
+      // A standalone Kubernetes CronJob: `job:k8s:<root>/<file>#CronJob/<name>#…`.
+      return node.id.startsWith('job:k8s:')
+        ? rootOfNode({ ...node, id: node.id.slice('job:'.length) }, 1)
+        : null;
     }
     return null;
   };
