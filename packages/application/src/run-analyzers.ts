@@ -93,12 +93,18 @@ function wants(analyzer: Analyzer, path: string): boolean {
 export function analyzerInputs(analyzers: readonly Analyzer[]): {
   fileNames: string[];
   extensions: string[];
+  sourceExtensions: string[];
   exclude: { names: string[]; directories: string[] };
 } {
   const unique = (values: string[]): string[] => [...new Set(values)].sort(compareCodeUnits);
   return {
     fileNames: unique(analyzers.flatMap((a) => [...a.descriptor.inputs.fileNames])),
     extensions: unique(analyzers.flatMap((a) => [...a.descriptor.inputs.extensions])),
+    sourceExtensions: unique(
+      analyzers.flatMap((a) =>
+        a.descriptor.inputs.source === true ? [...a.descriptor.inputs.extensions] : [],
+      ),
+    ),
     exclude: {
       names: unique(analyzers.flatMap((a) => [...(a.descriptor.inputs.exclude?.names ?? [])])),
       directories: unique(

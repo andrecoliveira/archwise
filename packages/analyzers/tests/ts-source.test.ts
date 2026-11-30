@@ -51,6 +51,7 @@ test('descriptor declares the source inputs and exclusions', () => {
     inputs: {
       fileNames: [],
       extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
+      source: true,
       exclude: {
         names: ['*.d.ts', '*.min.js', '*.test.*', '*.spec.*'],
         directories: ['__tests__', '__mocks__', 'e2e'],

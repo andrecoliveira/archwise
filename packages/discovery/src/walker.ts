@@ -100,16 +100,19 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
   const files: InventoryFile[] = [];
   const inputNames = request.inputs?.fileNames ?? [];
   const inputExtensions = request.inputs?.extensions ?? [];
+  const sourceExtensions = request.inputs?.sourceExtensions ?? [];
   const excludeNames = request.inputs?.exclude?.names ?? [];
   const excludeDirectories = new Set(request.inputs?.exclude?.directories ?? []);
   /**
-   * How a file is an analyzer input: by exact name (inventory budget), by extension (source
-   * budget), or excluded unread. Never a manifest, never on the deny list.
+   * How a file is an analyzer input: by exact name or a non-source extension (inventory
+   * budget), by a source extension (source budget), or excluded unread. Never a manifest,
+   * never on the deny list.
    */
   const inputKind = (name: string, path: string): 'name' | 'source' | 'excluded' | null => {
     if (name === MANIFEST || isDeniedInput(path)) return null;
     if (inputNames.some((pattern) => matchesInputName(name, pattern))) return 'name';
     if (!inputExtensions.some((extension) => name.endsWith(extension))) return null;
+    if (!sourceExtensions.some((extension) => name.endsWith(extension))) return 'name';
     const excluded =
       excludeNames.some((pattern) => matchesExcludeName(name, pattern)) ||
       path

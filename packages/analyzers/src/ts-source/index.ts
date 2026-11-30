@@ -118,6 +118,7 @@ export const tsSource: Analyzer = Object.freeze({
     inputs: Object.freeze({
       fileNames: [],
       extensions: EXTENSIONS,
+      source: true,
       exclude: Object.freeze({
         names: ['*.d.ts', '*.min.js', '*.test.*', '*.spec.*'],
         directories: ['__tests__', '__mocks__', 'e2e'],

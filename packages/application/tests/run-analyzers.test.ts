@@ -467,3 +467,15 @@ test('excluded files never reach the analyzer', () => {
   });
   expect(seen).toEqual(['src/a.ts']);
 });
+
+test('analyzerInputs lists the extensions of source analyzers only', () => {
+  const source = analyzer(() => null, {
+    id: 'source',
+    inputs: { fileNames: [], extensions: ['.ts', '.js'], source: true },
+  });
+  const prisma = analyzer(() => null, {
+    id: 'prisma',
+    inputs: { fileNames: [], extensions: ['.prisma'] },
+  });
+  expect(analyzerInputs([source, prisma]).sourceExtensions).toEqual(['.js', '.ts']);
+});

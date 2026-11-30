@@ -93,7 +93,9 @@ export interface InventoryFile {
 export interface InventoryInputs {
   readonly fileNames: readonly string[];
   readonly extensions: readonly string[];
-  /** Extension-matched files to skip unread, counted as `excluded-input`. */
+  /** Extensions of source-code inputs: charged to the source budget, subject to `exclude`. */
+  readonly sourceExtensions?: readonly string[];
+  /** Source files to skip unread, counted as `excluded-input`. */
   readonly exclude?: {
     readonly names: readonly string[];
     readonly directories: readonly string[];

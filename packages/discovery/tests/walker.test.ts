@@ -579,6 +579,7 @@ describe('source inputs', () => {
   const source = {
     fileNames: ['compose.yaml'],
     extensions: ['.ts'],
+    sourceExtensions: ['.ts'],
     exclude: { names: ['*.test.*', '*.d.ts'], directories: ['__tests__'] },
   };
 
@@ -674,4 +675,21 @@ describe('source inputs', () => {
     expect(result.manifests.map((m) => m.path)).toEqual(['z/package.json']);
     expect(result.files.map((file) => file.problem)).toEqual([null]);
   });
+});
+
+test('a Prisma schema after the source cutoff is still read', async () => {
+  const root = await tree({
+    'apps/web/src/1.ts': 'one',
+    'apps/web/src/2.ts': 'two',
+    'packages/db/prisma/schema.prisma': 'datasource db { provider = "postgresql" }\n',
+  });
+  const result = await scan(root, {
+    inputs: { fileNames: [], extensions: ['.prisma', '.ts'], sourceExtensions: ['.ts'] },
+    budgets: { inputFiles: 1 },
+  });
+  expect(result.files.map((file) => [file.path, file.problem])).toEqual([
+    ['apps/web/src/1.ts', null],
+    ['apps/web/src/2.ts', 'budget'],
+    ['packages/db/prisma/schema.prisma', null],
+  ]);
 });

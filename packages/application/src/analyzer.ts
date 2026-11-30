@@ -197,6 +197,12 @@ export interface AnalyzerDescriptor {
     /** Name suffixes such as '.prisma'. */
     readonly extensions: readonly string[];
     /**
+     * True for source-code analyzers: their extension-matched inputs are charged to the
+     * workspace source budget, which never truncates the inventory. Other inputs stay on the
+     * inventory budget, so source can never starve them.
+     */
+    readonly source?: boolean;
+    /**
      * Extension-matched files discovery skips unread: base-name patterns (any number of `*`,
      * see `matchesExcludeName`) and directory names anywhere on the path.
      */
