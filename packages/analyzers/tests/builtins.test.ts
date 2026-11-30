@@ -66,6 +66,8 @@ test('the built-in inputs are the exact sorted union', () => {
     exclude: {
       names: ['*.d.cts', '*.d.mts', '*.d.ts', '*.e2e-spec.*', '*.min.js', '*.spec.*', '*.test.*'],
       directories: ['__mocks__', '__tests__', 'e2e', 'test', 'tests'],
+      extensions: ['.cjs', '.cts', '.js', '.jsx', '.mjs', '.mts', '.ts', '.tsx'],
     },
+    contentMarkers: { '.yaml': [['apiVersion:', 'kind:']], '.yml': [['apiVersion:', 'kind:']] },
   });
 });

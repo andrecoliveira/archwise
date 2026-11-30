@@ -611,6 +611,47 @@ describe('source inputs', () => {
     expect(result.files.map((file) => file.path)).toEqual(['e2e/compose.yaml']);
   });
 
+  // Kubernetes-style filtered YAML next to TypeScript source (spec 2026-11-30 §4, review of PR 3a).
+  const withYaml = {
+    fileNames: ['compose.yaml'],
+    extensions: ['.ts', '.yaml'],
+    sourceExtensions: ['.ts', '.yaml'],
+    exclude: { names: ['*.test.*'], directories: ['tests'], extensions: ['.ts'] },
+    contentMarkers: { '.yaml': [['apiVersion:', 'kind:']] },
+  };
+  const K8S = 'apiVersion: v1\nkind: Service\n';
+
+  test('only YAML with the markers is an input, and only it is charged', async () => {
+    const root = await tree({
+      'package.json': pkg('root'),
+      '.github/workflows/ci.yaml': 'name: ci\non: push\n',
+      'big.yaml': `apiVersion: v1\nkind: List\n${'#'.repeat(1_100_000)}\n`,
+      'k8s/a.yaml': K8S,
+      'locales/en.yaml': 'kind: greeting\n',
+      'src/a.ts': 'x',
+      'tests/k8s/b.yaml': K8S,
+      'tests/c.ts': 'y',
+    });
+    const result = await scan(root, { inputs: withYaml, budgets: { inputFiles: 3 } });
+    // The workflow, the locale and the oversized file are not inputs, gaps or charges; the
+    // `tests/` exclusion applies to TypeScript only.
+    expect(result.files.map((file) => [file.path, file.problem])).toEqual([
+      ['k8s/a.yaml', null],
+      ['src/a.ts', null],
+      ['tests/k8s/b.yaml', null],
+    ]);
+    expect(result.skipped['excluded-input']?.count).toBe(1);
+    expect(result.skipped['too-large']).toBeUndefined();
+  });
+
+  test('YAML without markers never exhausts the source budget', async () => {
+    const files: Record<string, string> = { 'package.json': pkg('root'), 'z/src/a.ts': 'x' };
+    for (let i = 0; i < 5; i += 1) files[`a/config/${i}.yaml`] = 'key: value\n';
+    const root = await tree(files);
+    const result = await scan(root, { inputs: withYaml, budgets: { inputFiles: 1 } });
+    expect(result.files.map((file) => [file.path, file.problem])).toEqual([['z/src/a.ts', null]]);
+  });
+
   test('source budget never truncates the inventory', async () => {
     const root = await tree({
       'package.json': pkg('root'),

@@ -191,6 +191,8 @@ export type Fact =
       readonly file: string;
       readonly kind: DeploymentKind;
       readonly name: string;
+      /** Kubernetes `metadata.namespace` when literal, else null (the default namespace). */
+      readonly namespace: string | null;
       /** As written, masked; null when not a literal. */
       readonly image: string | null;
       /** Set when the image is in the infrastructure catalog (`postgres`, `redis`, …). */
@@ -270,6 +272,13 @@ export interface AnalyzerDescriptor {
       readonly names: readonly string[];
       readonly directories: readonly string[];
     };
+    /**
+     * Extension-matched files are inputs only when every marker starts a line of their text,
+     * such as `apiVersion:` and `kind:` for Kubernetes YAML. Discovery reads such a file, keeps
+     * it only when it matches, and charges only matching files to a budget; a file it cannot
+     * read in full (too large, binary) is not an input at all, so it is never a gap.
+     */
+    readonly contentMarkers?: readonly string[];
   };
   readonly budget: { readonly timeMs: number; readonly maxFiles: number };
 }
@@ -331,6 +340,11 @@ export function matchesExcludeName(name: string, pattern: string): boolean {
     at = found + parts[index]!.length;
   }
   return end >= at + 1 && name.endsWith(last);
+}
+
+/** True when `text` has a line starting with each marker. Linear in the text per marker. */
+export function hasContentMarkers(text: string, markers: readonly string[]): boolean {
+  return markers.every((marker) => text.startsWith(marker) || text.includes(`\n${marker}`));
 }
 
 /** True when a path is excluded by a descriptor's `inputs.exclude`. */
@@ -556,6 +570,7 @@ export function isFact(value: unknown): value is Fact {
           'file',
           'kind',
           'name',
+          'namespace',
           'image',
           'resource',
           'ports',
@@ -568,6 +583,7 @@ export function isFact(value: unknown): value is Fact {
         isString(value.file) &&
         oneOf(value.kind, DEPLOYMENT_KINDS) &&
         isString(value.name) &&
+        (value.namespace === null || isString(value.namespace)) &&
         (value.image === null || isString(value.image)) &&
         (value.resource === null ||
           (isRecord(value.resource) &&

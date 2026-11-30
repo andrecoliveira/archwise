@@ -99,7 +99,14 @@ export interface InventoryInputs {
   readonly exclude?: {
     readonly names: readonly string[];
     readonly directories: readonly string[];
+    /** Extensions the exclusions apply to; absent means every source extension. */
+    readonly extensions?: readonly string[];
   };
+  /**
+   * Per source extension, marker sets of which a file must match one (every marker starting a
+   * line) to be an input. A file that does not match is read but never kept, charged or a gap.
+   */
+  readonly contentMarkers?: Readonly<Record<string, readonly (readonly string[])[]>>;
 }
 
 export interface SkipSummary {
