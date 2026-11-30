@@ -70,6 +70,10 @@ _Avoid_: Task, cron (as a noun for the component)
 How a component is built or run, as a file states it: a Dockerfile in the package's directory, or a Kubernetes workload whose image is named like the package. Listed in the inspector's Details, not drawn as its own box.
 _Avoid_: Deployment unit (in user-facing text), pod, container
 
+**Library folder**:
+In a large graph's All packages view, the libraries of one workspace folder shown as a single box until expanded. It folds the display only; the graph and the component list keep every library.
+_Avoid_: Cluster, bucket
+
 **Library connection**:
 A calls, publishes, consumes or contains relation to or from a library. The System view does not lift it onto the services that use the library; one note, "N connections live in libraries", lists them. The only user-facing use of "connection".
 _Avoid_: Hidden edge

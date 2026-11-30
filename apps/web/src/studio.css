@@ -1758,3 +1758,35 @@ aside {
   outline: 2px dashed var(--accent);
   outline-offset: 4px;
 }
+
+/* Keyboard users skip the top bar and the component list (Phase 5c). Hidden until focused. */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -48px;
+  z-index: 100;
+  padding: 8px 12px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 6px;
+}
+.skip-link:focus {
+  top: 8px;
+}
+.workspace:focus {
+  outline: none;
+}
+.group-panel ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  max-height: 320px;
+  overflow: auto;
+}
+.group-panel button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  text-decoration: underline;
+  cursor: pointer;
+}

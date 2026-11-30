@@ -33,6 +33,14 @@ test('isLiveStatus validates the status payload', () => {
     isLiveStatus({ graph: { number: -1, stage: 'complete' }, progress: null, done: null }),
   ).toBe(false);
   expect(isLiveStatus(null)).toBe(false);
+  // Elapsed time is a duration, not a count: a fractional value is valid (a live scan sent one).
+  expect(
+    isLiveStatus(
+      status({
+        progress: { phase: 'inventory', listedEntries: 3, repository: 'shop', elapsedMs: 12.5 },
+      }),
+    ),
+  ).toBe(true);
 });
 
 test('the status line follows the phase, and is empty once complete', () => {

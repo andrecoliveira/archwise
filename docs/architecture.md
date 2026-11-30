@@ -100,7 +100,17 @@ Svelte 5 renders the application shell; Svelte Flow renders interactive graphs (
 
 The design decisions are in the [Studio redesign spec](superpowers/specs/2026-11-23-studio-redesign-design.md). The words the UI uses are in [`CONTEXT.md`](../CONTEXT.md).
 
-Large-graph strategies remain future work: hierarchical aggregation, server-side filtering, progressive expansion, stable layout caching and viewport virtualization.
+**Large graphs** (Phase 5c):
+- **Folding.** The System view already hides libraries. Above 300 components, All packages folds libraries by workspace folder into one group node each (`packages/ · 1,500 libraries`), and merges their relations onto it. Frontends, services and infrastructure stay individual.
+- **Expanding.** Selecting a group lists its libraries and offers to show them. Selecting a folded library in the component list opens its folder.
+- **Rendering.** The canvas renders only the elements in view, and layouts are cached by graph signature.
+- **Budget.** The browser smoke checks it on a generated workspace of 1,500 libraries and 4,000 dependencies:
+  - the first view is under 5 s;
+  - switching to All packages is under 5 s;
+  - a selection updates the inspector within 500 ms of the click, measured from the test driver.
+
+  On a 2026 laptop with Chrome, the measurements were 314 ms, 135 ms and 139 ms.
+- **Not yet built.** Server-side filtering is not implemented.
 
 ## Core data flow
 

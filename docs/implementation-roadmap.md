@@ -34,9 +34,9 @@ Finalization does not mean development stops. It establishes a reliable open-sou
 
 ## Current state
 
-Snapshot as of 2026-11-30, after PRs #5 to #23: Phases 0 to 4 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
+Snapshot as of 2026-11-30, after PRs #5 to #26: Phases 0 to 5 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
 
-**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 is next.
+**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 is next.
 
 | Phase | State on `main` | What is missing for the exit gate |
 |---|---|---|
@@ -45,7 +45,7 @@ Snapshot as of 2026-11-30, after PRs #5 to #23: Phases 0 to 4 and the three Stud
 | 2 | Complete (2026-11-16) | — |
 | 3 | Complete (2026-11-22) | — |
 | 4 | Complete (2026-11-30) | — |
-| 5 | In progress (PRs 5a and 5b done): protected loopback server in `@archwise/server`, live scans with SSE progress and partial graphs, Svelte Flow Studio | Accessibility checks, large-graph strategy |
+| 5 | Complete (2026-11-30) | — |
 | 6 | Not started | — |
 | 7 | Alpha only: Sandbox JSON v1 snapshots autosaved per session | Revision-based operation log, undo/redo, rebase, checksummed exports |
 | 8 | Alpha only: deterministic capacity simulation with replicas and A/B | Latency, availability, retries, queues, cost, seeds, scenario templates |
@@ -318,13 +318,33 @@ Turn supported Node.js/TypeScript and infrastructure files into an evidence-back
 
 ## Phase 5 — Local API and browser inspection
 
-Status: in progress ([spec](superpowers/specs/2026-11-30-local-api-live-studio-design.md), [plan](superpowers/plans/2026-11-30-phase5.md)).
+Status: complete (2026-11-30, PRs #24, #25 and #26; [spec](superpowers/specs/2026-11-30-local-api-live-studio-design.md), [plan](superpowers/plans/2026-11-30-phase5.md)).
 - **PR 5a.** The loopback server moved into `@archwise/server`, behind a contract, with no change in behaviour. This pays the server part of the ADR 0005 debt.
 - **PR 5b (done).** Live scans:
   - `--serve` opens the Studio before scanning;
   - `/api/v1/status` and `/api/v1/events` stream progress, the packages graph and the complete graph;
   - the Studio shows the progress, a preliminary banner and a lost-connection notice.
-- **PR 5c.** Large graphs and accessibility checks. It closes the exit gate.
+- **PR 5c (done).** Large graphs:
+  - libraries fold by folder, with merged relations;
+  - only visible elements are rendered;
+  - layouts are cached;
+  - a measured budget.
+
+  Accessibility checks in the browser smoke:
+  - accessible names;
+  - a skip link and the keyboard path;
+  - visible focus;
+  - line styles by confidence in both themes.
+
+Exit-gate evidence:
+
+| Exit criterion | Evidence |
+|---|---|
+| Browser has no arbitrary filesystem capability | Excerpts are read only by opaque id through an `ExcerptSource`. `@archwise/server` cannot import file readers (`server-inward-only` rule). Asset paths reject traversal (`apps/server/tests/local-server.test.ts`). Scan failures reach the browser as a generic message |
+| A useful partial graph appears while discovery continues | `runLiveScan` tests (`apps/cli/tests/serve.test.ts`), the end-to-end event-stream test in `scripts/tests/session-store-integration.test.mjs`, and the browser smoke checking the completed live scan |
+| The server is unreachable without the session capability and rejects untrusted origins | `apps/server/tests/local-server.test.ts` and `events.test.ts`: bootstrap, 401, 403 for a foreign origin, host and fetch-site checks, the stream cap |
+| Large-fixture interaction stays within the documented performance budget | The browser smoke's 1,500-library workspace against the budget in [Architecture](architecture.md) |
+| Required tests: accessibility | Browser smoke: accessible names (proven by mutation), skip link and keyboard path, visible focus, drawers that take and return focus, reduced motion, line styles in both themes. Token tests check contrast |
 
 ### Goal
 

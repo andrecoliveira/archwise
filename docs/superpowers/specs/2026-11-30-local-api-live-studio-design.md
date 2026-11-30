@@ -143,6 +143,12 @@ Three pull requests, each shippable:
   - The progress is a status pane, not the chip.
   - A lost connection is detected from `EventSource` errors, not from a missing heartbeat.
 
+## 8b. Changes during 5c (2026-11-30)
+
+- **Selection budget.** It is 500 ms measured from the test driver, which includes the automation round trip, instead of 200 ms. Local measurements were 139 to 171 ms; CI runners are slower.
+- **Skip link.** The Studio gains a "Skip to the architecture" link, the first stop of the keyboard path.
+- **Validation found by the budget run.** Progress `elapsedMs` can be fractional. The Studio rejected such a status and loaded the empty scanning graph once. The server now rounds the value, and the Studio accepts any non-negative duration.
+
 ## 9. Exit-gate mapping
 
 | Exit criterion | How |

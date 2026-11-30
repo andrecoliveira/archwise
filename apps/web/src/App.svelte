@@ -417,6 +417,7 @@
 
 <svelte:head><title>Archwise — Architecture Studio</title></svelte:head>
 <div class="studio">
+  <a class="skip-link" href="#architecture-workspace">Skip to the architecture</a>
   <div class="topbar-wrap" inert={drawerOpen}>
   <StudioTopBar workspace={workspaceName(scan)} chip={chip ?? placeholderChip(loading)}
     {scan} bind:mode={() => studioMode, chooseMode} bind:search={filter} bind:searchInput {theme} onToggleTheme={toggleTheme}
@@ -467,7 +468,7 @@
         {#if notes}<ScanNotes view={notes} />{/if}
       {/if}
     </aside>
-    <section class="workspace" aria-label="Architecture workspace" inert={drawerOpen}>
+    <section class="workspace" id="architecture-workspace" tabindex="-1" aria-label="Architecture workspace" inert={drawerOpen}>
       <div class="workspace-header">
         <div class="workspace-title">
           <h1>{studioMode === 'sandbox' ? 'Your architecture playground' : 'Discovered architecture'}</h1>
