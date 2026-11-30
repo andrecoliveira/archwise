@@ -38,7 +38,7 @@ test('says what changed since the previous revision', () => {
 
 test('reads the route, and treats errors and older servers as unknown', async () => {
   const respond = (status: number, body: unknown) =>
-    vi.fn(async () => new Response(JSON.stringify(body), { status }));
+    vi.fn(() => Promise.resolve(new Response(JSON.stringify(body), { status })));
   vi.stubGlobal('fetch', respond(200, { number: 2, changes }));
   expect(await fetchChanges()).toEqual(changes);
   vi.stubGlobal('fetch', respond(200, { number: 1, changes: null }));
