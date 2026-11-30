@@ -16,8 +16,18 @@ export const GAP_REASON_TEXT: Readonly<Record<GapReason, string>> = {
   'unidentified-datastore': 'its datastore technology was not identified',
 };
 
+/** A gap line; `files` is set when one reason covers more than `GROUP_ABOVE` files. */
+export interface GapLine {
+  readonly path: string;
+  readonly reason: string;
+  readonly files?: readonly string[];
+}
+
+/** Spec 2026-11-24 §4: a reason with more files than this reads as one expandable line. */
+export const GROUP_ABOVE = 10;
+
 export interface ScanNotesView {
-  readonly gaps: { readonly path: string; readonly reason: string }[];
+  readonly gaps: GapLine[];
   readonly notes: string[];
   readonly headline: string;
 }
@@ -25,6 +35,7 @@ export interface ScanNotesView {
 const plural = (count: number, one: string, many: string): string =>
   `${count} ${count === 1 ? one : many}`;
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const grouped = (count: number): string => String(count).replace(/\B(?=(\d{3})+$)/g, ',');
 
 export function scanNotes(graph: Graph): ScanNotesView {
   const seen = new Set<string>();
@@ -38,10 +49,22 @@ export function scanNotes(graph: Graph): ScanNotesView {
     })
     .sort((a, b) => compare(a.path, b.path) || compare(a.reason, b.reason));
   const files = new Set(gaps.map((gap) => gap.path)).size;
+  const byReason = new Map<string, string[]>();
+  for (const gap of gaps) byReason.set(gap.reason, [...(byReason.get(gap.reason) ?? []), gap.path]);
+  const lines: GapLine[] = [
+    ...gaps.filter((gap) => byReason.get(gap.reason)!.length <= GROUP_ABOVE),
+    ...[...byReason]
+      .filter(([, paths]) => paths.length > GROUP_ABOVE)
+      .map(([reason, paths]) => ({ path: `${grouped(paths.length)} files`, reason, files: paths })),
+  ].sort((a, b) => compare(a.path, b.path) || compare(a.reason, b.reason));
   const notes = [...graph.diagnostics];
   const parts = [
     files > 0 ? plural(files, 'file not analyzed', 'files not analyzed') : null,
     notes.length > 0 ? plural(notes.length, 'note', 'notes') : null,
   ].filter((part): part is string => part !== null);
-  return { gaps, notes, headline: parts.length > 0 ? parts.join(' · ') : 'Nothing to report' };
+  return {
+    gaps: lines,
+    notes,
+    headline: parts.length > 0 ? parts.join(' · ') : 'Nothing to report',
+  };
 }

@@ -125,6 +125,65 @@ test('details shows properties with their source, and aliases', () => {
   );
 });
 
+test('Details lists routes, environment variables and unresolved calls with their source', () => {
+  const source = (path: string, kind: string, line: number) =>
+    at(path, kind, { start: line, end: line }, { analyzer: 'ts-source' });
+  const withSource = {
+    ...api,
+    routes: [
+      {
+        method: 'GET',
+        path: '/orders',
+        framework: 'fastify',
+        evidence: source('apps/api/src/routes.ts', 'route', 12),
+      },
+    ],
+    envNames: [
+      { name: 'DATABASE_URL', evidence: source('apps/api/src/db.ts', 'env-reference', 4) },
+    ],
+    outboundCalls: [
+      {
+        method: 'POST',
+        target: 'http://api:3000/orders/${…}',
+        evidence: source('apps/web/src/api.ts', 'http-call', 9),
+      },
+      { method: null, target: '/health', evidence: source('apps/web/src/api.ts', 'http-call', 11) },
+    ],
+  };
+  const { container } = render(Inspector, { props: props({ node: withSource }) });
+  const panel = container.querySelector('[role="tabpanel"]') as HTMLElement;
+  for (const name of ['Routes', 'Environment variables', 'Calls not resolved']) {
+    expect(within(panel).getByRole('heading', { name })).toBeTruthy();
+  }
+  const rows = (selector: string) =>
+    [...panel.querySelectorAll(`${selector} li`)].map((li) => li.textContent?.trim());
+  expect(rows('.source-routes')).toEqual(['GET /orders · apps/api/src/routes.ts:12']);
+  expect(panel.querySelector('.source-routes + .quiet')?.textContent).toBe(
+    'Paths as the file states them; a router may be mounted under a prefix.',
+  );
+  expect(rows('.source-env')).toEqual(['DATABASE_URL · apps/api/src/db.ts:4']);
+  expect(rows('.source-calls')).toEqual([
+    'POST http://api:3000/orders/${…} · apps/web/src/api.ts:9',
+    '/health · apps/web/src/api.ts:11',
+  ]);
+  expect(panel.textContent).not.toContain('No configuration values recorded');
+});
+
+test('a source section with no items is absent', () => {
+  const { container } = render(Inspector, {
+    props: props({
+      node: {
+        ...api,
+        envNames: [{ name: 'PORT', evidence: at('a.ts', 'env-reference', { start: 1, end: 1 }) }],
+      },
+    }),
+  });
+  const panel = container.querySelector('[role="tabpanel"]') as HTMLElement;
+  expect(within(panel).getByRole('heading', { name: 'Environment variables' })).toBeTruthy();
+  expect(within(panel).queryByRole('heading', { name: 'Routes' })).toBeNull();
+  expect(within(panel).queryByRole('heading', { name: 'Calls not resolved' })).toBeNull();
+});
+
 test('relations groups Uses and Used by and activating a row selects', async () => {
   const onSelect = vi.fn();
   const { container } = render(Inspector, { props: props({ tab: 'relations', onSelect }) });

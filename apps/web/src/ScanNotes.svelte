@@ -11,7 +11,18 @@
   {#if !empty}
     <ul>
       {#each view.gaps as gap, i (i)}
-        <li><code title={gap.path}>{gap.path}</code> <span>— not analyzed: {gap.reason}</span></li>
+        {#if gap.files}
+          <li>
+            <details class="gap-group">
+              <summary>{gap.path} — not analyzed: {gap.reason}</summary>
+              <ul>
+                {#each gap.files as file, j (j)}<li><code title={file}>{file}</code></li>{/each}
+              </ul>
+            </details>
+          </li>
+        {:else}
+          <li><code title={gap.path}>{gap.path}</code> <span>— not analyzed: {gap.reason}</span></li>
+        {/if}
       {/each}
       {#each view.notes as note, i (i)}
         <li>{note}</li>
