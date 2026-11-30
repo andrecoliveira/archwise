@@ -166,7 +166,8 @@ const BLOCK_SCALAR = /^(\s*)["']?([A-Za-z0-9_.-]+)["']?\s*:\s*[|>][-+0-9]*\s*$/;
  * registry host without a scheme (`user:pw@registry.io/app:1` → `[redacted]@registry.io/app:1`).
  */
 export function maskImageReference(value: string): string {
-  return maskSecretsInValue(value).replace(/^[^\s/@:]+:[^\s/@]+@/, '[redacted]@');
+  // Userinfo is followed by a registry host and a path; `name:tag@sha256:…` is a digest.
+  return maskSecretsInValue(value).replace(/^[^\s/@:]+:[^\s/@]+@(?=[^\s/@]+\/)/, '[redacted]@');
 }
 
 export function maskSecretsInValue(value: string): string {

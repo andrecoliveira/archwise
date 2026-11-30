@@ -99,8 +99,19 @@ export function collectRouter(node: ts.Node, context: FileContext): void {
   if (name !== null && ROUTER_FACTORIES.has(name)) context.routers.add(node.name.text);
 }
 
-/** True when `x` in `x.get(…)` is an app or router: bound in this file, or named like one. */
-function isRouterReceiver(receiver: ts.Expression, context: FileContext): boolean {
+/**
+ * True when `x` in `x.get(…)` is an app or router: bound in this file, or named like one. A
+ * receiver that is itself a method chain (`app.disable(…).use(…).get(…)`) is followed back to
+ * the name it starts from.
+ */
+function isRouterReceiver(target: ts.Expression, context: FileContext): boolean {
+  let receiver = target;
+  for (let depth = 0; depth < 64; depth += 1) {
+    if (!ts.isCallExpression(receiver) || !ts.isPropertyAccessExpression(receiver.expression)) {
+      break;
+    }
+    receiver = receiver.expression.expression;
+  }
   const name = ts.isIdentifier(receiver)
     ? receiver.text
     : ts.isPropertyAccessExpression(receiver)

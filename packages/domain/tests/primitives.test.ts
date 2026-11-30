@@ -10,6 +10,7 @@ import {
   isValidTimestamp,
   LIMITS,
   maskConfigLines,
+  maskImageReference,
   maskUrlText,
   maskConfigValue,
   maskSecretsInValue,
@@ -318,4 +319,13 @@ describe('maskUrlText', () => {
   ])('%s', (input, expected) => {
     expect(maskUrlText(input)).toBe(expected);
   });
+});
+
+test('maskImageReference masks registry credentials but keeps digests', () => {
+  const password = ['my', 'password'].join('');
+  expect(maskImageReference(`myuser:${password}@reg.io/node:22`)).toBe('[redacted]@reg.io/node:22');
+  expect(maskImageReference('node:20-alpine@sha256:28bd5fe8b56d1bd0')).toBe(
+    'node:20-alpine@sha256:28bd5fe8b56d1bd0',
+  );
+  expect(maskImageReference('ghcr.io/acme/api:1.2')).toBe('ghcr.io/acme/api:1.2');
 });
