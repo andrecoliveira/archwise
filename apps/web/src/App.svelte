@@ -16,7 +16,14 @@
   import { CATALOG_GROUPS, searchCatalog } from './component-catalog.js';
   import { getCoachQuestions } from './architecture-coach.js';
   import { kindLabel, matchesSearch, upgradeGraph, type Graph } from './graph-types.js';
-  import { graphForView, initialView, showsNothingRecognized, type StudioView } from './system-view.js';
+  import {
+    graphForView,
+    initialView,
+    libraryConnections,
+    showsNothingRecognized,
+    type StudioView,
+  } from './system-view.js';
+  import LibraryNote from './LibraryNote.svelte';
   import { isScanSummary, type ScanSummaryView } from './scan-summary.js';
   import { scanNotes } from './scan-notes.js';
   import { placeholderChip, revisionChip, workspaceName } from './scan-status.js';
@@ -126,6 +133,7 @@
   /** True when the System view would be empty, so the Studio opened on All packages. */
   const nothingRecognized = $derived(graph !== null && showsNothingRecognized(graph, historical));
   const shownGraph = $derived(graph ? graphForView(graph, graphView) : null);
+  const libraryNotes = $derived(graph && graphView === 'system' ? libraryConnections(graph) : []);
   const visible = $derived(
     shownGraph?.nodes.filter((node) =>
       matchesSearch(node, filter),
@@ -373,7 +381,7 @@
           <h1>{studioMode === 'sandbox' ? 'Your architecture playground' : 'Discovered architecture'}</h1>
           <p>{studioMode === 'sandbox'
             ? 'Build a hypothetical system, connect components, then explore modeled outcomes.'
-            : 'Evidence from manifests, workspaces, Docker Compose and Prisma. Dashed items are inferred.'}</p>
+            : 'Evidence from manifests, workspaces, Docker Compose, Prisma and source files. Dashed items are inferred.'}</p>
         </div>
         <div class="workspace-actions">
           <button type="button" class="column-toggle" aria-controls="components-column" aria-expanded={leftShown}
@@ -396,6 +404,9 @@
       {/if}
       {#if nothingRecognized && studioMode === 'explore'}
         <p class="view-notice" role="status">No frontends, services or infrastructure were recognized; showing all packages.</p>
+      {/if}
+      {#if studioMode === 'explore'}
+        <LibraryNote connections={libraryNotes} onShowAll={() => (graphView = 'all')} />
       {/if}
       {#if loading}
         <div class="alert" role="status">Discovering architecture…</div>

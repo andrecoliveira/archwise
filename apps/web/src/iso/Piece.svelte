@@ -24,6 +24,7 @@
     frontend: FrontendPiece,
     datastore: DatastorePiece,
     queue: QueuePiece,
+    topic: QueuePiece,
     payments: PaymentsPiece,
     globe: GlobePiece,
     job: JobPiece,

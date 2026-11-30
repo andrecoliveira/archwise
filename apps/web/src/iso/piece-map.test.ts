@@ -36,3 +36,9 @@ test('every piece has a token fill', () => {
   expect(PIECE_FILL.payments).toBe('var(--kind-external)');
   expect(PIECE_FILL.cache).toBe('var(--kind-cache)');
 });
+
+test('topics use the conveyor in their own fill', () => {
+  expect(pieceForNode({ type: 'topic' })).toBe('topic');
+  expect(PIECE_FILL.topic).toBe('var(--kind-topic)');
+  expect(PIECE_FILL.topic).not.toBe(PIECE_FILL.queue);
+});

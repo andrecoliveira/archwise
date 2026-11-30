@@ -1,4 +1,5 @@
 import type { Graph, GraphEdge, GraphNode } from './graph-types.js';
+import { relationWording } from './claims.js';
 import { evidenceKey } from './reason-catalog.js';
 
 export type StudioView = 'system' | 'all';
@@ -72,10 +73,14 @@ class ChainHeap {
 
 /**
  * The System view: frontends, services and infrastructure, without libraries (modules) or
- * packages outside the workspace. A relation that runs through hidden libraries becomes an
+ * packages outside the workspace. A `depends-on` that runs through hidden libraries becomes an
  * Indirect relation (spec §5.8): it keeps the strongest chain of steps, lists the others, takes
- * the weakest step's confidence and the union of the steps' evidence. A direct relation always
- * wins over an indirect one.
+ * the weakest step's confidence and the union of the steps' evidence. A direct relation of the
+ * same kind wins over an indirect one.
+ *
+ * Connections a library states (`calls`, `publishes`, `consumes`, `contains`) stay on it and are
+ * never lifted (spec 2026-11-24 §5.1): lifting would claim that every dependent makes them.
+ * `libraryConnections` lists them instead, and a job contained by a hidden node hides with it.
  */
 const cache = new WeakMap<Graph, Graph>();
 
@@ -91,14 +96,22 @@ export function systemGraph(graph: Graph): Graph {
 function computeSystemGraph(graph: Graph): Graph {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const shown = new Set(graph.nodes.filter(visible).map((node) => node.id));
+  for (const edge of graph.edges) {
+    if (edge.type === 'contains' && !shown.has(edge.source)) shown.delete(edge.target);
+  }
   const outgoing = new Map<string, GraphEdge[]>();
   for (const edge of [...graph.edges].sort(byId)) {
+    if (edge.type !== 'depends-on') continue;
     const list = outgoing.get(edge.source);
     if (list) list.push(edge);
     else outgoing.set(edge.source, [edge]);
   }
   const kept = graph.edges.filter((edge) => shown.has(edge.source) && shown.has(edge.target));
-  const direct = new Set(kept.map((edge) => `${edge.source}\u0000${edge.target}`));
+  const direct = new Set(
+    kept
+      .filter((edge) => edge.type === 'depends-on')
+      .map((edge) => `${edge.source}\u0000${edge.target}`),
+  );
   const hidden = (id: string): boolean => nodes.has(id) && !shown.has(id);
   const labelsOf = (chain: Chain): string[] =>
     chain.steps.slice(0, -1).map((step) => nodes.get(step.target)!.label);
@@ -182,9 +195,26 @@ function computeSystemGraph(graph: Graph): Graph {
   }
   return {
     ...graph,
-    nodes: graph.nodes.filter(visible),
+    nodes: graph.nodes.filter((node) => shown.has(node.id)),
     edges: [...kept, ...indirect].sort(byId),
   };
+}
+
+const LIBRARY_KINDS: ReadonlySet<string> = new Set(['calls', 'publishes', 'consumes', 'contains']);
+
+/**
+ * Connections a library states, which the System view does not draw (spec §5.1):
+ * "@shop/queue publishes to emails", sorted. The All packages view draws them.
+ */
+export function libraryConnections(graph: Graph): string[] {
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+  return graph.edges
+    .filter((edge) => LIBRARY_KINDS.has(edge.type) && nodes.get(edge.source)?.type === 'module')
+    .map(
+      (edge) =>
+        `${nodes.get(edge.source)!.label} ${relationWording(edge.type)} ${nodes.get(edge.target)?.label ?? edge.target}`,
+    )
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 export function initialView(graph: Graph): StudioView {

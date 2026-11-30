@@ -37,6 +37,8 @@
   --kind-queue: #d9774a;
   --kind-external: #e58f8f;
   --kind-job: #a9cf72;
+  /* A topic is a lane on its broker: the queue's family, a distinct tan. */
+  --kind-topic: #c99a6e;
   --ok: #8fe07a;
   --warn: #f2916b; /* never the accent amber: amber means selection only */
   --danger: #e58f8f;
@@ -88,6 +90,7 @@
   --kind-queue: #efb08e;
   --kind-external: #f0b3b0;
   --kind-job: #c9e2a0;
+  --kind-topic: #e3c4a4;
   --ok: #3d8a2f;
   --warn: #9a6a12;
   --danger: #b4423f;
