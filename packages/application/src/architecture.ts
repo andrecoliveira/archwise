@@ -2,6 +2,7 @@ import {
   compareCodeUnits,
   maskConfigValue,
   maskSecretsInValue,
+  maskUrlText,
   redactSensitiveText,
 } from '@archwise/domain';
 import type { ExternalCategory } from './reason-codes.js';
@@ -82,7 +83,7 @@ export interface ViewEnvName {
 
 export interface ViewOutboundCall {
   readonly method: string | null;
-  /** The call target as written, masked with `maskSecretsInValue`. */
+  /** The call target as written, masked with `maskUrlText` (query and fragment dropped). */
   readonly target: string;
   readonly evidence: ViewEvidence;
 }
@@ -462,7 +463,7 @@ export function resolveArchitecture(
     if (fact.type === 'route') {
       (target.routes ??= []).push({
         method: fact.method,
-        path: fact.path,
+        path: maskSecretsInValue(fact.path),
         framework: fact.framework,
         evidence,
       });
@@ -471,7 +472,7 @@ export function resolveArchitecture(
     } else {
       (target.outboundCalls ??= []).push({
         method: fact.method,
-        target: maskSecretsInValue(fact.text),
+        target: maskUrlText(fact.text),
         evidence,
       });
     }

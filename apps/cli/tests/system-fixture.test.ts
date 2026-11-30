@@ -294,7 +294,10 @@ describe('source facts', () => {
       'const url = process.env.DATABASE_URL;',
       'const { PORT } = process.env;',
     ].join('\n'),
-    'apps/api/src/hooks.ts': "fetch('https://user:tok@hooks.example.com/x');\n",
+    'apps/api/src/hooks.ts': [
+      "fetch('https://user:tok@hooks.example.com/x');",
+      "fetch('https://maps.example.com/v1/geo?api_key=abc123SECRETvalue&q=1');",
+    ].join('\n'),
     'apps/web/src/api.ts': [
       "import { db } from '@shop/db';",
       'export const load = () => fetch(`${process.env.NEXT_PUBLIC_API_URL}/orders`);',
@@ -382,7 +385,9 @@ describe('source facts', () => {
   test('outbound call targets are masked', () => {
     expect(node(API).outboundCalls?.map((c) => c.target)).toEqual([
       'https://[redacted]@hooks.example.com/x',
+      'https://maps.example.com/v1/geo?…',
     ]);
     expect(JSON.stringify(graph)).not.toContain('tok@');
+    expect(JSON.stringify(graph)).not.toContain('abc123SECRETvalue');
   });
 });
