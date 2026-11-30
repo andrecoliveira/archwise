@@ -5,6 +5,7 @@ export const PIECES = [
   'frontend',
   'datastore',
   'queue',
+  'topic',
   'payments',
   'globe',
   'job',
@@ -20,6 +21,7 @@ const BY_KIND: Readonly<Record<string, PieceName>> = {
   frontend: 'frontend',
   datastore: 'datastore',
   queue: 'queue',
+  topic: 'topic',
   job: 'job',
   module: 'module',
 };
@@ -52,6 +54,8 @@ export const PIECE_FILL: Readonly<Record<PieceName, string>> = {
   frontend: 'var(--kind-frontend)',
   datastore: 'var(--kind-datastore)',
   queue: 'var(--kind-queue)',
+  /** A topic draws the queue conveyor in its own fill (spec 2026-11-24 §10). */
+  topic: 'var(--kind-topic)',
   payments: 'var(--kind-external)',
   globe: 'var(--kind-external)',
   job: 'var(--kind-job)',

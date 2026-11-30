@@ -19,7 +19,21 @@ function packageOf(
 /** The specifier node of an import, export, `import()` or `require()`; undefined if none. */
 function specifierOf(node: ts.Node): ts.Expression | null | undefined {
   if (ts.isImportDeclaration(node)) {
-    return node.importClause?.isTypeOnly === true ? undefined : node.moduleSpecifier;
+    const clause = node.importClause;
+    if (clause?.isTypeOnly === true) return undefined;
+    // `import { type A, type B } from 'x'` imports types only, like `import type`.
+    const named = clause?.namedBindings;
+    if (
+      clause !== undefined &&
+      clause.name === undefined &&
+      named !== undefined &&
+      ts.isNamedImports(named) &&
+      named.elements.length > 0 &&
+      named.elements.every((element) => element.isTypeOnly)
+    ) {
+      return undefined;
+    }
+    return node.moduleSpecifier;
   }
   if (ts.isExportDeclaration(node)) {
     return node.isTypeOnly || node.moduleSpecifier === undefined ? undefined : node.moduleSpecifier;

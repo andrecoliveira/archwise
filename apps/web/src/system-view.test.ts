@@ -1,6 +1,12 @@
 import { expect, test } from 'vitest';
 import { discoveredEdge, discoveredNode, graphOf } from './graph-fixtures.js';
-import { graphForView, initialView, showsNothingRecognized, systemGraph } from './system-view.js';
+import {
+  graphForView,
+  initialView,
+  libraryConnections,
+  showsNothingRecognized,
+  systemGraph,
+} from './system-view.js';
 
 const api = discoveredNode('api', { type: 'service', label: 'api' });
 const core = discoveredNode('core', { label: '@app/core' });
@@ -156,4 +162,94 @@ test('the System view is computed once per graph', () => {
   );
   expect(systemGraph(graph)).toBe(systemGraph(graph));
   expect(graphForView(graph, 'system')).toBe(systemGraph(graph));
+});
+
+const queueLib = discoveredNode('qlib', { label: '@shop/queue' });
+const emails = discoveredNode('emails', { type: 'topic', label: 'emails', technology: 'BullMQ' });
+const broker = discoveredNode('bullmq', { type: 'queue', label: 'BullMQ' });
+const worker = discoveredNode('worker', { type: 'service', label: '@shop/worker' });
+const hourly = discoveredNode('job1', { type: 'job', label: '0 * * * *' });
+const publishes = discoveredEdge('qlib', 'emails', {
+  id: 'publishes:qlib->emails',
+  type: 'publishes',
+  reasons: ['topic-publish:emails'],
+});
+const libraryJob = discoveredEdge('qlib', 'job1', { id: 'contains:qlib->job1', type: 'contains' });
+
+test('only depends-on is lifted through libraries', () => {
+  const view = systemGraph(
+    graphOf(
+      [worker, queueLib, emails, broker],
+      [
+        discoveredEdge('worker', 'qlib'),
+        publishes,
+        discoveredEdge('qlib', 'bullmq'),
+        discoveredEdge('emails', 'bullmq'),
+      ],
+    ),
+  );
+  // The topic only the hidden library publishes to hides with it, and its broker link too.
+  expect(view.edges.map((edge) => `${edge.id} ${edge.type}`)).toEqual([
+    'indirect:worker->bullmq depends-on',
+  ]);
+});
+
+test('library connections are not lifted and are noted', () => {
+  const graph = graphOf(
+    [worker, queueLib, emails, hourly],
+    [discoveredEdge('worker', 'qlib'), publishes, libraryJob],
+  );
+  expect(systemGraph(graph).edges).toEqual([]);
+  expect(libraryConnections(graph)).toEqual([
+    '@shop/queue contains 0 * * * *',
+    '@shop/queue publishes to emails',
+  ]);
+  expect(
+    libraryConnections(graphOf([worker, emails], [discoveredEdge('worker', 'emails')])),
+  ).toEqual([]);
+});
+
+test('a job hidden with its library is hidden', () => {
+  const view = systemGraph(graphOf([worker, queueLib, hourly], [libraryJob]));
+  expect(view.nodes.map((node) => node.id)).toEqual(['worker']);
+  const own = systemGraph(
+    graphOf(
+      [worker, hourly],
+      [discoveredEdge('worker', 'job1', { id: 'contains:worker->job1', type: 'contains' })],
+    ),
+  );
+  expect(own.nodes.map((node) => node.id)).toEqual(['worker', 'job1']);
+  expect(own.edges.map((edge) => edge.type)).toEqual(['contains']);
+});
+
+test('a direct calls edge does not suppress an indirect depends-on', () => {
+  const calls = discoveredEdge('api', 'pg', { id: 'calls:api->pg', type: 'calls' });
+  const view = systemGraph(
+    graphOf([api, core, pg], [discoveredEdge('api', 'core'), discoveredEdge('core', 'pg'), calls]),
+  );
+  expect(view.edges.map((edge) => edge.id)).toEqual(['calls:api->pg', 'indirect:api->pg']);
+});
+
+test('a topic only libraries use hides with them; one a service uses stays', () => {
+  const graph = graphOf(
+    [worker, queueLib, emails, broker],
+    [publishes, discoveredEdge('emails', 'bullmq')],
+  );
+  expect(systemGraph(graph).nodes.map((node) => node.id)).toEqual(['worker', 'bullmq']);
+  const used = graphOf(
+    [worker, queueLib, emails],
+    [
+      publishes,
+      discoveredEdge('worker', 'emails', { id: 'consumes:worker->emails', type: 'consumes' }),
+    ],
+  );
+  expect(systemGraph(used).nodes.map((node) => node.id)).toEqual(['worker', 'emails']);
+});
+
+test('a call into a library is noted too', () => {
+  const graph = graphOf(
+    [worker, queueLib],
+    [discoveredEdge('worker', 'qlib', { id: 'calls:worker->qlib', type: 'calls' })],
+  );
+  expect(libraryConnections(graph)).toEqual(['@shop/worker calls @shop/queue']);
 });

@@ -199,3 +199,40 @@ test('search matches aliases as well as names and technology', () => {
 test('an unknown kind has a label', () => {
   expect(kindLabel('kubernetes' as NodeType)).toBe('Unknown kind');
 });
+
+test('isGraph accepts topic nodes and contains edges', () => {
+  const topic = {
+    id: 'topic:bullmq:emails',
+    type: 'topic',
+    label: 'emails',
+    technology: 'BullMQ',
+    confidence: 'inferred',
+    reasons: ['topic-publish:emails'],
+    outsideWorkspace: false,
+    aliases: [],
+    origin: 'discovered',
+    evidence: [],
+  };
+  const job = { ...topic, id: 'job:x#a.ts#0 * * * *', type: 'job', label: '0 * * * *' };
+  const contains = {
+    id: 'contains:topic:bullmq:emails->job:x#a.ts#0 * * * *',
+    type: 'contains',
+    source: topic.id,
+    target: job.id,
+    confidence: 'observed',
+    reasons: ['job-schedule:0 * * * *'],
+    origin: 'discovered',
+    evidence: [],
+  };
+  expect(
+    isGraph({
+      version: 2,
+      nodes: [topic, job],
+      edges: [contains],
+      diagnostics: [],
+      gaps: [],
+      inspectedEntries: 1,
+    }),
+  ).toBe(true);
+  expect(kindLabel('topic')).toBe('Topic');
+});

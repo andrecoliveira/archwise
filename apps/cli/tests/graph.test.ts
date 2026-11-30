@@ -214,7 +214,7 @@ describe('source analysis notes', () => {
     expect(graph.diagnostics).toEqual([
       '2 source files outside any package',
       '312 files skipped by source analysis (tests, type declarations, minified)',
-      '@demo/api: 4 computed targets in imports, routes or calls',
+      '@demo/api: 4 computed targets in imports, routes, calls, topics or schedules',
     ]);
   });
 
@@ -229,7 +229,7 @@ describe('source analysis notes', () => {
     expect(graph.diagnostics).toEqual([
       '1 file skipped by source analysis (tests, type declarations, minified)',
       '1 source file outside any package',
-      '@demo/web: 1 computed target in imports, routes or calls',
+      '@demo/web: 1 computed target in imports, routes, calls, topics or schedules',
     ]);
   });
 

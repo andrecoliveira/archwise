@@ -46,7 +46,16 @@ for (const name of ['dark', 'light'] as const) {
 
   test(`${name}: card text on every kind fill meets AA`, () => {
     const tokens = theme(name);
-    for (const kind of ['frontend', 'service', 'module', 'datastore', 'queue', 'external', 'job']) {
+    for (const kind of [
+      'frontend',
+      'service',
+      'module',
+      'datastore',
+      'queue',
+      'external',
+      'job',
+      'topic',
+    ]) {
       expect(
         contrast(tokens['--on-fill']!, tokens[`--kind-${kind}`]!),
         kind,
@@ -102,3 +111,11 @@ for (const name of ['dark', 'light'] as const) {
 test('relation confidence is shown by line style only, never by colour', () => {
   expect(studio).not.toMatch(/\.relation\.inferred\s*\{[^}]*stroke:/);
 });
+
+for (const name of ['dark', 'light'] as const) {
+  test(`${name}: a topic's fill differs from its broker's`, () => {
+    const tokens = theme(name);
+    expect(tokens['--kind-topic']).toBeDefined();
+    expect(tokens['--kind-topic']).not.toBe(tokens['--kind-queue']);
+  });
+}

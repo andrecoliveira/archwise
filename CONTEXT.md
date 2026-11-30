@@ -39,7 +39,7 @@ _Avoid_: Snippet, preview
 ### Model
 
 **Component**:
-A part of the system shown as one node: a frontend, service, module, datastore, queue, external system or job.
+A part of the system shown as one node: a frontend, service, module, datastore, queue, topic, external system or job.
 _Avoid_: Node, item, element (in user-facing text)
 
 **Alias**:
@@ -47,7 +47,7 @@ Another name for a component taken from another source, such as its Compose serv
 _Avoid_: Nickname, label
 
 **Relation**:
-A directed claim between two components. Its wording is its kind (depends on, calls, publishes to, consumes from, reads, writes), never an interpretation.
+A directed claim between two components. Its wording is its kind (depends on, calls, publishes to, consumes from, contains, reads, writes), never an interpretation.
 _Avoid_: Edge, link, connection (in user-facing text)
 
 **Coverage gap**:
@@ -55,8 +55,20 @@ A file Archwise saw but did not analyze, always with its reason, such as an unsu
 _Avoid_: Error, skipped file, warning
 
 **Indirect relation**:
-A relation the System view draws across hidden libraries. Its reasons are the chain of steps, and its confidence is that of the weakest step.
+A `depends on` relation the System view draws across hidden libraries. Its reasons are the chain of steps, and its confidence is that of the weakest step.
 _Avoid_: Lifted edge, via-edge
+
+**Topic**:
+A named queue or channel on a broker, such as the BullMQ queue `emails` or a Kafka topic. Packages publish to it and consume from it; it depends on its broker.
+_Avoid_: Channel, stream (unless the technology uses that word)
+
+**Job**:
+Work that runs on a schedule, such as a node-cron task. Its name is its schedule, and the component that declares it contains it.
+_Avoid_: Task, cron (as a noun for the component)
+
+**Library connection**:
+A calls, publishes, consumes or contains relation to or from a library. The System view does not lift it onto the services that use the library; one note, "N connections live in libraries", lists them. The only user-facing use of "connection".
+_Avoid_: Hidden edge
 
 ### Annotations
 

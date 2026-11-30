@@ -1078,6 +1078,9 @@ aside {
 .discovered-node[data-kind='job'] {
   --kind-fill: var(--kind-job);
 }
+.discovered-node[data-kind='topic'] {
+  --kind-fill: var(--kind-topic);
+}
 .discovered-node[data-confidence='inferred'] {
   border-style: dashed;
 }
@@ -1153,6 +1156,10 @@ aside {
 }
 .view-notice {
   margin: 0 16px 8px;
+}
+.library-note ul {
+  margin: 4px 0 8px;
+  padding-left: 20px;
 }
 .workspace-actions {
   display: flex;

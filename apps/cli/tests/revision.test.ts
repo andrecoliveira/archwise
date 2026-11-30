@@ -146,7 +146,7 @@ test('source analysis notes are info and keep the revision complete', () => {
     diagnostics: [
       '1,204 files skipped by source analysis (tests, type declarations, minified)',
       '2 source files outside any package',
-      '@shop/worker: 1 computed target in imports, routes or calls',
+      '@shop/worker: 1 computed target in imports, routes, calls, topics or schedules',
     ],
     inspectedEntries: 0,
   };

@@ -7,6 +7,16 @@ export interface Frameworks {
   readonly calls: string | null;
   readonly nest: boolean;
   readonly next: boolean;
+  /** Queue libraries the package depends on (spec §5.3, topic rows). */
+  readonly queues: {
+    readonly bullmq: boolean;
+    readonly kafka: boolean;
+    readonly rabbitmq: boolean;
+  };
+  /** `node-cron` is a dependency. */
+  readonly cron: boolean;
+  /** `@nestjs/schedule` is a dependency. */
+  readonly nestSchedule: boolean;
 }
 
 export interface FileContext {
@@ -19,6 +29,14 @@ export interface FileContext {
   readonly frameworks: Frameworks;
   /** Names this file binds to `express()`, `Router()`, `fastify()`, `new Koa()` and the like. */
   readonly routers: Set<string>;
+  /** Local names bound to BullMQ's `Queue` or `Worker` (or Bull's default export, a queue). */
+  readonly bullmq: Map<string, 'Queue' | 'Worker'>;
+  /** Identifiers bound to a literal BullMQ queue: `const q = new Queue('emails')`. */
+  readonly queues: Map<string, string>;
+  /** Names bound to a KafkaJS producer or consumer, and to an amqplib channel. */
+  readonly clients: { readonly kafka: Set<string>; readonly amqp: Set<string> };
+  /** Local names bound to the `node-cron` module, and to its `schedule` function. */
+  readonly cron: { readonly modules: Set<string>; readonly functions: Set<string> };
   /** Emits a fact; `at` is the text position that orders facts on the same line. */
   emit(fact: Fact, at: number): void;
   /** Counts a call, route or import whose target is not literal. */
@@ -40,6 +58,13 @@ export function frameworksOf(owner: PackageFact): Frameworks {
     calls: calls?.[0] ?? null,
     nest: all.has('@nestjs/core') || all.has('@nestjs/common'),
     next: all.has('next'),
+    queues: {
+      bullmq: all.has('bullmq') || all.has('bull'),
+      kafka: all.has('kafkajs'),
+      rabbitmq: all.has('amqplib'),
+    },
+    cron: all.has('node-cron'),
+    nestSchedule: all.has('@nestjs/schedule'),
   };
 }
 
@@ -82,4 +107,16 @@ export function property(
     if (ts.isShorthandPropertyAssignment(item) && item.name.text === name) return item.name;
   }
   return undefined;
+}
+
+/** The name a call is made on: `x` in `x.m()`, or `y` in `this.y.m()` and `a.y.m()`; else null. */
+export function receiverText(call: ts.CallExpression): string | null {
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee)) return null;
+  const receiver = callee.expression;
+  if (ts.isIdentifier(receiver)) return receiver.text;
+  if (ts.isPropertyAccessExpression(receiver) && ts.isIdentifier(receiver.name)) {
+    return receiver.name.text;
+  }
+  return null;
 }

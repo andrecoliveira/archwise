@@ -47,14 +47,14 @@ const dynamic = (output: AnalyzerOutput, pkgPath = API.path) =>
 test('descriptor declares the source inputs and exclusions', () => {
   expect(tsSource.descriptor).toEqual({
     id: 'ts-source',
-    version: '1.0.0',
+    version: '1.1.0',
     inputs: {
       fileNames: [],
       extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
       source: true,
       exclude: {
-        names: ['*.d.ts', '*.min.js', '*.test.*', '*.spec.*'],
-        directories: ['__tests__', '__mocks__', 'e2e'],
+        names: ['*.d.ts', '*.d.mts', '*.d.cts', '*.min.js', '*.test.*', '*.spec.*', '*.e2e-spec.*'],
+        directories: ['__tests__', '__mocks__', 'e2e', 'test', 'tests'],
       },
     },
     budget: { timeMs: 30000, maxFiles: 5000 },
@@ -422,4 +422,232 @@ test('only app and router receivers declare routes', () => {
     'GET /g express',
   ]);
   expect(dynamic(output)).toBe(0);
+});
+
+const QUEUES = pkg('@shop/queues', 'apps/q', ['bullmq', 'kafkajs', 'amqplib', 'node-cron']);
+const NEST = pkg('@shop/nest', 'apps/nest', ['@nestjs/core', '@nestjs/schedule']);
+const topics = (output: AnalyzerOutput) =>
+  ofType(output, 'topic').map(
+    (f) => `${f.technology} ${f.direction} ${f.name} ${f.confidence} ${f.evidence[0]!.ruleId}`,
+  );
+const jobs = (output: AnalyzerOutput) =>
+  ofType(output, 'job').map(
+    (f) => `${f.technology} ${f.schedule} ${f.queue ?? '-'} ${f.evidence[0]!.ruleId}`,
+  );
+
+test('detects BullMQ queues and workers', () => {
+  const output = run(
+    {
+      'apps/q/src/a.ts': [
+        "import { Queue, Worker } from 'bullmq';",
+        "const emails = new Queue('emails');",
+        "new Worker('emails', async () => {});",
+        '',
+      ].join('\n'),
+    },
+    [QUEUES],
+  );
+  expect(topics(output)).toEqual([
+    'bullmq publishes emails inferred topic-publish',
+    'bullmq consumes emails observed topic-consume',
+  ]);
+});
+
+test('detects Kafka producers and consumers', () => {
+  const output = run(
+    {
+      'apps/q/src/k.ts': [
+        "await producer.send({ topic: 'orders', messages: [] });",
+        "await consumer.subscribe({ topic: 'orders' });",
+        "await consumer.subscribe({ topics: ['a', 'b'] });",
+        '',
+      ].join('\n'),
+    },
+    [QUEUES],
+  );
+  expect(topics(output)).toEqual([
+    'kafka publishes orders observed topic-publish',
+    'kafka consumes orders observed topic-consume',
+    'kafka consumes a observed topic-consume',
+    'kafka consumes b observed topic-consume',
+  ]);
+});
+
+test('detects amqplib queues', () => {
+  const output = run(
+    {
+      'apps/q/src/r.ts': [
+        "channel.sendToQueue('tasks', Buffer.from('x'));",
+        "channel.publish('events', 'user.created', Buffer.from('x'));",
+        "channel.consume('tasks', () => {});",
+        '',
+      ].join('\n'),
+    },
+    [QUEUES],
+  );
+  expect(topics(output)).toEqual([
+    'rabbitmq publishes tasks observed topic-publish',
+    'rabbitmq publishes user.created observed topic-publish',
+    'rabbitmq consumes tasks observed topic-consume',
+  ]);
+});
+
+test('topic detection needs the library dependency', () => {
+  const output = run({
+    'apps/api/src/a.ts': [
+      "new Queue('x');",
+      "producer.send({ topic: 't' });",
+      "channel.consume('c', () => {});",
+      "cron.schedule('* * * * *', () => {});",
+      '',
+    ].join('\n'),
+  });
+  expect(topics(output)).toEqual([]);
+  expect(jobs(output)).toEqual([]);
+});
+
+test('computed topic names and schedules are counted', () => {
+  const output = run(
+    {
+      'apps/q/src/a.ts': [
+        "import { Queue } from 'bullmq';",
+        'new Queue(name);',
+        'producer.send({ topic: prefix + "x" });',
+        'cron.schedule(expression, () => {});',
+        '',
+      ].join('\n'),
+    },
+    [QUEUES],
+  );
+  expect(topics(output)).toEqual([]);
+  expect(jobs(output)).toEqual([]);
+  expect(dynamic(output, QUEUES.path)).toBe(3);
+});
+
+test('detects cron, Nest and BullMQ repeat jobs', () => {
+  const cron = run(
+    {
+      'apps/q/src/jobs.ts': [
+        "import cron from 'node-cron';",
+        "import { Queue } from 'bullmq';",
+        "cron.schedule('0 * * * *', () => {});",
+        "const q = new Queue('emails');",
+        "await q.add('digest', {}, { repeat: { pattern: '0 8 * * *' } });",
+        "await unknown.add('x', {}, { repeat: { pattern: '0 9 * * *' } });",
+        '',
+      ].join('\n'),
+    },
+    [QUEUES],
+  );
+  expect(jobs(cron)).toEqual([
+    'node-cron 0 * * * * - job-schedule',
+    'bullmq 0 8 * * * emails job-schedule',
+    'bullmq 0 9 * * * - job-schedule',
+  ]);
+  const nest = run(
+    {
+      'apps/nest/src/tasks.ts': [
+        'export class Tasks {',
+        "  @Cron('*/5 * * * *')",
+        '  sweep() {}',
+        '}',
+        '',
+      ].join('\n'),
+    },
+    [NEST],
+  );
+  expect(jobs(nest)).toEqual(['nestjs */5 * * * * - job-schedule']);
+  expect(ofType(nest, 'job')[0]!.evidence[0]!.lines).toEqual({ start: 2, end: 2 });
+});
+
+test('a renamed node-cron import still schedules', () => {
+  const output = run(
+    {
+      'apps/q/src/a.ts': [
+        "import * as scheduler from 'node-cron';",
+        "scheduler.schedule('0 0 * * *', () => {});",
+        "other.schedule('1 1 * * *', () => {});",
+        '',
+      ].join('\n'),
+    },
+    [QUEUES],
+  );
+  expect(jobs(output)).toEqual(['node-cron 0 0 * * * - job-schedule']);
+});
+
+test('inline type-only imports draw no edge', () => {
+  const output = run({
+    'apps/api/src/a.ts': "import { type A, type B } from '@shop/db';\n",
+    'apps/api/src/b.ts': "import { type A, b } from '@shop/db';\n",
+  });
+  expect(ofType(output, 'relation').map((f) => f.evidence[0]!.path)).toEqual(['apps/api/src/b.ts']);
+});
+
+test('empty topic names and schedules are counted, and a fanout publishes to its exchange', () => {
+  const output = run(
+    {
+      'apps/q/src/a.ts': [
+        "import { Queue } from 'bullmq';",
+        "import cron from 'node-cron';",
+        "new Queue('');",
+        "channel.publish('logs', '', Buffer.from('x'));",
+        "channel.sendToQueue(' ', Buffer.from('x'));",
+        "cron.schedule('', () => {});",
+        '',
+      ].join('\n'),
+    },
+    [QUEUES],
+  );
+  expect(topics(output)).toEqual(['rabbitmq publishes logs observed topic-publish']);
+  expect(jobs(output)).toEqual([]);
+  expect(dynamic(output, QUEUES.path)).toBe(3);
+});
+
+test('Kafka and amqplib calls count only on their clients', () => {
+  const output = run(
+    {
+      'apps/q/src/a.ts': [
+        'const kafkaOut = kafka.producer();',
+        'const mq = await connection.createChannel();',
+        "res.send({ topic: 'hello' });",
+        "emitter.publish('a', 'b', c);",
+        "queue.consume('x', () => {});",
+        "await kafkaOut.send({ topic: 'orders' });",
+        "await this.producer.send({ topic: 'audit' });",
+        "mq.consume('tasks', () => {});",
+        '',
+      ].join('\n'),
+    },
+    [QUEUES],
+  );
+  expect(topics(output)).toEqual([
+    'kafka publishes orders observed topic-publish',
+    'kafka publishes audit observed topic-publish',
+    'rabbitmq consumes tasks observed topic-consume',
+  ]);
+});
+
+test('Bull queues consume with process and repeat with cron', () => {
+  const BULL = pkg('@shop/bull', 'apps/b', ['bull']);
+  const output = run(
+    {
+      'apps/b/src/a.ts': [
+        "import Queue from 'bull';",
+        "const mail = new Queue('mail');",
+        'mail.process(async () => {});',
+        "mail.add({}, { repeat: { cron: '0 6 * * *' } });",
+        "mail.add('x', {}, { repeat: { cron: '0 7 * * *' } });",
+        '',
+      ].join('\n'),
+    },
+    [BULL],
+  );
+  expect(topics(output)).toEqual([
+    'bullmq publishes mail inferred topic-publish',
+    'bullmq consumes mail observed topic-consume',
+  ]);
+  expect(jobs(output)).toEqual([
+    'bullmq 0 6 * * * mail job-schedule',
+    'bullmq 0 7 * * * mail job-schedule',
+  ]);
 });

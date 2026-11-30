@@ -49,6 +49,12 @@ function graphOf(inventory: InventoryResult, analyzers: readonly Analyzer[] = BU
   return buildArchitectureGraph(inventory, analyze(inventory, analyzers));
 }
 
+const WEB = 'package:apps/web/package.json';
+const ADMIN = 'package:apps/admin/package.json';
+const API = 'package:apps/api/package.json';
+const WORKER = 'package:apps/worker/package.json';
+const JOB = `job:${WORKER}#apps/worker/src/index.ts#0 * * * *`;
+
 describe('system fixture', () => {
   let fixture: Fixture;
   let inventory: InventoryResult;
@@ -85,6 +91,7 @@ describe('system fixture', () => {
     expect(triples).toEqual(
       expect.arrayContaining([
         ['package:apps/web/package.json', 'frontend', 'inferred'],
+        ['package:apps/admin/package.json', 'frontend', 'inferred'],
         ['package:apps/api/package.json', 'service', 'observed'],
         ['package:apps/worker/package.json', 'service', 'observed'],
         ['package:packages/db/package.json', 'module', 'observed'],
@@ -92,6 +99,8 @@ describe('system fixture', () => {
         ['compose:compose.yaml#cache', 'datastore', 'observed'],
         ['external:stripe', 'external-system', 'inferred'],
         ['queue:bullmq', 'queue', 'inferred'],
+        ['topic:bullmq:emails', 'topic', 'observed'],
+        [JOB, 'job', 'observed'],
       ]),
     );
     const byId = new Map(graph.nodes.map((node) => [node.id, node]));
@@ -113,10 +122,30 @@ describe('system fixture', () => {
     ).toBe(true);
   });
 
+  test('the fixture has the expected connections (spec §11)', () => {
+    const shown = graph.edges
+      .filter((edge) => edge.type !== 'depends-on' || edge.source.startsWith('topic:'))
+      .map((edge) => `${edge.type} ${edge.source} -> ${edge.target} · ${edge.reasons.join(', ')}`);
+    expect(shown).toEqual([
+      `calls ${ADMIN} -> ${API} · http-route:GET /orders`,
+      `calls ${WEB} -> ${API} · http-env:NEXT_PUBLIC_API_URL`,
+      `consumes ${WORKER} -> topic:bullmq:emails · topic-consume:emails`,
+      `contains ${WORKER} -> ${JOB} · job-schedule:0 * * * *`,
+      'depends-on topic:bullmq:emails -> queue:bullmq · topic-broker:bullmq',
+      `publishes ${API} -> topic:bullmq:emails · topic-publish:emails`,
+    ]);
+    const byId = new Map(graph.edges.map((edge) => [edge.id, edge]));
+    expect(byId.get(`publishes:${API}->topic:bullmq:emails`)?.confidence).toBe('inferred');
+    expect(byId.get(`consumes:${WORKER}->topic:bullmq:emails`)?.confidence).toBe('observed');
+    for (const edge of graph.edges.filter((item) => item.type !== 'depends-on')) {
+      for (const item of edge.evidence) expect(item.lines, edge.id).not.toBeNull();
+    }
+  });
+
   test('a complete scan has only the source notes and no gaps', () => {
     expect(graph.diagnostics).toEqual([
       '1 file skipped by source analysis (tests, type declarations, minified)',
-      '@shop/worker: 1 computed target in imports, routes or calls',
+      '@shop/worker: 1 computed target in imports, routes, calls, topics or schedules',
     ]);
     expect(graph.gaps).toEqual([]);
   });
@@ -129,12 +158,17 @@ describe('system fixture', () => {
         (r) => `${r.method} ${r.path} · ${r.evidence.path}:${r.evidence.lines?.start}`,
       ),
     ).toEqual([
-      'GET /orders · apps/api/src/server.ts:5',
-      'POST /orders · apps/api/src/server.ts:6',
+      'GET /orders · apps/api/src/server.ts:7',
+      'POST /orders · apps/api/src/server.ts:8',
     ]);
     expect(api.envNames?.map((e) => e.name)).toEqual(['DATABASE_URL']);
     const web = byId.get('package:apps/web/package.json')!;
-    expect(web.outboundCalls?.map((c) => c.target)).toEqual(['${NEXT_PUBLIC_API_URL}/orders']);
+    expect(web.outboundCalls).toBeUndefined();
+    expect(
+      graph.edges.find(
+        (edge) => edge.id === 'calls:package:apps/web/package.json->package:apps/api/package.json',
+      )?.reasons,
+    ).toEqual(['http-env:NEXT_PUBLIC_API_URL']);
     const toDb = graph.edges.find(
       (edge) =>
         edge.id === 'dependency:package:apps/api/package.json->package:packages/db/package.json',
@@ -194,7 +228,7 @@ test('a failing analyzer keeps packages', async () => {
       a.descriptor.id === 'docker-compose' ? failing : a,
     );
     const graph = graphOf(inventory, analyzers);
-    expect(graph.nodes.filter((node) => node.id.startsWith('package:'))).toHaveLength(6);
+    expect(graph.nodes.filter((node) => node.id.startsWith('package:'))).toHaveLength(7);
     expect(graph.nodes.some((node) => node.id.startsWith('compose:'))).toBe(false);
     const label = inventory.repositories[0]!.label;
     expect(graph.diagnostics).toContain(
@@ -212,7 +246,9 @@ test('every reason the resolver emits belongs to a declared family', async () =>
   );
   const extra = {
     'apps/billing/package.json': `${JSON.stringify({ name: '@shop/billing', dependencies: { pg: '8.0.0', '@sentry/node': '8.0.0' } })}\n`,
-    'apps/billing/src/index.ts': "import { db } from '@shop/db';\n",
+    // A literal host names the Compose service `api` (spec §6 rule 1).
+    'apps/billing/src/index.ts':
+      "import { db } from '@shop/db';\nfetch('http://api:3000/orders');\n",
   };
   const { fixture, inventory } = await scanFixture({
     ...SYSTEM_FIXTURE,
@@ -368,18 +404,24 @@ describe('source facts', () => {
       ['PORT', 'apps/api/src/app.ts', 9],
     ]);
     const web = node(WEB);
-    expect(web.outboundCalls?.map((c) => [c.method, c.target, c.evidence.lines?.start])).toEqual([
-      [null, '${NEXT_PUBLIC_API_URL}/orders', 2],
-      ['POST', '/orders', 3],
+    // Both calls resolve to the API (spec §6), so neither is listed as unresolved.
+    expect(web.outboundCalls).toBeUndefined();
+    const calls = graph.edges.find((edge) => edge.id === `calls:${WEB}->${API}`)!;
+    expect(calls.reasons).toEqual(['http-env:NEXT_PUBLIC_API_URL', 'http-route:POST /orders']);
+    expect(calls.evidence.map((e) => `${e.path}:${e.lines?.start}:${e.kind}`)).toEqual([
+      'apps/api/src/app.ts:5:route',
+      'apps/web/src/api.ts:2:http-call',
+      'apps/web/src/api.ts:3:http-call',
     ]);
     expect(web.envNames?.map((e) => e.name)).toEqual(['NEXT_PUBLIC_API_URL']);
     expect(web.routes).toBeUndefined();
     expect(node(DB).routes).toBeUndefined();
     expect(node(DB).envNames).toBeUndefined();
     expect(node(DB).outboundCalls).toBeUndefined();
-    for (const item of [...api.routes!, ...api.envNames!, ...web.outboundCalls!]) {
+    for (const item of [...api.routes!, ...api.envNames!]) {
       expect(item.evidence.lines).not.toBeNull();
     }
+    for (const item of calls.evidence) expect(item.lines).not.toBeNull();
   });
 
   test('outbound call targets are masked', () => {

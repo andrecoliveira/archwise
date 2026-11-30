@@ -47,11 +47,20 @@
       {
         "repositoryId": "repo-root",
         "analyzerId": "ts-source",
-        "analyzerVersion": "1.0.0",
+        "analyzerVersion": "1.1.0",
         "status": "complete"
       }
     ],
     "evidence": [
+      {
+        "id": "ev-1708c46f685a4687",
+        "repositoryId": "repo-root",
+        "analyzerId": "node-manifest",
+        "analyzerVersion": "1.0.0",
+        "ruleId": "package-manifest",
+        "path": "apps/admin/package.json",
+        "lines": null
+      },
       {
         "id": "ev-26eea040748bfcfb",
         "repositoryId": "repo-root",
@@ -116,6 +125,42 @@
         }
       },
       {
+        "id": "ev-59b915692c22d0f3",
+        "repositoryId": "repo-root",
+        "analyzerId": "ts-source",
+        "analyzerVersion": "1.1.0",
+        "ruleId": "http-call",
+        "path": "apps/web/src/api.ts",
+        "lines": {
+          "start": 2,
+          "end": 2
+        }
+      },
+      {
+        "id": "ev-6a3a892384060678",
+        "repositoryId": "repo-root",
+        "analyzerId": "ts-source",
+        "analyzerVersion": "1.1.0",
+        "ruleId": "topic-consume",
+        "path": "apps/worker/src/index.ts",
+        "lines": {
+          "start": 4,
+          "end": 4
+        }
+      },
+      {
+        "id": "ev-741a51e65743bcd4",
+        "repositoryId": "repo-root",
+        "analyzerId": "ts-source",
+        "analyzerVersion": "1.1.0",
+        "ruleId": "http-call",
+        "path": "apps/admin/src/orders.ts",
+        "lines": {
+          "start": 2,
+          "end": 2
+        }
+      },
+      {
         "id": "ev-7ffdc9bcf7702bf4",
         "repositoryId": "repo-root",
         "analyzerId": "node-roles",
@@ -155,6 +200,15 @@
         "lines": null
       },
       {
+        "id": "ev-9306faccd4cf86b8",
+        "repositoryId": "repo-root",
+        "analyzerId": "node-roles",
+        "analyzerVersion": "1.1.0",
+        "ruleId": "framework-dependency",
+        "path": "apps/admin/package.json",
+        "lines": null
+      },
+      {
         "id": "ev-93791805e2adce81",
         "repositoryId": "repo-root",
         "analyzerId": "node-manifest",
@@ -180,6 +234,18 @@
         "ruleId": "client-library",
         "path": "apps/worker/package.json",
         "lines": null
+      },
+      {
+        "id": "ev-9e2abacadd969106",
+        "repositoryId": "repo-root",
+        "analyzerId": "ts-source",
+        "analyzerVersion": "1.1.0",
+        "ruleId": "route",
+        "path": "apps/api/src/server.ts",
+        "lines": {
+          "start": 7,
+          "end": 7
+        }
       },
       {
         "id": "ev-ae7defc06c1041b1",
@@ -215,6 +281,18 @@
         }
       },
       {
+        "id": "ev-cfd85122e9bc9055",
+        "repositoryId": "repo-root",
+        "analyzerId": "ts-source",
+        "analyzerVersion": "1.1.0",
+        "ruleId": "topic-publish",
+        "path": "apps/api/src/server.ts",
+        "lines": {
+          "start": 6,
+          "end": 6
+        }
+      },
+      {
         "id": "ev-ec64505b1798b169",
         "repositoryId": "repo-root",
         "analyzerId": "node-manifest",
@@ -222,6 +300,18 @@
         "ruleId": "package-dependency",
         "path": "apps/api/package.json",
         "lines": null
+      },
+      {
+        "id": "ev-ed3101221f4e46eb",
+        "repositoryId": "repo-root",
+        "analyzerId": "ts-source",
+        "analyzerVersion": "1.1.0",
+        "ruleId": "job-schedule",
+        "path": "apps/worker/src/index.ts",
+        "lines": {
+          "start": 5,
+          "end": 5
+        }
       },
       {
         "id": "ev-ee7f9dec39abc7cc",
@@ -254,6 +344,18 @@
         "lines": null
       },
       {
+        "id": "ev-fb2dea7ee7be9896",
+        "repositoryId": "repo-root",
+        "analyzerId": "ts-source",
+        "analyzerVersion": "1.1.0",
+        "ruleId": "source-import",
+        "path": "apps/api/src/server.ts",
+        "lines": {
+          "start": 3,
+          "end": 3
+        }
+      },
+      {
         "id": "ev-fd047fd1687a38b5",
         "repositoryId": "repo-root",
         "analyzerId": "node-manifest",
@@ -261,18 +363,6 @@
         "ruleId": "package-dependency",
         "path": "apps/worker/package.json",
         "lines": null
-      },
-      {
-        "id": "ev-fea69045148bc177",
-        "repositoryId": "repo-root",
-        "analyzerId": "ts-source",
-        "analyzerVersion": "1.0.0",
-        "ruleId": "source-import",
-        "path": "apps/api/src/server.ts",
-        "lines": {
-          "start": 2,
-          "end": 2
-        }
       }
     ],
     "nodes": [
@@ -310,6 +400,17 @@
         "evidenceIds": ["ev-982e7757488bc591"]
       },
       {
+        "id": "fe-09446fbce2950f34",
+        "kind": "frontend",
+        "label": "@shop/admin",
+        "repositoryId": "repo-root",
+        "confidence": {
+          "level": "inferred",
+          "reasons": ["framework-dependency"]
+        },
+        "evidenceIds": ["ev-1708c46f685a4687", "ev-9306faccd4cf86b8"]
+      },
+      {
         "id": "fe-14b60f636e1a2b00",
         "kind": "frontend",
         "label": "@shop/web",
@@ -319,6 +420,17 @@
           "reasons": ["framework-dependency"]
         },
         "evidenceIds": ["ev-f2dabac59b188215", "ev-faa6d22e69079887"]
+      },
+      {
+        "id": "job-32fe04836c17550c",
+        "kind": "job",
+        "label": "0 * * * *",
+        "repositoryId": "repo-root",
+        "confidence": {
+          "level": "observed",
+          "reasons": ["job-schedule"]
+        },
+        "evidenceIds": ["ev-ed3101221f4e46eb"]
       },
       {
         "id": "mod-7ae45ad102eab3b6",
@@ -351,7 +463,12 @@
           "level": "inferred",
           "reasons": ["client-library"]
         },
-        "evidenceIds": ["ev-9b845b993c8c7644"]
+        "evidenceIds": [
+          "ev-6a3a892384060678",
+          "ev-982e7757488bc591",
+          "ev-9b845b993c8c7644",
+          "ev-cfd85122e9bc9055"
+        ]
       },
       {
         "id": "svc-2c40985d6d91eed8",
@@ -385,9 +502,31 @@
           "reasons": ["compose-build"]
         },
         "evidenceIds": ["ev-3a68163e814fce13", "ev-4ec971dd896dc0ea"]
+      },
+      {
+        "id": "tp-d79448f510517ded",
+        "kind": "topic",
+        "label": "emails",
+        "repositoryId": "repo-root",
+        "confidence": {
+          "level": "observed",
+          "reasons": ["topic-consume", "topic-publish"]
+        },
+        "evidenceIds": ["ev-6a3a892384060678", "ev-cfd85122e9bc9055"]
       }
     ],
     "edges": [
+      {
+        "id": "dep-08466564c112c9e7",
+        "kind": "consumes",
+        "sourceId": "svc-f9012e19553e72c0",
+        "targetId": "tp-d79448f510517ded",
+        "confidence": {
+          "level": "observed",
+          "reasons": ["topic-consume"]
+        },
+        "evidenceIds": ["ev-6a3a892384060678"]
+      },
       {
         "id": "dep-13ad53f374470c52",
         "kind": "depends-on",
@@ -419,7 +558,7 @@
           "level": "observed",
           "reasons": ["dependency-declared", "source-import"]
         },
-        "evidenceIds": ["ev-ec64505b1798b169", "ev-fea69045148bc177"]
+        "evidenceIds": ["ev-ec64505b1798b169", "ev-fb2dea7ee7be9896"]
       },
       {
         "id": "dep-5630374829778d23",
@@ -431,6 +570,17 @@
           "reasons": ["client-library"]
         },
         "evidenceIds": ["ev-9b845b993c8c7644"]
+      },
+      {
+        "id": "dep-654a3931f11c62d2",
+        "kind": "calls",
+        "sourceId": "fe-14b60f636e1a2b00",
+        "targetId": "svc-2c40985d6d91eed8",
+        "confidence": {
+          "level": "inferred",
+          "reasons": ["http-env"]
+        },
+        "evidenceIds": ["ev-59b915692c22d0f3"]
       },
       {
         "id": "dep-6ec475d114382ffe",
@@ -453,6 +603,61 @@
           "reasons": ["compose-depends-on"]
         },
         "evidenceIds": ["ev-ee7f9dec39abc7cc"]
+      },
+      {
+        "id": "dep-9f45e3beb1cc30c6",
+        "kind": "depends-on",
+        "sourceId": "tp-d79448f510517ded",
+        "targetId": "q-af009e790557dc54",
+        "confidence": {
+          "level": "inferred",
+          "reasons": ["topic-broker"]
+        },
+        "evidenceIds": ["ev-6a3a892384060678", "ev-cfd85122e9bc9055"]
+      },
+      {
+        "id": "dep-a9d3b257beba5498",
+        "kind": "contains",
+        "sourceId": "svc-f9012e19553e72c0",
+        "targetId": "job-32fe04836c17550c",
+        "confidence": {
+          "level": "observed",
+          "reasons": ["job-schedule"]
+        },
+        "evidenceIds": ["ev-ed3101221f4e46eb"]
+      },
+      {
+        "id": "dep-b325628f1909b40f",
+        "kind": "publishes",
+        "sourceId": "svc-2c40985d6d91eed8",
+        "targetId": "tp-d79448f510517ded",
+        "confidence": {
+          "level": "inferred",
+          "reasons": ["topic-publish"]
+        },
+        "evidenceIds": ["ev-cfd85122e9bc9055"]
+      },
+      {
+        "id": "dep-be70fb7d2fff300c",
+        "kind": "calls",
+        "sourceId": "fe-09446fbce2950f34",
+        "targetId": "svc-2c40985d6d91eed8",
+        "confidence": {
+          "level": "inferred",
+          "reasons": ["http-route"]
+        },
+        "evidenceIds": ["ev-741a51e65743bcd4", "ev-9e2abacadd969106"]
+      },
+      {
+        "id": "dep-d667465188231f84",
+        "kind": "depends-on",
+        "sourceId": "svc-2c40985d6d91eed8",
+        "targetId": "q-af009e790557dc54",
+        "confidence": {
+          "level": "inferred",
+          "reasons": ["client-library"]
+        },
+        "evidenceIds": ["ev-982e7757488bc591"]
       },
       {
         "id": "dep-e1d8249889c354b8",

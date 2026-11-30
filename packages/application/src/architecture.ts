@@ -1,4 +1,5 @@
 import {
+  LIMITS,
   compareCodeUnits,
   maskConfigValue,
   maskSecretsInValue,
@@ -16,6 +17,7 @@ import type {
   GapReason,
   ResourceKind,
 } from './analyzer.js';
+import { createCallResolver, type CallCandidate } from './call-resolution.js';
 import type { InventoryManifest, InventoryResult } from './inventory.js';
 import type { AnalysisResult } from './run-analyzers.js';
 
@@ -26,8 +28,9 @@ import type { AnalysisResult } from './run-analyzers.js';
  */
 
 export type ViewNodeType =
-  'frontend' | 'service' | 'module' | 'datastore' | 'queue' | 'external-system' | 'job';
-export type ViewEdgeType = 'depends-on' | 'calls' | 'publishes' | 'consumes' | 'reads' | 'writes';
+  'frontend' | 'service' | 'module' | 'datastore' | 'queue' | 'external-system' | 'job' | 'topic';
+export type ViewEdgeType =
+  'contains' | 'depends-on' | 'calls' | 'publishes' | 'consumes' | 'reads' | 'writes';
 export type ViewConfidence = 'observed' | 'inferred';
 
 export interface ViewEvidence {
@@ -161,12 +164,42 @@ interface NodeDraft {
 
 interface EdgeDraft {
   id: string;
+  type: ViewEdgeType;
   source: string;
   target: string;
   confidence: ViewConfidence;
   reasons: Set<string>;
   evidence: ViewEvidence[];
 }
+
+/**
+ * Labels taken from source text: well-formed, masked, without control characters, bounded to
+ * the revision's label limit and never empty, so any literal yields a valid revision label.
+ */
+function sourceLabel(text: string): string {
+  const wellFormed = text.replace(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+    '\uFFFD',
+  );
+  const clean = redactSensitiveText(maskSecretsInValue(wellFormed))
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')
+    .trim();
+  const bounded = Array.from(clean).slice(0, LIMITS.label).join('').trim();
+  return bounded === '' ? '(unnamed)' : bounded;
+}
+
+/** Catalog labels of queue technologies, for topics whose broker the catalog did not name. */
+const TOPIC_TECHNOLOGY_LABELS: Readonly<Record<string, string>> = {
+  bullmq: 'BullMQ',
+  kafka: 'Kafka',
+  rabbitmq: 'RabbitMQ',
+};
+const JOB_TECHNOLOGY_LABELS: Readonly<Record<string, string>> = {
+  'node-cron': 'node-cron',
+  nestjs: 'NestJS',
+  bullmq: 'BullMQ',
+};
 
 /** `1,204`: digits grouped by thousands, independent of the locale. */
 const grouped = (count: number): string => String(count).replace(/\B(?=(\d{3})+$)/g, ',');
@@ -211,6 +244,19 @@ function tidyEvidence(items: readonly ViewEvidence[], keepFirst: boolean): ViewE
   if (!keepFirst) return unique.sort(byEvidence);
   const [first, ...rest] = unique;
   return first ? [first, ...rest.sort(byEvidence)] : [];
+}
+
+/** Env names by name then place, one entry per (name, file): the first read in each file. */
+function firstPerFile(items: readonly ViewEnvName[]): ViewEnvName[] {
+  const seen = new Set<string>();
+  return [...items]
+    .sort((a, b) => compareCodeUnits(a.name, b.name) || byPlace(a.evidence, b.evidence))
+    .filter((item) => {
+      const key = `${item.name}\u0000${item.evidence.path}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 /** Merge the inventory and analyzer facts into the view graph v2. Deterministic. */
@@ -270,8 +316,11 @@ export function resolveArchitecture(
       ...(multiRoot && owner ? { repository: { id: owner.id, label: owner.label } } : {}),
     });
   }
+  // Edges are keyed by (source, target, kind): a `depends-on` and a `calls` between the same two
+  // nodes are two edges (spec §7).
   const edges = new Map<string, EdgeDraft>();
-  const pairKey = (source: string, target: string): string => `${source}\u0000${target}`;
+  const pairKey = (source: string, target: string, kind: ViewEdgeType): string =>
+    `${source}\u0000${target}\u0000${kind}`;
   for (const manifest of sorted) {
     for (const dependency of [...new Set(manifest.dependencies)].sort()) {
       if (ambiguous.has(dependency)) {
@@ -283,8 +332,9 @@ export function resolveArchitecture(
       const target = names.get(dependency)?.[0];
       if (!target || target === manifest) continue;
       const source = nodeIdOf(manifest);
-      edges.set(pairKey(source, nodeIdOf(target)), {
+      edges.set(pairKey(source, nodeIdOf(target), 'depends-on'), {
         id: `dependency:${source}->${nodeIdOf(target)}`,
+        type: 'depends-on',
         source,
         target: nodeIdOf(target),
         confidence: 'observed',
@@ -450,7 +500,14 @@ export function resolveArchitecture(
       evidence: view(at, item),
     });
   }
-  // Source facts listed on their package (spec 2026-11-24 §7); view graph only.
+  // Source facts listed on their package (spec 2026-11-24 §7); view graph only. HTTP calls wait
+  // for the roles and Compose links, then resolve (§6); only unresolved ones are listed.
+  const httpCalls: {
+    readonly at: Located;
+    readonly fact: Extract<Fact, { type: 'http-call' }>;
+    readonly node: NodeDraft;
+    readonly evidence: ViewEvidence;
+  }[] = [];
   for (const at of located) {
     const { fact } = at;
     if (fact.type !== 'route' && fact.type !== 'env-reference' && fact.type !== 'http-call') {
@@ -470,11 +527,7 @@ export function resolveArchitecture(
     } else if (fact.type === 'env-reference') {
       (target.envNames ??= []).push({ name: fact.name, evidence });
     } else {
-      (target.outboundCalls ??= []).push({
-        method: fact.method,
-        target: maskUrlText(fact.text),
-        evidence,
-      });
+      httpCalls.push({ at, fact, node: target, evidence });
     }
   }
   const excluded = inventory.skipped['excluded-input']?.count ?? 0;
@@ -502,7 +555,7 @@ export function resolveArchitecture(
   }
   for (const [id, total] of dynamic) {
     diagnostics.add(
-      `${nodes.get(id)!.label}: ${counted(total, 'computed target', 'computed targets')} in imports, routes or calls`,
+      `${nodes.get(id)!.label}: ${counted(total, 'computed target', 'computed targets')} in imports, routes, calls, topics or schedules`,
     );
   }
 
@@ -521,6 +574,57 @@ export function resolveArchitecture(
     }
     if (node.id.startsWith('package:') && node.reasons.size === 0)
       node.reasons.add('manifest-declared');
+  }
+
+  // ---- Calls (spec §6): one service, or none ----
+  const candidatesByRoot = new Map<string, CallCandidate<ViewRoute>[]>();
+  for (const node of nodes.values()) {
+    if (!node.id.startsWith('package:') || node.rootId === null) continue;
+    const list = candidatesByRoot.get(node.rootId) ?? [];
+    list.push({
+      id: node.id,
+      label: node.label,
+      aliases: node.aliases,
+      routes: [...(node.routes ?? [])].sort(
+        (a, b) =>
+          compareCodeUnits(a.path, b.path) ||
+          compareCodeUnits(a.method, b.method) ||
+          byPlace(a.evidence, b.evidence),
+      ),
+    });
+    candidatesByRoot.set(node.rootId, list);
+  }
+  const resolvers = new Map(
+    [...candidatesByRoot].map(([rootId, list]) => [rootId, createCallResolver(list)]),
+  );
+  for (const { at, fact, node, evidence } of httpCalls) {
+    const resolve = resolvers.get(at.rootId);
+    const result = resolve ? resolve(fact, node.id) : ({ kind: 'unresolved' } as const);
+    if (result.kind === 'resolved') {
+      const key = pairKey(node.id, result.target, 'calls');
+      const edge = edges.get(key) ?? {
+        id: `calls:${node.id}->${result.target}`,
+        type: 'calls' as const,
+        source: node.id,
+        target: result.target,
+        confidence: 'inferred' as ViewConfidence,
+        reasons: new Set<string>(),
+        evidence: [],
+      };
+      edge.reasons.add(result.reason);
+      edge.evidence.push(evidence, ...(result.route ? [result.route.evidence] : []));
+      edges.set(key, edge);
+    } else if (result.kind === 'ambiguous') {
+      diagnostics.add(
+        `Ambiguous call: ${shownPath(at.rootId, evidence.path)}:${evidence.lines?.start ?? 0} matches ${result.labels.join(', ')}`,
+      );
+    } else if (result.kind === 'unresolved') {
+      (node.outboundCalls ??= []).push({
+        method: fact.method,
+        target: maskUrlText(fact.text),
+        evidence,
+      });
+    }
   }
 
   // ---- Relations ----
@@ -635,9 +739,10 @@ export function resolveArchitecture(
     ) {
       targetNode.evidence.push(...item.evidence);
     }
-    const key = pairKey(item.source, target);
+    const key = pairKey(item.source, target, 'depends-on');
     const edge = edges.get(key) ?? {
       id: `depends-on:${item.source}->${target}`,
+      type: 'depends-on' as const,
       source: item.source,
       target,
       confidence: 'inferred' as ViewConfidence,
@@ -648,6 +753,120 @@ export function resolveArchitecture(
     for (const reason of item.reasons) edge.reasons.add(reason);
     edge.evidence.push(...item.evidence);
     edges.set(key, edge);
+  }
+
+  // ---- Topics and jobs (spec §7): nodes of their own, facts stay on the package that states them ----
+  const addEdge = (
+    type: ViewEdgeType,
+    source: string,
+    target: string,
+    confidence: ViewConfidence,
+    reason: string,
+    evidence: readonly ViewEvidence[],
+  ): void => {
+    const key = pairKey(source, target, type);
+    const edge = edges.get(key) ?? {
+      id: `${type}:${source}->${target}`,
+      type,
+      source,
+      target,
+      confidence,
+      reasons: new Set<string>(),
+      evidence: [],
+    };
+    if (confidence === 'observed') edge.confidence = 'observed';
+    edge.reasons.add(reason);
+    edge.evidence.push(...evidence);
+    edges.set(key, edge);
+  };
+  // Ids use the masked, bounded label too: the view graph is printed and stored.
+  const topicId = (rootId: string, technology: string, name: string): string =>
+    `topic:${multiRoot ? `${rootId}/` : ''}${technology}:${sourceLabel(name)}`;
+  const topicTechnologies = new Map<string, string>();
+  for (const at of located) {
+    const { fact } = at;
+    if (fact.type !== 'topic') continue;
+    const owner = packageNode(at, fact.package);
+    if (!owner) continue;
+    const id = topicId(at.rootId, fact.technology, fact.name);
+    const evidence = fact.evidence.map((item) => view(at, item));
+    const reason = `topic-${fact.direction === 'publishes' ? 'publish' : 'consume'}:${sourceLabel(fact.name)}`;
+    const existing = nodes.get(id);
+    if (existing) {
+      if (fact.confidence === 'observed') existing.confidence = 'observed';
+      existing.reasons.add(reason);
+      existing.evidence.push(...evidence);
+    } else {
+      const repository = repositoryOf(at);
+      nodes.set(id, {
+        id,
+        rootId: at.rootId,
+        type: 'topic',
+        label: sourceLabel(fact.name),
+        technology:
+          labels.get(`queue:${fact.technology}`) ??
+          TOPIC_TECHNOLOGY_LABELS[fact.technology] ??
+          fact.technology,
+        confidence: fact.confidence,
+        reasons: new Set([reason]),
+        outsideWorkspace: false,
+        aliases: new Set(),
+        properties: [],
+        evidence,
+        ...(repository ? { repository } : {}),
+      });
+      topicTechnologies.set(id, fact.technology);
+    }
+    addEdge(fact.direction, owner.id, id, fact.confidence, reason, evidence);
+  }
+  for (const [id, technology] of topicTechnologies) {
+    const key = `queue:${technology}`;
+    if (!labels.has(key)) labels.set(key, TOPIC_TECHNOLOGY_LABELS[technology] ?? technology);
+    const broker = technologyNode('queue', technology);
+    const topic = nodes.get(id)!;
+    nodes.get(broker)!.evidence.push(...topic.evidence);
+    addEdge('depends-on', id, broker, 'inferred', `topic-broker:${technology}`, topic.evidence);
+  }
+  const consumersOf = (topic: string): string[] =>
+    [...edges.values()]
+      .filter((edge) => edge.type === 'consumes' && edge.target === topic)
+      .map((edge) => edge.source);
+  for (const at of located) {
+    const { fact } = at;
+    if (fact.type !== 'job') continue;
+    const declaring = packageNode(at, fact.package);
+    if (!declaring) continue;
+    // A BullMQ repeat job runs where its queue is consumed; without one consumer, on the queue.
+    let owner = declaring.id;
+    if (fact.technology === 'bullmq' && fact.queue !== null) {
+      const topic = topicId(at.rootId, 'bullmq', fact.queue);
+      const consumers = consumersOf(topic);
+      if (consumers.length === 1) owner = consumers[0]!;
+      else if (nodes.has(topic)) owner = topic;
+    }
+    const evidence = fact.evidence.map((item) => view(at, item));
+    const id = `job:${owner}#${evidence[0]?.path ?? ''}#${sourceLabel(fact.schedule)}`;
+    const reason = `job-schedule:${sourceLabel(fact.schedule)}`;
+    const existing = nodes.get(id);
+    if (existing) existing.evidence.push(...evidence);
+    else {
+      const repository = repositoryOf(at);
+      nodes.set(id, {
+        id,
+        rootId: at.rootId,
+        type: 'job',
+        label: sourceLabel(fact.schedule),
+        technology: JOB_TECHNOLOGY_LABELS[fact.technology] ?? fact.technology,
+        confidence: 'observed',
+        reasons: new Set([reason]),
+        outsideWorkspace: false,
+        aliases: new Set(),
+        properties: [],
+        evidence,
+        ...(repository ? { repository } : {}),
+      });
+    }
+    addEdge('contains', owner, id, 'observed', reason, evidence);
   }
 
   // ---- Failures and output ----
@@ -707,13 +926,7 @@ export function resolveArchitecture(
               ),
             }
           : {}),
-        ...(node.envNames
-          ? {
-              envNames: [...node.envNames].sort(
-                (a, b) => compareCodeUnits(a.name, b.name) || byPlace(a.evidence, b.evidence),
-              ),
-            }
-          : {}),
+        ...(node.envNames ? { envNames: firstPerFile(node.envNames) } : {}),
         ...(node.outboundCalls
           ? {
               outboundCalls: [...node.outboundCalls].sort((a, b) =>
@@ -726,7 +939,7 @@ export function resolveArchitecture(
       .sort((a, b) => compareCodeUnits(a.id, b.id))
       .map((edge): ArchitectureEdge => ({
         id: edge.id,
-        type: 'depends-on',
+        type: edge.type,
         source: edge.source,
         target: edge.target,
         confidence: edge.confidence,

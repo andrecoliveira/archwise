@@ -34,9 +34,9 @@ Finalization does not mean development stops. It establishes a reliable open-sou
 
 ## Current state
 
-Snapshot as of 2026-11-24, after PRs #5 to #15, Phase 4 PR 1 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
+Snapshot as of 2026-11-30, after PRs #5 to #15, Phase 4 PR 1, the three Studio redesign PRs and Phase 4 PRs 2a and 2b. Issues and milestones remain the live tracker.
 
-**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 PR 2 (TS/JS source analysis) followed: PR 2a is done, PR 2b is next.
+**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 PR 2 (TS/JS source analysis) followed: PR 2a and PR 2b are done; PR 3 (deployment manifests and the precision review) is next.
 
 | Phase | State on `main` | What is missing for the exit gate |
 |---|---|---|
@@ -44,7 +44,7 @@ Snapshot as of 2026-11-24, after PRs #5 to #15, Phase 4 PR 1 and the three Studi
 | 1 | Complete (2026-11-15) | — |
 | 2 | Complete (2026-11-16) | — |
 | 3 | Complete (2026-11-22) | — |
-| 4 | In progress (PR 1 of 3): analyzer contract, package roles, client libraries, workspaces, Docker Compose, Prisma, System view, golden graph | Source analysis of TS/JS (imports, routes, HTTP calls, topics, jobs, env names), deployment manifests, precision review |
+| 4 | In progress (PR 2 of 3 done): analyzer contract, package roles, client libraries, workspaces, Docker Compose, Prisma, TS/JS source analysis (imports, routes, env names, resolved calls, topics, jobs), System view, golden graph | Deployment manifests, precision review |
 | 5 | Alpha only: protected loopback server and Svelte Flow Studio | SSE progress, evidence navigation from domain revisions, accessibility, large-graph strategy |
 | 6 | Not started | — |
 | 7 | Alpha only: Sandbox JSON v1 snapshots autosaved per session | Revision-based operation log, undo/redo, rebase, checksummed exports |
@@ -251,7 +251,7 @@ Resolve `cwd` and explicit roots, inventory repositories safely, and show explai
 
 ## Phase 4 — Useful architecture discovery
 
-Status: in progress ([spec](superpowers/specs/2026-11-23-architecture-discovery-design.md)). PR 1 of 3 implements:
+Status: in progress ([spec](superpowers/specs/2026-11-23-architecture-discovery-design.md)); PRs 1, 2a and 2b are merged, PR 3 is next. PR 1 of 3 implements:
 - the analyzer contract and isolated runner in `@archwise/application`;
 - the built-in analyzers in `@archwise/analyzers`: `node-roles`, `node-workspace`, `docker-compose` and `prisma-schema`;
 - the resolver into the view graph v2, with revision mapping, coverage gaps and ambiguity diagnostics;
@@ -264,7 +264,13 @@ PR 2a adds source analysis of TypeScript and JavaScript ([spec](superpowers/spec
 - import edges with line evidence, and routes, environment variable names and unresolved outbound calls listed in the inspector's Details;
 - counted notes and grouped gap lines in Scan notes.
 
-See [Discovery](discovery.md#architecture-analyzers). PR 2b resolves calls into `calls` edges and adds queue topics and scheduled jobs. PR 3 adds deployment manifests and the precision review that closes the exit gate.
+PR 2b adds the connections ([plan](superpowers/plans/2026-11-30-source-analysis-pr2b.md)):
+- `calls` edges from outbound calls resolved by host, env name or route, with ambiguity reported, never guessed;
+- queue topics (BullMQ, KafkaJS, amqplib) with `publishes` and `consumes` edges and a link to their broker;
+- scheduled jobs (node-cron, NestJS `@Cron`, BullMQ repeat) contained by their service;
+- edges keyed by kind, the topic piece, and the System view note "N connections live in libraries".
+
+See [Discovery](discovery.md#architecture-analyzers). PR 3 adds deployment manifests and the precision review that closes the exit gate.
 
 ### Goal
 

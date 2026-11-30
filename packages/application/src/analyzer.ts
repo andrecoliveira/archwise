@@ -51,6 +51,10 @@ export interface AnalyzerCount {
 }
 
 export const FACT_CONFIDENCES = ['observed', 'inferred'] as const;
+
+/** Whether a package puts messages on a topic or takes them off it. */
+export const TOPIC_DIRECTIONS = ['publishes', 'consumes'] as const;
+export type TopicDirection = (typeof TOPIC_DIRECTIONS)[number];
 export type FactConfidence = (typeof FACT_CONFIDENCES)[number];
 
 export interface FactEvidence {
@@ -144,6 +148,28 @@ export type Fact =
       readonly type: 'env-reference';
       readonly package: string;
       readonly name: string;
+      readonly evidence: readonly FactEvidence[];
+    }
+  | {
+      /** A queue topic the package publishes to or consumes from, named by a literal. */
+      readonly type: 'topic';
+      readonly package: string;
+      /** The catalog's queue technology: 'bullmq', 'kafka' or 'rabbitmq'. */
+      readonly technology: string;
+      readonly name: string;
+      readonly direction: TopicDirection;
+      readonly confidence: FactConfidence;
+      readonly evidence: readonly FactEvidence[];
+    }
+  | {
+      /** A scheduled job declared in the package's source. */
+      readonly type: 'job';
+      readonly package: string;
+      /** 'node-cron', 'nestjs' or 'bullmq'. */
+      readonly technology: string;
+      readonly schedule: string;
+      /** BullMQ repeat jobs only: the literal queue name the job is added to. */
+      readonly queue: string | null;
       readonly evidence: readonly FactEvidence[];
     }
   | {
@@ -462,6 +488,31 @@ export function isFact(value: unknown): value is Fact {
         hasKeys(value, ['type', 'package', 'name', 'evidence']) &&
         isString(value.package) &&
         isString(value.name)
+      );
+    case 'topic':
+      return (
+        hasKeys(value, [
+          'type',
+          'package',
+          'technology',
+          'name',
+          'direction',
+          'confidence',
+          'evidence',
+        ]) &&
+        isString(value.package) &&
+        isString(value.technology) &&
+        isString(value.name) &&
+        oneOf(value.direction, TOPIC_DIRECTIONS) &&
+        oneOf(value.confidence, FACT_CONFIDENCES)
+      );
+    case 'job':
+      return (
+        hasKeys(value, ['type', 'package', 'technology', 'schedule', 'queue', 'evidence']) &&
+        isString(value.package) &&
+        isString(value.technology) &&
+        isString(value.schedule) &&
+        (value.queue === null || isString(value.queue))
       );
     case 'relation':
       return (

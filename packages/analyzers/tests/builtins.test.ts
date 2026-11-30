@@ -35,8 +35,8 @@ test('the built-in inputs are the exact sorted union', () => {
     extensions: ['.cjs', '.cts', '.js', '.jsx', '.mjs', '.mts', '.prisma', '.ts', '.tsx'],
     sourceExtensions: ['.cjs', '.cts', '.js', '.jsx', '.mjs', '.mts', '.ts', '.tsx'],
     exclude: {
-      names: ['*.d.ts', '*.min.js', '*.spec.*', '*.test.*'],
-      directories: ['__mocks__', '__tests__', 'e2e'],
+      names: ['*.d.cts', '*.d.mts', '*.d.ts', '*.e2e-spec.*', '*.min.js', '*.spec.*', '*.test.*'],
+      directories: ['__mocks__', '__tests__', 'e2e', 'test', 'tests'],
     },
   });
 });
