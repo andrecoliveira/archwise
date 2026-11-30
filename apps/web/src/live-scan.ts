@@ -75,18 +75,41 @@ export function liveLine(status: LiveStatus): string {
   return `Scanning · ${progress.listedEntries.toLocaleString('en-US')} entries · ${progress.repository}`;
 }
 
-/** The notice over a preliminary graph, or null. */
+/** The notice over a preliminary graph, or null (also once the scan has ended). */
 export function liveBanner(status: LiveStatus): string | null {
-  return status.graph.stage === 'packages' ? 'Packages found; analyzing files…' : null;
+  return status.graph.stage === 'packages' && status.done === null
+    ? 'Packages found; analyzing files…'
+    : null;
+}
+
+/** True while the graph shown is not final and the scan is still running. */
+export function isPreliminary(status: LiveStatus | null): boolean {
+  return status !== null && status.graph.stage !== 'complete' && status.done === null;
+}
+
+/** What the Studio says about the event stream, or null when it is fine. */
+export function connectionLine(state: 'open' | 'reconnecting' | 'closed'): string | null {
+  if (state === 'reconnecting') return 'Connection lost; reconnecting…';
+  if (state === 'closed') {
+    return 'The connection to Archwise ended. Restart Archwise, or close other Studio tabs, then reload.';
+  }
+  return null;
 }
 
 export interface LiveHandlers {
   readonly onGraph: (graph: LiveGraph) => void;
   readonly onProgress: (progress: LiveProgress) => void;
   readonly onDone: (outcome: LiveOutcome) => void;
-  /** False when the stream dropped (the browser reconnects on its own), true when it is back. */
-  readonly onConnection: (connected: boolean) => void;
+  /**
+   * `reconnecting` when the stream dropped (the browser retries on its own), `open` when it is
+   * back, `closed` when the browser gave up (the server refused the stream: a restarted server
+   * or too many tabs).
+   */
+  readonly onConnection: (state: 'open' | 'reconnecting' | 'closed') => void;
 }
+
+/** `EventSource.CLOSED`, without needing the global in tests. */
+const CLOSED = 2;
 
 /** Subscribes to `/api/v1/events`; returns a function that closes the stream. */
 export function connectLive(
@@ -94,11 +117,11 @@ export function connectLive(
   open: (url: string) => EventSource = (url) => new EventSource(url),
 ): () => void {
   const source = open('/api/v1/events');
-  let connected = true;
+  let state: 'open' | 'reconnecting' | 'closed' = 'open';
   const alive = (): void => {
-    if (!connected) {
-      connected = true;
-      handlers.onConnection(true);
+    if (state !== 'open') {
+      state = 'open';
+      handlers.onConnection('open');
     }
   };
   const listen = <T>(
@@ -122,9 +145,10 @@ export function connectLive(
   // A heartbeat only proves the stream is alive.
   source.addEventListener('ping', alive);
   source.onerror = () => {
-    if (connected) {
-      connected = false;
-      handlers.onConnection(false);
+    const next = source.readyState === CLOSED ? 'closed' : 'reconnecting';
+    if (state !== next) {
+      state = next;
+      handlers.onConnection(next);
     }
   };
   return () => source.close();

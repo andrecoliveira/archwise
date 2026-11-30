@@ -188,3 +188,26 @@ test('closing the server ends open streams', async () => {
   for (let i = 0; i < 10 && !done; i += 1) done = (await reader.read()).done;
   expect(done).toBe(true);
 });
+
+test('feed events after the server closed never write to ended streams', async () => {
+  const feed = new StudioFeed();
+  const server = await startStudioServer(feed, { heartbeatMs: 5 });
+  const bootstrap = await fetch(server.bootstrapUrl, { redirect: 'manual' });
+  const cookie = bootstrap.headers.get('set-cookie')!.split(';')[0]!;
+  const response = await fetch(`${server.address}/api/v1/events`, { headers: { cookie } });
+  const reader = response.body!.getReader();
+  await reader.read();
+  const errors: unknown[] = [];
+  const record = (error: unknown) => errors.push(error);
+  process.on('uncaughtException', record);
+  try {
+    await server.close();
+    feed.report({ phase: 'inventory', listedEntries: 1, repository: 'shop', elapsedMs: 1 });
+    feed.publish({ graph: graphOf(['a']), stage: 'complete' });
+    feed.finish({ ok: true });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(errors).toEqual([]);
+  } finally {
+    process.off('uncaughtException', record);
+  }
+});

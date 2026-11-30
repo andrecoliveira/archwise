@@ -58,7 +58,7 @@ When a budget runs out, the scan keeps what it found and marks itself truncated 
 
 **Manifests** carry a SHA-256 of their bytes in `--json`. Package and dependency names are redacted ([Security](security.md#redaction-at-the-discovery-boundary)).
 
-**Cancellation:** Ctrl+C during a scan prints `Scan cancelled.` and exits with code 130. No server starts and no scan is recorded.
+**Cancellation:** Ctrl+C during a scan prints `Scan cancelled.` and exits with code 130, and no scan is recorded. With `--serve`, the Studio is already open during the scan (Phase 5b); Ctrl+C also stops its server. Roots and the data directory are checked before the server starts, so the errors below still exit with code 2 before anything opens.
 
 **Errors** exit with code 2 and a stable message. `<flag>` is the flag that named the root (`--path`, `--repo`, or `--workspace` for an entry of a workspace file), and paths are echoed as typed:
 

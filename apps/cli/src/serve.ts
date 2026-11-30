@@ -34,8 +34,14 @@ export interface LiveScanDeps {
     readonly graph: ArchitectureGraph;
     readonly analysis: AnalysisResult;
   }) => Promise<{ readonly sessions: SessionService | null; readonly notices: readonly string[] }>;
-  /** The actionable message for a scan error, as the CLI prints it. */
-  readonly describeError: (error: unknown) => string;
+  /**
+   * A scan error as the terminal prints it (actionable, may name paths) and as the browser shows
+   * it (never a path: the API never returns filesystem paths).
+   */
+  readonly describeError: (error: unknown) => {
+    readonly terminal: string;
+    readonly browser: string;
+  };
 }
 
 export type LiveScanOutcome =
@@ -100,7 +106,7 @@ export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise
   } catch (error) {
     if (isAbort(error)) return cancelled();
     const message = deps.describeError(error);
-    feed.finish({ ok: false, message });
-    return { kind: 'failed', message };
+    feed.finish({ ok: false, message: message.browser });
+    return { kind: 'failed', message: message.terminal };
   }
 }

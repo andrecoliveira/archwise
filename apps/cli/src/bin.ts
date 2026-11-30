@@ -109,12 +109,16 @@ if (command.kind === 'output') {
       // Live (Phase 5b): the Studio opens at once and follows the scan; `--resume` keeps the
       // scan-first flow below, because it needs the store before serving.
       // An unusable data directory stops `--serve` before anything opens, as before Phase 5b.
-      if (command.store) {
-        const requested = await Promise.all(
-          roots.map(({ path }) => realpath(resolve(path)).catch(() => resolve(path))),
-        );
-        await probeStore(dataDir, requested);
-      }
+      // Roots and the data directory are checked before anything opens, so a typo or an
+      // unusable store still exits 2 with the actionable message, as before Phase 5b.
+      const resolvedRoots = await resolveRoots(roots, knownHomes);
+      const probeNotices = command.store
+        ? await probeStore(
+            dataDir,
+            resolvedRoots.map((root) => root.absolute),
+          )
+        : [];
+      for (const notice of probeNotices) process.stderr.write(`${notice}\n`);
       const feed = new StudioFeed();
       const assets = await studioAssets();
       const server = await startStudioServer(feed, assets ? { webDistPath: assets } : {});
@@ -124,6 +128,7 @@ if (command.kind === 'output') {
       let closing = false;
       process.once('SIGINT', () => {
         closing = true;
+        process.stderr.write('Scan cancelled.\n');
         controller.abort();
         void server.close().finally(() => process.exit(130));
       });
@@ -162,9 +167,12 @@ if (command.kind === 'output') {
             ],
           };
         },
-        describeError: (error) =>
-          rootErrorMessage(error, rootInputs) ??
-          `Unable to inspect workspace: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        describeError: (error) => ({
+          terminal:
+            rootErrorMessage(error, rootInputs) ??
+            `Unable to inspect workspace: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          browser: 'The scan failed; see the terminal for details.',
+        }),
       });
       if (!closing) {
         if (outcome.kind === 'complete') {

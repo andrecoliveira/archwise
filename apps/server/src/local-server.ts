@@ -172,7 +172,10 @@ export async function startStudioServer(
   };
   const heartbeatMs = options.heartbeatMs ?? 15_000;
   const maxStreams = options.maxStreams ?? 8;
-  const streams = new Set<ServerResponse>();
+  /** Open streams with their cleanup, so closing never writes to an ended response. */
+  const streams = new Map<ServerResponse, () => void>();
+  /** A client that stops reading is dropped once this much is buffered for it. */
+  const MAX_BUFFERED = 1_048_576;
   let eventId = 0;
   const frame = (event: string, data: unknown): string =>
     `id: ${++eventId}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -187,7 +190,6 @@ export async function startStudioServer(
       json(res, 429, { error: 'Too many event streams' });
       return;
     }
-    streams.add(res);
     res.statusCode = 200;
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Connection', 'keep-alive');
@@ -200,13 +202,26 @@ export async function startStudioServer(
     if (progress) res.write(frame('progress', progress));
     const outcome = feed.outcome();
     if (outcome) res.write(frame('done', outcome));
-    const unsubscribe = feed.subscribe((event) => res.write(frameOf(event)));
-    const heartbeat = setInterval(() => res.write(frame('ping', {})), heartbeatMs);
+    let ended = false;
     const end = (): void => {
+      if (ended) return;
+      ended = true;
       clearInterval(heartbeat);
       unsubscribe();
       streams.delete(res);
     };
+    const send = (text: string): void => {
+      if (ended || res.writableEnded || res.destroyed) return;
+      res.write(text);
+      // A stalled client must not make the server buffer without bound.
+      if (res.writableLength > MAX_BUFFERED) {
+        end();
+        res.destroy();
+      }
+    };
+    const unsubscribe = feed.subscribe((event) => send(frameOf(event)));
+    const heartbeat = setInterval(() => send(frame('ping', {})), heartbeatMs);
+    streams.set(res, end);
     req.once('close', end);
     res.once('close', end);
   };
@@ -356,7 +371,10 @@ export async function startStudioServer(
       close: () =>
         new Promise<void>((accept, reject) => {
           // Open event streams would keep the server open: end them first.
-          for (const response of streams) response.end();
+          for (const [response, end] of [...streams]) {
+            end();
+            response.end();
+          }
           server.close((error) => (error ? reject(error) : accept()));
           server.closeAllConnections();
         }),

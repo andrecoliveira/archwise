@@ -62,9 +62,21 @@ export function isWithin(child: string, parent: string): boolean {
  * stops it with `StoreUnavailableError`. Never touches a data directory inside an analyzed root
  * (the scan then disables the store, as `prepareStore` does).
  */
-export async function probeStore(dataDir: string, rootPaths: readonly string[]): Promise<void> {
-  if (rootPaths.some((root) => isWithin(dataDir, root))) return;
-  (await openStore(dataDir)).close();
+export async function probeStore(
+  dataDir: string,
+  rootPaths: readonly string[],
+): Promise<readonly string[]> {
+  if (rootPaths.some((root) => isWithin(dataDir, root))) return [];
+  const store = await openStore(dataDir);
+  // The probe is the first open: it reports a quarantined or migrated store, not prepareStore.
+  const notices = [
+    ...(store.quarantinedPath
+      ? [`Store file was corrupt; moved to ${store.quarantinedPath}. Started a fresh store.`]
+      : []),
+    ...(store.backupPath ? [`Store migrated; backup at ${store.backupPath}.`] : []),
+  ];
+  store.close();
+  return notices;
 }
 
 export async function prepareStore(options: PrepareStoreOptions): Promise<StoreRuntime> {

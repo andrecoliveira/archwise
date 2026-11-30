@@ -37,7 +37,15 @@
   import Inspector, { type InspectorTab } from './Inspector.svelte';
   import { excerptIdsFrom } from './excerpt-client.js';
   import StudioTopBar from './StudioTopBar.svelte';
-  import { connectLive, isLiveStatus, liveBanner, liveLine, type LiveStatus } from './live-scan.js';
+  import {
+    connectLive,
+    connectionLine,
+    isLiveStatus,
+    isPreliminary,
+    liveBanner,
+    liveLine,
+    type LiveStatus,
+  } from './live-scan.js';
   import './studio.css';
 
   let graphData = $state<Graph | null>(null);
@@ -56,7 +64,15 @@
 
   // Live scans (Phase 5b): the server may still be scanning when the Studio opens.
   let live = $state<LiveStatus | null>(null);
-  let connectionLost = $state(false);
+  let connection = $state<'open' | 'reconnecting' | 'closed'>('open');
+  /** The Sandbox waits for the complete graph: its session, and autosave, start only then. */
+  const preliminary = $derived(isPreliminary(live));
+  /** A mode the person picked is never overridden by a later graph. */
+  let modeTouched = false;
+  function chooseMode(mode: StudioMode): void {
+    studioMode = mode;
+    modeTouched = true;
+  }
   let loadedNumber = 0;
   let stopLive: (() => void) | null = null;
 
@@ -86,7 +102,7 @@
       onDone: (done) => {
         if (live) live = { ...live, done };
       },
-      onConnection: (connected) => (connectionLost = !connected),
+      onConnection: (state) => (connection = state),
     });
   }
 
@@ -140,7 +156,7 @@
   const filteredCatalog = $derived(searchCatalog(catalogFilter));
   function requestAdd(preset: string): void {
     catalogCounter += 1;
-    studioMode = 'sandbox';
+    chooseMode('sandbox');
     addRequest = { id: catalogCounter, preset };
   }
   let controller: AbortController | null = null;
@@ -159,7 +175,10 @@
     autosave?.dispose();
     autosave = null;
     if (!enabled || id === null) {
-      saveStatus = { state: 'disabled', message: 'Not saving (store disabled)' };
+      saveStatus = {
+        state: 'disabled',
+        message: isPreliminary(live) ? 'Saving starts when the scan finishes' : 'Not saving (store disabled)',
+      };
       return;
     }
     saveStatus = { state: 'saved', message: 'Changes save automatically' };
@@ -270,7 +289,7 @@
         graphView = initialView(chosen.graph);
         // Only the first complete load picks the mode for good; a preliminary packages graph
         // picks one that the complete graph may still change. Later reloads keep the choice.
-        if (!modeChosen) studioMode = initialMode(chosen.graph);
+        if (!modeChosen && !modeTouched) studioMode = initialMode(chosen.graph);
         modeChosen = live === null || live.graph.stage === 'complete';
         historical = chosen.historical;
         initialDocument = detail?.sandbox ?? null;
@@ -371,7 +390,7 @@
 <div class="studio">
   <div class="topbar-wrap" inert={drawerOpen}>
   <StudioTopBar workspace={workspaceName(scan)} chip={chip ?? placeholderChip(loading)}
-    {scan} bind:mode={studioMode} bind:search={filter} bind:searchInput {theme} onToggleTheme={toggleTheme}
+    {scan} bind:mode={() => studioMode, chooseMode} bind:search={filter} bind:searchInput {theme} onToggleTheme={toggleTheme}
     {saveStatus} onRetrySave={() => autosave?.retry()} {storeEnabled} bind:sessionsOpen
     bind:nodeStyle={() => nodeStyle, chooseNodeStyle} />
   </div>
@@ -452,8 +471,8 @@
       {#if studioMode === 'explore'}
         <LibraryNote connections={libraryNotes} onShowAll={() => (graphView = 'all')} />
       {/if}
-      {#if connectionLost}
-        <p class="view-notice" role="status">Connection lost; reconnecting…</p>
+      {#if connectionLine(connection)}
+        <p class="view-notice" role={connection === 'closed' ? 'alert' : 'status'}>{connectionLine(connection)}</p>
       {/if}
       {#if live && liveBanner(live) && !loading}
         <p class="view-notice live-banner" role="status">{liveBanner(live)}</p>
@@ -484,11 +503,18 @@
             {#if noticeError}<span role="alert">{noticeError}</span>{/if}
           </div>
         {/if}
+        {#if studioMode === 'sandbox' && preliminary}
+          <div role="status" class="empty-state">
+            <strong>Sandbox opens when the scan finishes.</strong>
+            <p>Your Sandbox is saved with the session, which starts once the architecture is complete.</p>
+          </div>
+        {:else}
         {#key workspaceKey}
           <ArchitectureCanvas {graph} view={shownGraph} {visibleIds} bind:selectedId bind:mode={studioMode} {addRequest} {nodeStyle} filter={countFilter}
             {initialDocument} onDocumentChange={(text) => autosave?.schedule(text)}
             onRestoreFailed={restoreFailed} />
         {/key}
+        {/if}
       {/if}
     </section>
     <aside aria-label="Component inspector" class="discovered-inspector" id="inspector-column" class:drawer-open={!wide && rightShown}>

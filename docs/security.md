@@ -10,7 +10,7 @@ Archwise analyzes untrusted repositories that may contain malicious files, overs
 - Open files with size, type, count, depth, and time budgets; isolate expensive parsers in workers with cancellation and memory limits.
 - Canonicalize roots and reject path traversal. Do not follow symlinks outside registered roots.
 - Bind the API to loopback. Require a high-entropy session capability, validate `Origin`/`Host`, use restrictive CORS, and set a strict Content Security Policy.
-- The live scan stream (`/api/v1/events`) has the same protections. It sends only progress counts, repository labels, graph numbers and stages, and the scan's outcome message, never paths or contents. A server keeps at most eight streams open (`429` beyond) and ends them when it closes.
+- The live scan stream (`/api/v1/events`) has the same protections. It sends only progress counts, repository labels, graph numbers and stages, and the scan's outcome. A failed scan's message in the browser is generic ("The scan failed; see the terminal for details."), because the detailed text can name paths. It never sends paths or contents. A client that stops reading is disconnected once 1 MiB is buffered for it. A server keeps at most eight streams open (`429` beyond) and ends them when it closes.
 - **The Studio loads nothing remote.**
   - Its font (JetBrains Mono, SIL OFL 1.1) and its icon ship with the app.
   - The Content Security Policy keeps `default-src 'none'`. Scripts, fonts and connections are allowed only from `'self'`, and images from `'self'` and `data:`.

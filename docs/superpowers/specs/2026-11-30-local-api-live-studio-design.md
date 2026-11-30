@@ -130,6 +130,19 @@ Three pull requests, each shippable:
 - **Unusable data directory.** It still stops `--serve` before anything opens. A store probe, which never touches a data directory inside an analyzed root, does that.
 - **Browser smoke.** It waits for `load`, not `networkidle`, because an open event stream keeps the network busy.
 
+**After review:**
+- **Checks before opening.** Roots are resolved before the server opens, so a bad root still exits 2.
+- **Probe side effect.** The store probe reports a quarantined or migrated store. It creates the data directory even when the scan later fails, which is a new side effect.
+- **Failure message in the browser.** It is generic. The details, which can name paths, go to the terminal only.
+- **Sandbox.** It waits for the complete graph, because its session and autosave start then. A mode the person picked is never overridden.
+- **Connection notice.** The Studio says "reconnecting" on a stream error. When the browser gives up (a restarted server, or too many tabs), it says to restart and reload.
+- **Stalled clients.** A client that stops reading is dropped past 1 MiB buffered. Closing the server cleans up every stream before ending it.
+- **Simplified from §2 and §6:**
+  - `/api/v1/scan` keeps its shape: the stage is in `/api/v1/status`.
+  - The preliminary state is a banner over the canvas, not a label on each claim.
+  - The progress is a status pane, not the chip.
+  - A lost connection is detected from `EventSource` errors, not from a missing heartbeat.
+
 ## 9. Exit-gate mapping
 
 | Exit criterion | How |

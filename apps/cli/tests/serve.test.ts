@@ -67,7 +67,10 @@ const deps = (inventory: WorkspaceInventory, extra: Partial<LiveScanDeps> = {}):
     sessions: null,
     notices: ['Local session store disabled for this run.'],
   }),
-  describeError: (error) => (error instanceof Error ? error.message : 'Unknown error'),
+  describeError: (error) => ({
+    terminal: error instanceof Error ? error.message : 'Unknown error',
+    browser: 'The scan failed; see the terminal for details.',
+  }),
   ...extra,
 });
 
@@ -135,7 +138,11 @@ describe('runLiveScan', () => {
       message: 'Path does not exist: --path /missing',
     });
     expect(feed.state().stage).toBe('scanning');
-    expect(feed.outcome()).toEqual({ ok: false, message: 'Path does not exist: --path /missing' });
+    // The browser never gets the path; the terminal does.
+    expect(feed.outcome()).toEqual({
+      ok: false,
+      message: 'The scan failed; see the terminal for details.',
+    });
   });
 
   test('an aborted scan is cancelled', async () => {

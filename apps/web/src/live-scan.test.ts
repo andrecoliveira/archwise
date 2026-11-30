@@ -1,5 +1,13 @@
 import { expect, test, vi } from 'vitest';
-import { connectLive, isLiveStatus, liveBanner, liveLine, type LiveStatus } from './live-scan.js';
+import {
+  connectLive,
+  connectionLine,
+  isLiveStatus,
+  isPreliminary,
+  liveBanner,
+  liveLine,
+  type LiveStatus,
+} from './live-scan.js';
 
 const status = (overrides: Partial<LiveStatus> = {}): LiveStatus => ({
   graph: { number: 0, stage: 'scanning' },
@@ -57,12 +65,36 @@ test('the banner explains a packages-only graph', () => {
     'Packages found; analyzing files…',
   );
   expect(liveBanner(status({ graph: { number: 2, stage: 'complete' } }))).toBeNull();
+  // A scan that failed after the packages graph says so, not "analyzing".
+  expect(
+    liveBanner(
+      status({ graph: { number: 1, stage: 'packages' }, done: { ok: false, message: 'x' } }),
+    ),
+  ).toBeNull();
+});
+
+test('a graph is preliminary only while the scan runs', () => {
+  expect(isPreliminary(null)).toBe(false);
+  expect(isPreliminary(status({ graph: { number: 1, stage: 'packages' } }))).toBe(true);
+  expect(isPreliminary(status({ graph: { number: 2, stage: 'complete' } }))).toBe(false);
+  expect(
+    isPreliminary(
+      status({ graph: { number: 1, stage: 'packages' }, done: { ok: false, message: 'x' } }),
+    ),
+  ).toBe(false);
+});
+
+test('connection lines say what to do', () => {
+  expect(connectionLine('open')).toBeNull();
+  expect(connectionLine('reconnecting')).toBe('Connection lost; reconnecting…');
+  expect(connectionLine('closed')).toContain('Restart Archwise');
 });
 
 class FakeSource {
   static last: FakeSource;
   listeners = new Map<string, ((event: MessageEvent) => void)[]>();
   onerror: (() => void) | null = null;
+  readyState = 1;
   closed = false;
   constructor(readonly url: string) {
     FakeSource.last = this;
@@ -102,10 +134,12 @@ test('connectLive forwards events, reports a lost connection and ignores bad dat
   source.onerror?.();
   source.emit('ping', {});
   source.emit('done', { ok: true });
+  source.readyState = 2;
+  source.onerror?.();
   expect(onGraph.mock.calls).toEqual([[{ number: 1, stage: 'packages' }]]);
   expect(onProgress).toHaveBeenCalledOnce();
   expect(onDone).toHaveBeenCalledWith({ ok: true });
-  expect(onConnection.mock.calls).toEqual([[false], [true]]);
+  expect(onConnection.mock.calls).toEqual([['reconnecting'], ['open'], ['closed']]);
   stop();
   expect(source.closed).toBe(true);
 });
