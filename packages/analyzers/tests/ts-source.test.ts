@@ -390,10 +390,11 @@ test('a huge single-line file is read in bounded time', () => {
   const line = 'process.env.A;fetch("/x");'.repeat(40000);
   const started = performance.now();
   const output = run({ 'apps/api/src/min.js': line });
-  expect(performance.now() - started).toBeLessThan(5000);
+  // About 1 s locally; a quadratic scan would take minutes. Shared CI runners can be 5× slower.
+  expect(performance.now() - started).toBeLessThan(15_000);
   expect(ofType(output, 'env-reference')).toHaveLength(40000);
   expect(ofType(output, 'http-call')[0]!.evidence[0]!.lines).toEqual({ start: 1, end: 1 });
-});
+}, 30_000);
 
 test('only app and router receivers declare routes', () => {
   const output = run({
