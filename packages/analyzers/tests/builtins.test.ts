@@ -27,5 +27,6 @@ test('the built-in inputs are the exact sorted union', () => {
       'project.json',
     ],
     extensions: ['.prisma'],
+    exclude: { names: [], directories: [] },
   });
 });

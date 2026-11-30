@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import {
+  analyzerInputs,
   isFact,
+  matchesExcludeName,
   matchesInputName,
   runAnalyzers,
   type Analyzer,
@@ -304,4 +306,164 @@ test('isFact accepts compose-property facts with an allowlisted name only', () =
   expect(isFact(property)).toBe(true);
   expect(isFact({ ...property, name: 'environment' })).toBe(false);
   expect(isFact({ ...property, value: 1 })).toBe(false);
+});
+
+const ev = [{ path: 'apps/api/src/a.ts', lines: { start: 1, end: 1 }, ruleId: 'route' }];
+
+test('isFact accepts route, http-call and env-reference with exact keys', () => {
+  const route = {
+    type: 'route',
+    package: 'apps/api/package.json',
+    method: 'GET',
+    path: '/orders',
+    framework: 'express',
+    evidence: ev,
+  };
+  const call = {
+    type: 'http-call',
+    package: 'apps/web/package.json',
+    method: null,
+    target: { kind: 'env', host: null, env: 'API_URL', path: '/orders' },
+    text: '${API_URL}/orders',
+    evidence: ev,
+  };
+  const env = {
+    type: 'env-reference',
+    package: 'apps/api/package.json',
+    name: 'PORT',
+    evidence: ev,
+  };
+  for (const good of [route, call, env, { ...route, method: 'ANY' }, { ...call, method: 'POST' }]) {
+    expect(isFact(good)).toBe(true);
+  }
+  for (const bad of [
+    { ...route, extra: 1 },
+    { ...route, method: 'FETCH' },
+    { ...route, path: 3 },
+    { ...call, extra: 1 },
+    { ...call, path: 3 },
+    { ...call, target: { ...call.target, kind: 'other' } },
+    { ...call, target: { ...call.target, extra: 1 } },
+    { ...call, text: null },
+    { ...env, extra: 1 },
+    { ...env, name: 3 },
+  ]) {
+    expect(isFact(bad)).toBe(false);
+  }
+});
+
+test('the runner passes counts through and rejects malformed counts', () => {
+  const counting = (counts: unknown): Analyzer =>
+    analyzer(() => ({ status: 'complete', facts: [], gaps: [], counts }));
+  const ok = runAnalyzers({
+    analyzers: [counting([{ code: 'dynamic-target', package: 'apps/api/package.json', count: 4 }])],
+    repositories: [repo('repo-a')],
+  });
+  expect(ok.counts).toEqual([
+    {
+      repositoryId: 'repo-a',
+      analyzerId: 'test-analyzer',
+      code: 'dynamic-target',
+      package: 'apps/api/package.json',
+      count: 4,
+    },
+  ]);
+  for (const bad of [
+    [{ code: 'dynamic-target', package: null, count: -1 }],
+    [{ code: 'dynamic-target', package: null, count: 1.5 }],
+    [{ code: 'mystery', package: null, count: 1 }],
+    [{ code: 'dynamic-target', package: null, count: 1, extra: true }],
+    'nope',
+  ]) {
+    const result = runAnalyzers({ analyzers: [counting(bad)], repositories: [repo('repo-a')] });
+    expect(result.failures).toEqual([{ repositoryId: 'repo-a', analyzerId: 'test-analyzer' }]);
+    expect(result.counts).toEqual([]);
+  }
+  const none = runAnalyzers({
+    analyzers: [analyzer(() => ({ status: 'complete', facts: [], gaps: [] }))],
+    repositories: [repo('repo-a')],
+  });
+  expect(none.counts).toEqual([]);
+  expect(none.failures).toEqual([]);
+});
+
+test('a file with problem budget becomes a budget gap', () => {
+  const result = runAnalyzers({
+    analyzers: [
+      analyzer(() => ({ status: 'complete', facts: [], gaps: [] }), {
+        inputs: { fileNames: [], extensions: ['.ts'] },
+      }),
+    ],
+    repositories: [repo('repo-a', [{ path: 'src/a.ts', text: null, problem: 'budget' }])],
+  });
+  expect(result.gaps.map((gap) => [gap.path, gap.reason])).toEqual([['src/a.ts', 'budget']]);
+  expect(result.coverage[0]!.status).toBe('partial');
+});
+
+test('analyzerInputs unions exclusions', () => {
+  const a = analyzer(() => null, {
+    id: 'a',
+    inputs: {
+      fileNames: [],
+      extensions: ['.ts'],
+      exclude: { names: ['*.test.*', '*.d.ts'], directories: ['e2e'] },
+    },
+  });
+  const b = analyzer(() => null, {
+    id: 'b',
+    inputs: {
+      fileNames: [],
+      extensions: ['.js'],
+      exclude: { names: ['*.min.js', '*.d.ts'], directories: ['__tests__'] },
+    },
+  });
+  const c = analyzer(() => null, { id: 'c' });
+  expect(analyzerInputs([a, b, c]).exclude).toEqual({
+    names: ['*.d.ts', '*.min.js', '*.test.*'],
+    directories: ['__tests__', 'e2e'],
+  });
+  expect(analyzerInputs([c]).exclude).toEqual({ names: [], directories: [] });
+});
+
+test('matchesExcludeName handles several stars', () => {
+  expect(matchesExcludeName('a.test.ts', '*.test.*')).toBe(true);
+  expect(matchesExcludeName('a.test.tsx', '*.test.*')).toBe(true);
+  expect(matchesExcludeName('atest.ts', '*.test.*')).toBe(false);
+  expect(matchesExcludeName('.test.ts', '*.test.*')).toBe(false);
+  expect(matchesExcludeName('a.test.', '*.test.*')).toBe(false);
+  expect(matchesExcludeName('types.d.ts', '*.d.ts')).toBe(true);
+  expect(matchesExcludeName('d.ts', '*.d.ts')).toBe(false);
+  expect(matchesExcludeName('app.min.js', '*.min.js')).toBe(true);
+  expect(matchesExcludeName('exact.ts', 'exact.ts')).toBe(true);
+  expect(matchesExcludeName('exact.tsx', 'exact.ts')).toBe(false);
+  expect(matchesExcludeName('a.spec.test.ts', '*.test.*')).toBe(true);
+});
+
+test('excluded files never reach the analyzer', () => {
+  let seen: string[] = [];
+  runAnalyzers({
+    analyzers: [
+      analyzer(
+        (input) => {
+          seen = input.files.map((file) => file.path);
+          return { status: 'complete', facts: [], gaps: [] };
+        },
+        {
+          inputs: {
+            fileNames: [],
+            extensions: ['.ts'],
+            exclude: { names: ['*.test.*'], directories: ['__tests__'] },
+          },
+        },
+      ),
+    ],
+    repositories: [
+      repo('repo-a', [
+        { path: 'src/a.ts', text: 'x', problem: null },
+        { path: 'src/a.test.ts', text: 'x', problem: null },
+        { path: 'src/__tests__/b.ts', text: 'x', problem: null },
+      ]),
+    ],
+  });
+  expect(seen).toEqual(['src/a.ts']);
 });
