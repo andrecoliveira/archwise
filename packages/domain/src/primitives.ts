@@ -161,6 +161,14 @@ const BLOCK_SCALAR = /^(\s*)["']?([A-Za-z0-9_.-]+)["']?\s*:\s*[|>][-+0-9]*\s*$/;
  * everything `redactSensitiveText` masks, payment API keys, bearer tokens and credentials in
  * URLs. It never treats `name:tag` as a key and a value.
  */
+/**
+ * An image reference with secrets masked: `maskSecretsInValue`, plus `user:password@` before a
+ * registry host without a scheme (`user:pw@registry.io/app:1` → `[redacted]@registry.io/app:1`).
+ */
+export function maskImageReference(value: string): string {
+  return maskSecretsInValue(value).replace(/^[^\s/@:]+:[^\s/@]+@/, '[redacted]@');
+}
+
 export function maskSecretsInValue(value: string): string {
   return redactSensitiveText(value)
     .replace(PAYMENT_KEYS, '[redacted]')

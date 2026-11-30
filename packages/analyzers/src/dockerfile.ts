@@ -1,4 +1,4 @@
-import { maskSecretsInValue } from '@archwise/domain';
+import { maskImageReference } from '@archwise/domain';
 import type {
   Analyzer,
   AnalyzerCount,
@@ -28,23 +28,49 @@ export interface ParsedDockerfile {
   readonly dynamicPorts: number;
 }
 
-/** Logical instructions with their first line: continuations joined, comments and heredocs dropped. */
+const HEREDOC_INSTRUCTIONS: ReadonlySet<string> = new Set(['RUN', 'COPY', 'ADD']);
+const HEREDOC = /<<-?\s*(["']?)([A-Za-z_][A-Za-z0-9_]*)\1/g;
+const QUOTED = /"(?:[^"\\]|\\.)*"|'[^']*'/g;
+
+/** Heredoc terminators an instruction opens, in order; quoted text never opens one. */
+function heredocs(instruction: string): string[] {
+  const keyword = instruction.split(/\s+/, 1)[0]!.toUpperCase();
+  if (!HEREDOC_INSTRUCTIONS.has(keyword)) return [];
+  return [...instruction.replace(QUOTED, '""').matchAll(HEREDOC)].map((match) => match[2]!);
+}
+
+/**
+ * Logical instructions with their first line: continuations joined (with the `# escape=`
+ * parser directive's character), comments and heredoc bodies dropped.
+ */
 function instructions(text: string): { line: number; text: string }[] {
   const lines = text.split(/\r?\n/);
+  // Parser directives come first, before any instruction or other comment.
+  let escape = '\\';
+  for (const line of lines) {
+    const directive = /^#\s*([a-z]+)\s*=\s*(\S+)\s*$/i.exec(line.trim());
+    if (directive === null) break;
+    if (
+      directive[1]!.toLowerCase() === 'escape' &&
+      (directive[2] === '`' || directive[2] === '\\')
+    ) {
+      escape = directive[2]!;
+    }
+  }
   const result: { line: number; text: string }[] = [];
-  let heredoc: string | null = null;
-  // The instruction being joined across `\` continuations; line 0 when there is none.
+  const pending: string[] = [];
+  // The instruction being joined across continuations; line 0 when there is none.
   let pendingLine = 0;
   let pendingText = '';
   for (let index = 0; index < lines.length; index += 1) {
     const raw = lines[index]!;
-    if (heredoc !== null) {
-      if (raw.trim() === heredoc) heredoc = null;
+    if (pending.length > 0) {
+      if (raw.trim() === pending[0]) pending.shift();
       continue;
     }
     const trimmed = raw.trim();
     if (trimmed.startsWith('#') || (pendingLine === 0 && trimmed === '')) continue;
-    const continued = trimmed.endsWith('\\');
+    const continued = trimmed.endsWith(escape);
     const part = continued ? trimmed.slice(0, -1) : trimmed;
     if (pendingLine === 0) {
       pendingLine = index + 1;
@@ -54,8 +80,7 @@ function instructions(text: string): { line: number; text: string }[] {
     }
     if (continued) continue;
     result.push({ line: pendingLine, text: pendingText });
-    const marker = /<<-?\s*["']?([A-Za-z_][A-Za-z0-9_]*)["']?/.exec(pendingText);
-    if (marker !== null) heredoc = marker[1]!;
+    pending.push(...heredocs(pendingText));
     pendingLine = 0;
   }
   if (pendingLine !== 0) result.push({ line: pendingLine, text: pendingText });
@@ -150,7 +175,7 @@ export const dockerfile: Analyzer = Object.freeze({
         gaps.push({ path: file.path, reason: 'unmatched-build-context' });
         continue;
       }
-      const image = maskSecretsInValue(parsed.image);
+      const image = maskImageReference(parsed.image);
       const evidence: FactEvidence[] = [
         { path: file.path, lines: { start: parsed.line, end: parsed.line }, ruleId: 'dockerfile' },
       ];
@@ -160,6 +185,7 @@ export const dockerfile: Analyzer = Object.freeze({
         file: file.path,
         kind: 'dockerfile',
         name: basenamePosix(file.path),
+        namespace: null,
         image,
         resource: null,
         ports: parsed.ports,

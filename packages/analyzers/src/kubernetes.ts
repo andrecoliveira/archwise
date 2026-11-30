@@ -1,4 +1,4 @@
-import { maskSecretsInValue } from '@archwise/domain';
+import { maskImageReference } from '@archwise/domain';
 import type {
   Analyzer,
   AnalyzerCount,
@@ -43,9 +43,14 @@ interface Workload {
 }
 
 interface Service {
+  readonly namespace: string;
   readonly selector: Record<string, string>;
   readonly ports: number[];
 }
+
+/** Workloads are one per namespace, kind and name, whichever files declare them. */
+const workloadKey = (fact: Extract<Fact, { type: 'deployment' }>): string =>
+  `${fact.namespace ?? ''}\u0000${fact.kind}\u0000${fact.name}`;
 
 /**
  * Kubernetes manifests as data (spec 2026-11-30 §5.2): `Deployment`, `StatefulSet` and `CronJob`
@@ -57,7 +62,13 @@ export const kubernetesManifest: Analyzer = Object.freeze({
   descriptor: Object.freeze({
     id: 'kubernetes-manifest',
     version: '1.0.0',
-    inputs: Object.freeze({ fileNames: [], extensions: ['.yaml', '.yml'], source: true }),
+    inputs: Object.freeze({
+      fileNames: [],
+      extensions: ['.yaml', '.yml'],
+      source: true,
+      // Only YAML with top-level `apiVersion:` and `kind:` lines is read, charged or reported.
+      contentMarkers: ['apiVersion:', 'kind:'],
+    }),
     budget: Object.freeze({ timeMs: 10000, maxFiles: 5000 }),
   }),
   analyze(input: AnalyzerInput): AnalyzerOutput {
@@ -88,13 +99,17 @@ export const kubernetesManifest: Analyzer = Object.freeze({
       for (const document of documents) {
         const value = document.value;
         const kind = at(value, 'kind');
+        const declared = at(value, 'metadata', 'namespace');
+        const namespace = typeof declared === 'string' && declared !== '' ? declared : null;
         if (kind === 'Service') {
           const selector = labelsOf(at(value, 'spec', 'selector'));
           const list = at(value, 'spec', 'ports');
           const ports = (Array.isArray(list) ? list : []).flatMap((entry: unknown) =>
             [at(entry, 'port'), at(entry, 'targetPort')].filter(isPort),
           );
-          if (Object.keys(selector).length > 0) services.push({ selector, ports });
+          if (Object.keys(selector).length > 0) {
+            services.push({ namespace: namespace ?? '', selector, ports });
+          }
           continue;
         }
         if (typeof kind !== 'string' || !WORKLOADS.has(kind)) continue;
@@ -127,7 +142,8 @@ export const kubernetesManifest: Analyzer = Object.freeze({
               file: file.path,
               kind: kind as DeploymentKind,
               name: workloadName,
-              image: maskSecretsInValue(image),
+              namespace,
+              image: maskImageReference(image),
               resource: entry
                 ? { kind: entry.kind, technology: entry.technology, label: entry.label }
                 : null,
@@ -145,20 +161,37 @@ export const kubernetesManifest: Analyzer = Object.freeze({
         }
       }
     }
-    // A Service's ports belong to the one workload its selector matches (label containment).
+    // A Service's ports belong to the one workload (namespace, kind, name) its selector matches
+    // by label containment, in the same namespace. Workloads are indexed by label, so each
+    // selector costs the size of its rarest label's workload list, never every workload.
+    const byLabel = new Map<string, Workload[]>();
+    for (const workload of workloads) {
+      for (const [key, value] of Object.entries(workload.fact.labels)) {
+        const index = `${workload.fact.namespace ?? ''}\u0000${key}\u0000${value}`;
+        const list = byLabel.get(index);
+        if (list) list.push(workload);
+        else byLabel.set(index, [workload]);
+      }
+    }
     let ambiguous = 0;
     for (const service of services) {
-      const matches = workloads.filter((workload) =>
+      if (shouldStop(input)) {
+        status = 'partial';
+        break;
+      }
+      const lists = Object.entries(service.selector).map(
+        ([key, value]) => byLabel.get(`${service.namespace}\u0000${key}\u0000${value}`) ?? [],
+      );
+      const [rarest] = [...lists].sort((a, b) => a.length - b.length);
+      const matches = (rarest ?? []).filter((workload) =>
         Object.entries(service.selector).every(
           ([key, value]) => workload.fact.labels[key] === value,
         ),
       );
-      const names = new Set(
-        matches.map((workload) => `${workload.fact.file}#${workload.fact.name}`),
-      );
-      if (names.size === 1)
+      const names = new Set(matches.map((workload) => workloadKey(workload.fact)));
+      if (names.size === 1) {
         for (const match of matches) for (const port of service.ports) match.ports.add(port);
-      else if (names.size > 1) ambiguous += 1;
+      } else if (names.size > 1) ambiguous += 1;
     }
     const counts: AnalyzerCount[] =
       ambiguous > 0 ? [{ code: 'ambiguous-selector', package: null, count: ambiguous }] : [];

@@ -98,6 +98,7 @@ test('a Dockerfile links only to the package in its directory', () => {
       file: 'apps/api/Dockerfile',
       kind: 'dockerfile',
       name: 'Dockerfile',
+      namespace: null,
       image: 'node:22',
       resource: null,
       ports: [3000],
@@ -157,4 +158,37 @@ test('never stores ENV, ARG or RUN text, and masks the image', () => {
     expect(text).not.toContain(forbidden);
   }
   expect(ofType(output, 'deployment')[0]!.image).toBe('registry.example.com/node:22');
+});
+
+test('heredocs open only on RUN, COPY and ADD, outside quotes, one body per marker', () => {
+  expect(parseDockerfile('FROM node:20\nRUN echo "x <<EOF"\nFROM nginx:1\n')?.image).toBe(
+    'nginx:1',
+  );
+  expect(
+    parseDockerfile(
+      ['FROM nginx:1', 'RUN <<A <<B', 'a', 'A', 'FROM evil:1', 'B', 'EXPOSE 8080', ''].join('\n'),
+    ),
+  ).toMatchObject({ image: 'nginx:1', ports: [8080] });
+  expect(parseDockerfile('FROM node:22\nLABEL x="<<EOF"\nEXPOSE 1\n')?.ports).toEqual([1]);
+});
+
+test('the escape directive changes the continuation character', () => {
+  const windows = [
+    '# escape=`',
+    'FROM mcr.microsoft.com/windows:ltsc2022 AS build',
+    'WORKDIR C:\\',
+    'FROM mcr.microsoft.com/dotnet/runtime:8.0',
+    'EXPOSE `',
+    '  8080',
+    '',
+  ].join('\n');
+  expect(parseDockerfile(windows)).toMatchObject({
+    image: 'mcr.microsoft.com/dotnet/runtime:8.0',
+    ports: [8080],
+  });
+});
+
+test('credentials in an image reference are masked', () => {
+  const output = run({ 'apps/api/Dockerfile': 'FROM myuser:mypassword@reg.io/node:22\n' });
+  expect(JSON.stringify(output)).not.toContain('mypassword');
 });

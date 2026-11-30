@@ -49,7 +49,12 @@ test('descriptor reads YAML as a source analyzer', () => {
   expect(kubernetesManifest.descriptor).toEqual({
     id: 'kubernetes-manifest',
     version: '1.0.0',
-    inputs: { fileNames: [], extensions: ['.yaml', '.yml'], source: true },
+    inputs: {
+      fileNames: [],
+      extensions: ['.yaml', '.yml'],
+      source: true,
+      contentMarkers: ['apiVersion:', 'kind:'],
+    },
     budget: { timeMs: 10000, maxFiles: 5000 },
   });
 });
@@ -218,4 +223,47 @@ test('computed names and images are skipped', () => {
     ].join('\n'),
   });
   expect(deployments(output)).toEqual([]);
+});
+
+test('Services match only in their namespace, and copies of one workload are one match', () => {
+  const inNamespace = (namespace: string) =>
+    API.replace('  name: api\n', `  name: api\n  namespace: ${namespace}\n`).replace(
+      'metadata: { name: api }',
+      `metadata: { name: api, namespace: ${namespace} }`,
+    );
+  const output = run({
+    'k8s/prod/api.yaml': inNamespace('prod'),
+    'k8s/staging/api.yaml': inNamespace('staging'),
+    'k8s/staging/api-copy.yaml': inNamespace('staging').split('---')[0]!,
+  });
+  expect(deployments(output).map((f) => [f.file, f.namespace, f.ports])).toEqual([
+    ['k8s/prod/api.yaml', 'prod', [80, 3000]],
+    ['k8s/staging/api-copy.yaml', 'staging', [80, 3000]],
+    ['k8s/staging/api.yaml', 'staging', [80, 3000]],
+  ]);
+  expect(output.counts).toEqual([]);
+});
+
+test('matching Services stays fast with many workloads', () => {
+  const docs: string[] = [];
+  for (let i = 0; i < 4000; i += 1) {
+    docs.push(
+      [
+        'apiVersion: apps/v1',
+        'kind: Deployment',
+        `metadata: { name: w${i} }`,
+        `spec: { template: { metadata: { labels: { app: w${i}, tier: web } }, spec: { containers: [{ name: c, image: "img${i}:1" }] } } }`,
+        '---',
+        'apiVersion: v1',
+        'kind: Service',
+        `metadata: { name: s${i} }`,
+        `spec: { selector: { app: w${i}, tier: web }, ports: [{ port: 80 }] }`,
+      ].join('\n'),
+    );
+  }
+  const started = performance.now();
+  const output = run({ 'k8s/all.yaml': docs.join('\n---\n') });
+  expect(deployments(output)).toHaveLength(4000);
+  expect(deployments(output)[3999]!.ports).toEqual([80]);
+  expect(performance.now() - started).toBeLessThan(5000);
 });
