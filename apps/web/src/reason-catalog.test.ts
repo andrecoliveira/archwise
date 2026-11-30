@@ -38,6 +38,20 @@ test('client-library names the library and the target technology', () => {
   expect(view.known).toBe(true);
 });
 
+test('source-import reads as a sentence', () => {
+  const view = describeReason('source-import:@shop/db', {
+    subject: api,
+    target: discoveredNode('db', { label: '@shop/db' }),
+    evidence: [
+      at('apps/api/package.json', 'package-dependency'),
+      at('apps/api/src/app.ts', 'source-import', { start: 3, end: 3 }),
+    ],
+  });
+  expect(text(view)).toBe('imports @shop/db');
+  expect(view.parts.find((part) => part.text === '@shop/db')?.strong).toBe(true);
+  expect(view.file).toBe('apps/api/src/app.ts · line 3');
+});
+
 test('compose-depends-on names the target and the line', () => {
   const view = describeReason('compose-depends-on', {
     subject: api,

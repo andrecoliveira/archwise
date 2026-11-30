@@ -75,6 +75,7 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
     plain('Prisma datasource is '),
     strong(nameOf(target ?? subject)),
   ],
+  'source-import': (param) => [plain('imports '), strong(param)],
 };
 
 export const REASON_SENTENCE_FAMILIES: readonly string[] = Object.keys(SENTENCES);
@@ -90,6 +91,7 @@ export const REASON_EVIDENCE_KIND: Readonly<Record<string, string>> = {
   'framework-dependency': 'framework-dependency',
   'manifest-declared': 'package-manifest',
   'prisma-datasource': 'prisma-datasource',
+  'source-import': 'source-import',
 };
 
 export function evidenceFile(item: GraphEvidence): string {

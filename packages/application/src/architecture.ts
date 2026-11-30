@@ -60,6 +60,31 @@ export interface ArchitectureNode {
   readonly category?: ExternalCategory;
   /** Allowlisted Compose values, masked, each with its evidence (ADR 0008). */
   readonly properties?: readonly ViewProperty[];
+  /** Routes the package's source declares, sorted by path then method. */
+  readonly routes?: readonly ViewRoute[];
+  /** Environment variable names the source reads (never values), by name then place. */
+  readonly envNames?: readonly ViewEnvName[];
+  /** Outbound HTTP calls no rule resolved, targets masked, sorted by place. */
+  readonly outboundCalls?: readonly ViewOutboundCall[];
+}
+
+export interface ViewRoute {
+  readonly method: string;
+  readonly path: string;
+  readonly framework: string;
+  readonly evidence: ViewEvidence;
+}
+
+export interface ViewEnvName {
+  readonly name: string;
+  readonly evidence: ViewEvidence;
+}
+
+export interface ViewOutboundCall {
+  readonly method: string | null;
+  /** The call target as written, masked with `maskSecretsInValue`. */
+  readonly target: string;
+  readonly evidence: ViewEvidence;
 }
 
 export interface ViewProperty {
@@ -128,6 +153,9 @@ interface NodeDraft {
   repository?: { id: string; label: string };
   category?: ExternalCategory;
   properties: ViewProperty[];
+  routes?: ViewRoute[];
+  envNames?: ViewEnvName[];
+  outboundCalls?: ViewOutboundCall[];
 }
 
 interface EdgeDraft {
@@ -138,6 +166,14 @@ interface EdgeDraft {
   reasons: Set<string>;
   evidence: ViewEvidence[];
 }
+
+/** `1,204`: digits grouped by thousands, independent of the locale. */
+const grouped = (count: number): string => String(count).replace(/\B(?=(\d{3})+$)/g, ',');
+const counted = (count: number, one: string, many: string): string =>
+  `${grouped(count)} ${count === 1 ? one : many}`;
+
+const byPlace = (a: ViewEvidence, b: ViewEvidence): number =>
+  compareCodeUnits(a.path, b.path) || (a.lines?.start ?? 0) - (b.lines?.start ?? 0);
 
 const evidenceKey = (item: ViewEvidence): string =>
   `${item.path}\u0000${item.kind}\u0000${item.analyzer}\u0000${item.lines?.start ?? ''}-${item.lines?.end ?? ''}`;
@@ -281,7 +317,10 @@ export function resolveArchitecture(
     lines: item.lines,
     analyzer: at.analyzerId,
   });
-  const packageNode = (at: Located, path: string): NodeDraft | undefined => {
+  const packageNode = (
+    at: { readonly rootId: string; readonly repositoryId: string },
+    path: string,
+  ): NodeDraft | undefined => {
     const manifest = manifestsByKey.get(`${at.rootId}\u0000${rootRelative(at.repositoryId, path)}`);
     return manifest ? nodes.get(nodeIdOf(manifest)) : undefined;
   };
@@ -399,6 +438,62 @@ export function resolveArchitecture(
       evidence: view(at, item),
     });
   }
+  // Source facts listed on their package (spec 2026-11-24 §7); view graph only.
+  for (const at of located) {
+    const { fact } = at;
+    if (fact.type !== 'route' && fact.type !== 'env-reference' && fact.type !== 'http-call') {
+      continue;
+    }
+    const target = packageNode(at, fact.package);
+    const item = fact.evidence[0];
+    if (!target || !item) continue;
+    const evidence = view(at, item);
+    if (fact.type === 'route') {
+      (target.routes ??= []).push({
+        method: fact.method,
+        path: fact.path,
+        framework: fact.framework,
+        evidence,
+      });
+    } else if (fact.type === 'env-reference') {
+      (target.envNames ??= []).push({ name: fact.name, evidence });
+    } else {
+      (target.outboundCalls ??= []).push({
+        method: fact.method,
+        target: maskSecretsInValue(fact.text),
+        evidence,
+      });
+    }
+  }
+  const excluded = inventory.skipped['excluded-input']?.count ?? 0;
+  if (excluded > 0) {
+    diagnostics.add(
+      `${counted(excluded, 'file', 'files')} skipped by source analysis (tests, type declarations, minified)`,
+    );
+  }
+  const outside = analysis.counts
+    .filter((count) => count.code === 'skipped-outside-package')
+    .reduce((sum, count) => sum + count.count, 0);
+  if (outside > 0) {
+    diagnostics.add(`${counted(outside, 'source file', 'source files')} outside any package`);
+  }
+  const dynamic = new Map<string, number>();
+  for (const count of analysis.counts) {
+    if (count.code !== 'dynamic-target' || count.package === null || count.count === 0) continue;
+    const repository = repositories.get(count.repositoryId);
+    if (!repository) continue;
+    const target = packageNode(
+      { rootId: repository.rootId, repositoryId: count.repositoryId },
+      count.package,
+    );
+    if (target) dynamic.set(target.id, (dynamic.get(target.id) ?? 0) + count.count);
+  }
+  for (const [id, total] of dynamic) {
+    diagnostics.add(
+      `${nodes.get(id)!.label}: ${counted(total, 'computed target', 'computed targets')} in imports, routes or calls`,
+    );
+  }
+
   for (const [id, list] of roles) {
     const node = nodes.get(id)!;
     const chosen = list.find((r) => r.role === 'frontend') ?? list[0]!;
@@ -587,6 +682,30 @@ export function resolveArchitecture(
                 (a, b) =>
                   COMPOSE_PROPERTY_NAMES.indexOf(a.name) - COMPOSE_PROPERTY_NAMES.indexOf(b.name) ||
                   compareCodeUnits(a.evidence.path, b.evidence.path),
+              ),
+            }
+          : {}),
+        ...(node.routes
+          ? {
+              routes: [...node.routes].sort(
+                (a, b) =>
+                  compareCodeUnits(a.path, b.path) ||
+                  compareCodeUnits(a.method, b.method) ||
+                  byPlace(a.evidence, b.evidence),
+              ),
+            }
+          : {}),
+        ...(node.envNames
+          ? {
+              envNames: [...node.envNames].sort(
+                (a, b) => compareCodeUnits(a.name, b.name) || byPlace(a.evidence, b.evidence),
+              ),
+            }
+          : {}),
+        ...(node.outboundCalls
+          ? {
+              outboundCalls: [...node.outboundCalls].sort((a, b) =>
+                byPlace(a.evidence, b.evidence),
               ),
             }
           : {}),
