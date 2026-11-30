@@ -9,16 +9,33 @@ import type { Confidence, Graph, GraphEdge, GraphNode } from './graph-types.js';
 
 export const GROUP_THRESHOLD = 300;
 
-/** `packages` for `packages/ui/package.json`; the repository label leads in multi-root graphs. */
-export function groupKeyOf(node: GraphNode): string | null {
+/**
+ * At most this many components are laid out at once when a folder opens: the layout runs on the
+ * main thread and grows quickly with size (1,500 libraries take tens of seconds).
+ */
+export const EXPAND_LIMIT = 300;
+
+/**
+ * `packages` for `packages/ui/package.json` (level `folder`), or the first path segment (level
+ * `top`); the repository label leads in multi-root graphs.
+ */
+export function groupKeyOf(node: GraphNode, level: 'folder' | 'top' = 'folder'): string | null {
   if (node.type !== 'module') return null;
   const manifest = node.evidence.find((item) => item.kind === 'package-manifest')?.path;
   if (manifest === undefined) return null;
   const directory = manifest.slice(0, Math.max(0, manifest.lastIndexOf('/')));
   const slash = directory.lastIndexOf('/');
   if (slash === -1) return null;
-  const folder = directory.slice(0, slash);
+  const folder = level === 'folder' ? directory.slice(0, slash) : directory.split('/')[0]!;
   return node.repository ? `${node.repository.label}/${folder}` : folder;
+}
+
+/** True when opening `group` keeps the canvas within EXPAND_LIMIT components. */
+export function canExpand(
+  group: { readonly members: readonly string[] },
+  canvasNodes: number,
+): boolean {
+  return canvasNodes - 1 + group.members.length < EXPAND_LIMIT;
 }
 
 const weaker = (a: Confidence, b: Confidence): Confidence =>
@@ -30,9 +47,15 @@ export function groupLibraries(
   threshold: number = GROUP_THRESHOLD,
 ): Graph {
   if (graph.nodes.length <= threshold) return graph;
+  const byFolder = foldBy(graph, expanded, 'folder');
+  // Many small folders (`packages/team-a/*`, `packages/team-b/*`) fold by the top-level folder.
+  return byFolder.nodes.length <= threshold ? byFolder : foldBy(graph, expanded, 'top');
+}
+
+function foldBy(graph: Graph, expanded: ReadonlySet<string>, level: 'folder' | 'top'): Graph {
   const members = new Map<string, string[]>();
   for (const node of graph.nodes) {
-    const key = groupKeyOf(node);
+    const key = groupKeyOf(node, level);
     if (key === null || expanded.has(key)) continue;
     const list = members.get(key);
     if (list) list.push(node.id);
@@ -44,6 +67,7 @@ export function groupLibraries(
     for (const id of ids) groupOf.set(id, `group:${key}`);
   }
   if (groupOf.size === 0) return graph;
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]));
   const nodes: GraphNode[] = [];
   const placed = new Set<string>();
   for (const node of graph.nodes) {
@@ -59,7 +83,10 @@ export function groupLibraries(
         type: 'module',
         label: `${key}/ · ${ids.length.toLocaleString('en-US')} libraries`,
         technology: null,
-        confidence: 'observed',
+        // An aggregate claims no more than its weakest library.
+        confidence: ids.some((member) => byId.get(member)?.confidence === 'inferred')
+          ? 'inferred'
+          : 'observed',
         reasons: [],
         outsideWorkspace: false,
         aliases: [],

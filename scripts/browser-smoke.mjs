@@ -1066,18 +1066,33 @@ try {
     // the architecture, focus is visible, and confidence reads by line style in both themes.
     const unnamed = () =>
       systemPage.evaluate(() => {
+        // Visible text, without aria-hidden glyphs (an icon-only button must have a label).
+        const text = (el) =>
+          [...el.childNodes]
+            .map((child) =>
+              child.nodeType === 3
+                ? child.textContent
+                : child.nodeType === 1 && child.getAttribute('aria-hidden') !== 'true'
+                  ? text(child)
+                  : '',
+            )
+            .join('');
         const name = (el) =>
           el.getAttribute('aria-label') ||
           (el.getAttribute('aria-labelledby') &&
-            globalThis.document.getElementById(el.getAttribute('aria-labelledby'))?.textContent) ||
+            el
+              .getAttribute('aria-labelledby')
+              .split(/\s+/)
+              .map((id) => globalThis.document.getElementById(id)?.textContent ?? '')
+              .join(' ')) ||
           (el.id && globalThis.document.querySelector(`label[for="${el.id}"]`)?.textContent) ||
           el.closest('label')?.textContent ||
           el.getAttribute('title') ||
           el.getAttribute('placeholder') ||
-          el.textContent;
+          text(el);
         return [
           ...globalThis.document.querySelectorAll(
-            'button, a[href], input, select, textarea, [role="button"], [role="tab"], summary',
+            'button, a[href], input, select, textarea, [role="button"], [role="tab"], summary, .svelte-flow__node',
           ),
         ]
           .filter(
@@ -1125,7 +1140,7 @@ try {
     assert.ok(
       await systemPage.evaluate(() => {
         const style = globalThis.getComputedStyle(globalThis.document.activeElement);
-        return style.outlineStyle !== 'none' || style.boxShadow !== 'none';
+        return style.outlineStyle !== 'none' && style.outlineWidth !== '0px';
       }),
       'Keyboard focus is visible',
     );
@@ -1234,7 +1249,21 @@ try {
     const started = Date.now();
     await bigPage.goto(bigUrl, { waitUntil: 'load' });
     const bigNodes = bigPage.locator('.svelte-flow__node');
+    // Timed until the layout settled: nodes render at the origin before positions arrive.
+    const settled = () =>
+      bigPage.waitForFunction(
+        () => {
+          const nodes = [...globalThis.document.querySelectorAll('.svelte-flow__node')];
+          return (
+            nodes.length > 0 &&
+            nodes.some((node) => !/translate\(0px, 0px\)/.test(node.style.transform))
+          );
+        },
+        undefined,
+        { timeout: 30_000 },
+      );
     await bigNodes.filter({ hasText: '@big/api' }).first().waitFor({ timeout: 30_000 });
+    await settled();
     const firstView = Date.now() - started;
     const switched = Date.now();
     await bigPage
@@ -1245,9 +1274,11 @@ try {
       .filter({ hasText: 'packages/ · 1,500 libraries' })
       .first()
       .waitFor({ timeout: 30_000 });
+    await settled();
     const allPackages = Date.now() - switched;
-    assert.ok(
-      (await bigNodes.count()) < 20,
+    assert.equal(
+      await bigNodes.filter({ hasText: '@big/p0001' }).count(),
+      0,
       'All packages folds 1,500 libraries into folder groups',
     );
     const list = bigPage.getByRole('navigation', { name: 'Discovered components' });
@@ -1258,12 +1289,31 @@ try {
       .getByRole('heading', { name: '@big/api' })
       .waitFor();
     const selection = Date.now() - clicked;
-    console.log(
-      `Large graph: first view ${firstView} ms, All packages ${allPackages} ms, selection ${selection} ms`,
+    // A folded library opens in the inspector without unfolding 1,500 libraries on the canvas.
+    const clickedFolded = Date.now();
+    await list.getByRole('button', { name: /^@big\/p0001/ }).click();
+    await bigPage
+      .getByRole('complementary', { name: 'Component inspector' })
+      .getByRole('heading', { name: '@big/p0001' })
+      .waitFor();
+    const foldedSelection = Date.now() - clickedFolded;
+    assert.equal(
+      await bigNodes.filter({ hasText: '@big/p0001' }).count(),
+      0,
+      'Selecting a folded library keeps its folder folded',
     );
+    console.log(
+      `Large graph: first view ${firstView} ms, All packages ${allPackages} ms, selection ${selection} ms, folded selection ${foldedSelection} ms`,
+    );
+    // CI runners are slower than a laptop: the selection budget doubles there.
+    const selectionBudget = process.env.CI ? 1000 : 500;
     assert.ok(firstView < 5000, `First view within 5 s (${firstView} ms)`);
     assert.ok(allPackages < 5000, `All packages within 5 s (${allPackages} ms)`);
-    assert.ok(selection < 500, `Selection within 500 ms (${selection} ms)`);
+    assert.ok(selection < selectionBudget, `Selection within budget (${selection} ms)`);
+    assert.ok(
+      foldedSelection < selectionBudget,
+      `Folded selection within budget (${foldedSelection} ms)`,
+    );
     await bigPage.close();
   } finally {
     await big.dispose();

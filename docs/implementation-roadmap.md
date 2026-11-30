@@ -340,11 +340,19 @@ Exit-gate evidence:
 
 | Exit criterion | Evidence |
 |---|---|
-| Browser has no arbitrary filesystem capability | Excerpts are read only by opaque id through an `ExcerptSource`. `@archwise/server` cannot import file readers (`server-inward-only` rule). Asset paths reject traversal (`apps/server/tests/local-server.test.ts`). Scan failures reach the browser as a generic message |
+| Browser has no arbitrary filesystem capability | Excerpts are read only by opaque id through an `ExcerptSource`. `@archwise/server` cannot import file readers (`server-inward-only` rule). Asset paths reject traversal, encoded dots and dotfiles (`static assets never leave the built bundle` in `apps/server/tests/local-server.test.ts`). Scan failures reach the browser as a generic message |
 | A useful partial graph appears while discovery continues | `runLiveScan` tests (`apps/cli/tests/serve.test.ts`), the end-to-end event-stream test in `scripts/tests/session-store-integration.test.mjs`, and the browser smoke checking the completed live scan |
 | The server is unreachable without the session capability and rejects untrusted origins | `apps/server/tests/local-server.test.ts` and `events.test.ts`: bootstrap, 401, 403 for a foreign origin, host and fetch-site checks, the stream cap |
 | Large-fixture interaction stays within the documented performance budget | The browser smoke's 1,500-library workspace against the budget in [Architecture](architecture.md) |
-| Required tests: accessibility | Browser smoke: accessible names (proven by mutation), skip link and keyboard path, visible focus, drawers that take and return focus, reduced motion, line styles in both themes. Token tests check contrast |
+| Required tests: accessibility | Browser smoke:
+- accessible names of every visible control and canvas node, ignoring `aria-hidden` glyphs (a removed name was shown to fail the smoke during review);
+- the skip link and keyboard path;
+- a visible focus outline;
+- drawers that take and return focus;
+- reduced motion;
+- line styles in both themes.
+
+Token tests check contrast |
 
 ### Goal
 

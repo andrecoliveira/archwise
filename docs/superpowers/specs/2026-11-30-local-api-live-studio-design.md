@@ -147,6 +147,7 @@ Three pull requests, each shippable:
 
 - **Selection budget.** It is 500 ms measured from the test driver, which includes the automation round trip, instead of 200 ms. Local measurements were 139 to 171 ms; CI runners are slower.
 - **Skip link.** The Studio gains a "Skip to the architecture" link, the first stop of the keyboard path.
+- **Opening folders, after review.** Opening a folder is limited to a canvas under 300 components, because the main-thread layout of 1,500 nodes took about 28 s. Selecting a folded library no longer opens its folder. **Fold libraries again** closes opened folders. Grouping uses the search's results, and a folder takes its weakest library's confidence.
 - **Validation found by the budget run.** Progress `elapsedMs` can be fractional. The Studio rejected such a status and loaded the empty scanning graph once. The server now rounds the value, and the Studio accepts any non-negative duration.
 
 ## 9. Exit-gate mapping

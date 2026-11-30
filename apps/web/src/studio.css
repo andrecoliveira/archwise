@@ -1776,6 +1776,10 @@ aside {
 .workspace:focus {
   outline: none;
 }
+.workspace:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
 .group-panel ul {
   margin: 8px 0 0;
   padding-left: 18px;

@@ -192,3 +192,42 @@ test('excerpts come from the source by opaque id; unknown is 404, changed is 422
     await server.close();
   }
 });
+
+test('static assets never leave the built bundle', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const parent = await mkdtemp(join(tmpdir(), 'archwise-assets-'));
+  const dist = join(parent, 'dist');
+  await mkdir(dist);
+  await writeFile(join(dist, 'index.html'), '<!doctype html><title>Studio</title>');
+  await writeFile(join(dist, '.env'), 'SECRET=1');
+  await writeFile(join(parent, 'outside.js'), 'leak()');
+  const server = await startLocalGraphServer(graph, { webDistPath: dist });
+  try {
+    const cookie = await signIn(server);
+    const get = async (path: string) => {
+      const { status } = await new Promise<{ status: number }>((resolve, reject) => {
+        // A raw request keeps `..` and encoded dots in the path, unlike fetch's URL parser.
+        const req = request(
+          `${server.address}${path}`,
+          { method: 'GET', headers: { cookie }, path },
+          (res) => {
+            res.resume();
+            resolve({ status: res.statusCode ?? 0 });
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+      return status;
+    };
+    expect(await get('/')).toBe(200);
+    for (const path of ['/../outside.js', '/%2e%2e/outside.js', '/.env', '/sub/../../outside.js']) {
+      expect(await get(path), path).toBe(404);
+    }
+  } finally {
+    await server.close();
+    await rm(parent, { recursive: true, force: true });
+  }
+});

@@ -102,14 +102,19 @@ The design decisions are in the [Studio redesign spec](superpowers/specs/2026-11
 
 **Large graphs** (Phase 5c):
 - **Folding.** The System view already hides libraries. Above 300 components, All packages folds libraries by workspace folder into one group node each (`packages/ · 1,500 libraries`), and merges their relations onto it. Frontends, services and infrastructure stay individual.
-- **Expanding.** Selecting a group lists its libraries and offers to show them. Selecting a folded library in the component list opens its folder.
+- **Grouping key.** Grouping uses the search's results, so a folder's count and relations match the search. Many small folders fold by their top-level folder.
+- **Expanding.**
+  - Selecting a group lists its libraries. It offers to show them only while the canvas stays under 300 components, because the layout runs on the main thread and 1,500 libraries would take tens of seconds.
+  - **Fold libraries again** closes opened folders.
+  - Selecting a folded library in the component list shows it in the inspector and keeps its folder folded.
+- **Keyboard.** Off-screen components are not in the page, so the keyboard route to every component is the component list.
 - **Rendering.** The canvas renders only the elements in view, and layouts are cached by graph signature.
 - **Budget.** The browser smoke checks it on a generated workspace of 1,500 libraries and 4,000 dependencies:
   - the first view is under 5 s;
   - switching to All packages is under 5 s;
-  - a selection updates the inspector within 500 ms of the click, measured from the test driver.
+  - a selection updates the inspector within 500 ms of the click (1,000 ms on CI runners), measured from the test driver, including for a folded library.
 
-  On a 2026 laptop with Chrome, the measurements were 314 ms, 135 ms and 139 ms.
+  Both 5 s timers stop when the layout settles. On a 2026 laptop with Chrome, the measurements were 323 ms, 141 ms, 154 ms and 149 ms.
 - **Not yet built.** Server-side filtering is not implemented.
 
 ## Core data flow
