@@ -70,10 +70,13 @@ const workspace = (store: AnalysisCache, extra: { fresh?: boolean; format?: numb
   ...extra,
 });
 
-const strip = (result: ReturnType<typeof runAnalyzers>) => {
-  const { runs: _runs, ...rest } = result;
-  return rest;
-};
+const strip = (result: ReturnType<typeof runAnalyzers>) => ({
+  facts: result.facts,
+  coverage: result.coverage,
+  gaps: result.gaps,
+  counts: result.counts,
+  failures: result.failures,
+});
 
 test('an unchanged rerun reuses every analysis and returns the same result', () => {
   const store = createMemoryAnalysisCache();

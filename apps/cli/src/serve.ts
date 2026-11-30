@@ -5,6 +5,7 @@ import {
   type Analyzer,
   type InventoryRequest,
   type InventoryResult,
+  type RunAnalyzersRequest,
   type SessionService,
   type WorkspaceInventory,
 } from '@archwise/application';
@@ -27,13 +28,18 @@ export interface LiveScanDeps {
   readonly startedAt: string;
   /** Per-file limit for evidence excerpts. */
   readonly bytesPerFile: number;
-  /** Opens the store and records the complete graph; returns the sessions to serve. */
-  readonly prepare: (scan: {
-    readonly result: InventoryResult;
-    readonly record: ReturnType<typeof scanRecord>;
-    readonly graph: ArchitectureGraph;
-    readonly analysis: AnalysisResult;
-  }) => Promise<{ readonly sessions: SessionService | null; readonly notices: readonly string[] }>;
+  /**
+   * Opens the store after the inventory, before the analyzers: its cache serves the analysis,
+   * and `record` stores the complete graph and returns the sessions to serve.
+   */
+  readonly openStore: (result: InventoryResult) => Promise<{
+    readonly cache: RunAnalyzersRequest['cache'];
+    readonly record: (scan: {
+      readonly record: ReturnType<typeof scanRecord>;
+      readonly graph: ArchitectureGraph;
+      readonly analysis: AnalysisResult;
+    }) => { readonly sessions: SessionService | null; readonly notices: readonly string[] };
+  }>;
   /**
    * A scan error as the terminal prints it (actionable, may name paths) and as the browser shows
    * it (never a path: the API never returns filesystem paths).
@@ -78,11 +84,13 @@ export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise
         elapsedMs: Date.now() - started,
       });
     progress('analysis');
+    const store = await deps.openStore(result);
     await yieldToEvents();
     const analysis = runAnalyzers({
       analyzers: deps.analyzers,
       repositories: analysisInputs(result),
       signal: deps.signal,
+      ...(store.cache ? { cache: store.cache } : {}),
     });
     progress('resolve');
     await yieldToEvents();
@@ -93,7 +101,7 @@ export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise
       new Date().toISOString(),
       deps.analyzers.map((a) => ({ id: a.descriptor.id, version: a.descriptor.version })),
     );
-    const { sessions, notices } = await deps.prepare({ result, record, graph, analysis });
+    const { sessions, notices } = store.record({ record, graph, analysis });
     feed.publish({
       graph,
       stage: 'complete',

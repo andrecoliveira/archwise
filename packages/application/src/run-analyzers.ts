@@ -340,7 +340,7 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
       // Only an output the analyzer itself called complete is reproducible (a deadline is not).
       if (key && output.status === 'complete') {
         cache!.store.set(key, {
-          facts: output.facts as Fact[],
+          facts: output.facts,
           gaps: (output.gaps as { path: string; reason: GapReason }[]).map(({ path, reason }) => ({
             path,
             reason,
