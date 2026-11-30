@@ -116,6 +116,18 @@
         }
       },
       {
+        "id": "ev-59b915692c22d0f3",
+        "repositoryId": "repo-root",
+        "analyzerId": "ts-source",
+        "analyzerVersion": "1.1.0",
+        "ruleId": "http-call",
+        "path": "apps/web/src/api.ts",
+        "lines": {
+          "start": 2,
+          "end": 2
+        }
+      },
+      {
         "id": "ev-7ffdc9bcf7702bf4",
         "repositoryId": "repo-root",
         "analyzerId": "node-roles",
@@ -431,6 +443,17 @@
           "reasons": ["client-library"]
         },
         "evidenceIds": ["ev-9b845b993c8c7644"]
+      },
+      {
+        "id": "dep-654a3931f11c62d2",
+        "kind": "calls",
+        "sourceId": "fe-14b60f636e1a2b00",
+        "targetId": "svc-2c40985d6d91eed8",
+        "confidence": {
+          "level": "inferred",
+          "reasons": ["http-env"]
+        },
+        "evidenceIds": ["ev-59b915692c22d0f3"]
       },
       {
         "id": "dep-6ec475d114382ffe",

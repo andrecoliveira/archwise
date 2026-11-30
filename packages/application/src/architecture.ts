@@ -16,6 +16,7 @@ import type {
   GapReason,
   ResourceKind,
 } from './analyzer.js';
+import { resolveCall, type CallCandidate } from './call-resolution.js';
 import type { InventoryManifest, InventoryResult } from './inventory.js';
 import type { AnalysisResult } from './run-analyzers.js';
 
@@ -161,6 +162,7 @@ interface NodeDraft {
 
 interface EdgeDraft {
   id: string;
+  type: ViewEdgeType;
   source: string;
   target: string;
   confidence: ViewConfidence;
@@ -211,6 +213,19 @@ function tidyEvidence(items: readonly ViewEvidence[], keepFirst: boolean): ViewE
   if (!keepFirst) return unique.sort(byEvidence);
   const [first, ...rest] = unique;
   return first ? [first, ...rest.sort(byEvidence)] : [];
+}
+
+/** Env names by name then place, one entry per (name, file): the first read in each file. */
+function firstPerFile(items: readonly ViewEnvName[]): ViewEnvName[] {
+  const seen = new Set<string>();
+  return [...items]
+    .sort((a, b) => compareCodeUnits(a.name, b.name) || byPlace(a.evidence, b.evidence))
+    .filter((item) => {
+      const key = `${item.name}\u0000${item.evidence.path}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 /** Merge the inventory and analyzer facts into the view graph v2. Deterministic. */
@@ -270,8 +285,11 @@ export function resolveArchitecture(
       ...(multiRoot && owner ? { repository: { id: owner.id, label: owner.label } } : {}),
     });
   }
+  // Edges are keyed by (source, target, kind): a `depends-on` and a `calls` between the same two
+  // nodes are two edges (spec §7).
   const edges = new Map<string, EdgeDraft>();
-  const pairKey = (source: string, target: string): string => `${source}\u0000${target}`;
+  const pairKey = (source: string, target: string, kind: ViewEdgeType): string =>
+    `${source}\u0000${target}\u0000${kind}`;
   for (const manifest of sorted) {
     for (const dependency of [...new Set(manifest.dependencies)].sort()) {
       if (ambiguous.has(dependency)) {
@@ -283,8 +301,9 @@ export function resolveArchitecture(
       const target = names.get(dependency)?.[0];
       if (!target || target === manifest) continue;
       const source = nodeIdOf(manifest);
-      edges.set(pairKey(source, nodeIdOf(target)), {
+      edges.set(pairKey(source, nodeIdOf(target), 'depends-on'), {
         id: `dependency:${source}->${nodeIdOf(target)}`,
+        type: 'depends-on',
         source,
         target: nodeIdOf(target),
         confidence: 'observed',
@@ -450,7 +469,14 @@ export function resolveArchitecture(
       evidence: view(at, item),
     });
   }
-  // Source facts listed on their package (spec 2026-11-24 §7); view graph only.
+  // Source facts listed on their package (spec 2026-11-24 §7); view graph only. HTTP calls wait
+  // for the roles and Compose links, then resolve (§6); only unresolved ones are listed.
+  const httpCalls: {
+    readonly at: Located;
+    readonly fact: Extract<Fact, { type: 'http-call' }>;
+    readonly node: NodeDraft;
+    readonly evidence: ViewEvidence;
+  }[] = [];
   for (const at of located) {
     const { fact } = at;
     if (fact.type !== 'route' && fact.type !== 'env-reference' && fact.type !== 'http-call') {
@@ -470,11 +496,7 @@ export function resolveArchitecture(
     } else if (fact.type === 'env-reference') {
       (target.envNames ??= []).push({ name: fact.name, evidence });
     } else {
-      (target.outboundCalls ??= []).push({
-        method: fact.method,
-        target: maskUrlText(fact.text),
-        evidence,
-      });
+      httpCalls.push({ at, fact, node: target, evidence });
     }
   }
   const excluded = inventory.skipped['excluded-input']?.count ?? 0;
@@ -521,6 +543,53 @@ export function resolveArchitecture(
     }
     if (node.id.startsWith('package:') && node.reasons.size === 0)
       node.reasons.add('manifest-declared');
+  }
+
+  // ---- Calls (spec §6): one service, or none ----
+  const candidatesByRoot = new Map<string, CallCandidate[]>();
+  for (const node of nodes.values()) {
+    if (!node.id.startsWith('package:') || node.rootId === null) continue;
+    const list = candidatesByRoot.get(node.rootId) ?? [];
+    list.push({
+      id: node.id,
+      label: node.label,
+      aliases: node.aliases,
+      routes: [...(node.routes ?? [])].sort(
+        (a, b) =>
+          compareCodeUnits(a.path, b.path) ||
+          compareCodeUnits(a.method, b.method) ||
+          byPlace(a.evidence, b.evidence),
+      ),
+    });
+    candidatesByRoot.set(node.rootId, list);
+  }
+  for (const { at, fact, node, evidence } of httpCalls) {
+    const result = resolveCall(fact, node.id, candidatesByRoot.get(at.rootId) ?? []);
+    if (result.kind === 'resolved') {
+      const key = pairKey(node.id, result.target, 'calls');
+      const edge = edges.get(key) ?? {
+        id: `calls:${node.id}->${result.target}`,
+        type: 'calls' as const,
+        source: node.id,
+        target: result.target,
+        confidence: 'inferred' as ViewConfidence,
+        reasons: new Set<string>(),
+        evidence: [],
+      };
+      edge.reasons.add(result.reason);
+      edge.evidence.push(evidence, ...(result.route ? [result.route.evidence] : []));
+      edges.set(key, edge);
+    } else if (result.kind === 'ambiguous') {
+      diagnostics.add(
+        `Ambiguous call: ${shownPath(at.rootId, evidence.path)}:${evidence.lines?.start ?? 0} matches ${result.labels.join(', ')}`,
+      );
+    } else if (result.kind === 'unresolved') {
+      (node.outboundCalls ??= []).push({
+        method: fact.method,
+        target: maskUrlText(fact.text),
+        evidence,
+      });
+    }
   }
 
   // ---- Relations ----
@@ -635,9 +704,10 @@ export function resolveArchitecture(
     ) {
       targetNode.evidence.push(...item.evidence);
     }
-    const key = pairKey(item.source, target);
+    const key = pairKey(item.source, target, 'depends-on');
     const edge = edges.get(key) ?? {
       id: `depends-on:${item.source}->${target}`,
+      type: 'depends-on' as const,
       source: item.source,
       target,
       confidence: 'inferred' as ViewConfidence,
@@ -707,13 +777,7 @@ export function resolveArchitecture(
               ),
             }
           : {}),
-        ...(node.envNames
-          ? {
-              envNames: [...node.envNames].sort(
-                (a, b) => compareCodeUnits(a.name, b.name) || byPlace(a.evidence, b.evidence),
-              ),
-            }
-          : {}),
+        ...(node.envNames ? { envNames: firstPerFile(node.envNames) } : {}),
         ...(node.outboundCalls
           ? {
               outboundCalls: [...node.outboundCalls].sort((a, b) =>
@@ -726,7 +790,7 @@ export function resolveArchitecture(
       .sort((a, b) => compareCodeUnits(a.id, b.id))
       .map((edge): ArchitectureEdge => ({
         id: edge.id,
-        type: 'depends-on',
+        type: edge.type,
         source: edge.source,
         target: edge.target,
         confidence: edge.confidence,

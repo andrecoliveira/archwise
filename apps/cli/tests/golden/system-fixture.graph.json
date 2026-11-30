@@ -238,21 +238,6 @@
             "analyzer": "ts-source"
           }
         }
-      ],
-      "outboundCalls": [
-        {
-          "method": null,
-          "target": "${NEXT_PUBLIC_API_URL}/orders",
-          "evidence": {
-            "path": "apps/web/src/api.ts",
-            "kind": "http-call",
-            "lines": {
-              "start": 2,
-              "end": 2
-            },
-            "analyzer": "ts-source"
-          }
-        }
       ]
     },
     {
@@ -395,6 +380,26 @@
     }
   ],
   "edges": [
+    {
+      "id": "calls:package:apps/web/package.json->package:apps/api/package.json",
+      "type": "calls",
+      "source": "package:apps/web/package.json",
+      "target": "package:apps/api/package.json",
+      "confidence": "inferred",
+      "reasons": ["http-env:NEXT_PUBLIC_API_URL"],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "apps/web/src/api.ts",
+          "kind": "http-call",
+          "lines": {
+            "start": 2,
+            "end": 2
+          },
+          "analyzer": "ts-source"
+        }
+      ]
+    },
     {
       "id": "dependency:package:apps/api/package.json->package:packages/db/package.json",
       "type": "depends-on",

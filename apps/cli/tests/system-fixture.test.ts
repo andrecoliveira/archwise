@@ -134,7 +134,12 @@ describe('system fixture', () => {
     ]);
     expect(api.envNames?.map((e) => e.name)).toEqual(['DATABASE_URL']);
     const web = byId.get('package:apps/web/package.json')!;
-    expect(web.outboundCalls?.map((c) => c.target)).toEqual(['${NEXT_PUBLIC_API_URL}/orders']);
+    expect(web.outboundCalls).toBeUndefined();
+    expect(
+      graph.edges.find(
+        (edge) => edge.id === 'calls:package:apps/web/package.json->package:apps/api/package.json',
+      )?.reasons,
+    ).toEqual(['http-env:NEXT_PUBLIC_API_URL']);
     const toDb = graph.edges.find(
       (edge) =>
         edge.id === 'dependency:package:apps/api/package.json->package:packages/db/package.json',
@@ -368,18 +373,24 @@ describe('source facts', () => {
       ['PORT', 'apps/api/src/app.ts', 9],
     ]);
     const web = node(WEB);
-    expect(web.outboundCalls?.map((c) => [c.method, c.target, c.evidence.lines?.start])).toEqual([
-      [null, '${NEXT_PUBLIC_API_URL}/orders', 2],
-      ['POST', '/orders', 3],
+    // Both calls resolve to the API (spec §6), so neither is listed as unresolved.
+    expect(web.outboundCalls).toBeUndefined();
+    const calls = graph.edges.find((edge) => edge.id === `calls:${WEB}->${API}`)!;
+    expect(calls.reasons).toEqual(['http-env:NEXT_PUBLIC_API_URL', 'http-route:POST /orders']);
+    expect(calls.evidence.map((e) => `${e.path}:${e.lines?.start}:${e.kind}`)).toEqual([
+      'apps/api/src/app.ts:5:route',
+      'apps/web/src/api.ts:2:http-call',
+      'apps/web/src/api.ts:3:http-call',
     ]);
     expect(web.envNames?.map((e) => e.name)).toEqual(['NEXT_PUBLIC_API_URL']);
     expect(web.routes).toBeUndefined();
     expect(node(DB).routes).toBeUndefined();
     expect(node(DB).envNames).toBeUndefined();
     expect(node(DB).outboundCalls).toBeUndefined();
-    for (const item of [...api.routes!, ...api.envNames!, ...web.outboundCalls!]) {
+    for (const item of [...api.routes!, ...api.envNames!]) {
       expect(item.evidence.lines).not.toBeNull();
     }
+    for (const item of calls.evidence) expect(item.lines).not.toBeNull();
   });
 
   test('outbound call targets are masked', () => {
