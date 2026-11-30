@@ -160,6 +160,8 @@ export function recordDiscovery(
   opened: ScanStore,
   options: Omit<PrepareStoreOptions, 'enabled' | 'dataDir' | 'rootPaths'> & {
     readonly rootPaths: readonly string[];
+    /** Keep the store open on failure: an earlier session of this process still uses it. */
+    readonly keepOpen?: boolean;
   },
 ): StoreRuntime {
   if (opened.kind === 'disabled') return opened;
@@ -203,7 +205,7 @@ export function recordDiscovery(
     notices.push(revisionLine(service.currentRevisionId, previous?.id ?? null, changes));
     return { kind: 'ready', service, store, notices, changes: diff };
   } catch (error) {
-    store.close();
+    if (options.keepOpen !== true) store.close();
     if (error instanceof RevisionInvalidError) {
       return {
         kind: 'disabled',

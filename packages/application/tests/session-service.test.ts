@@ -232,3 +232,19 @@ test('a scan is recorded against the resolved revision, new or reused', () => {
     revisionId: service.currentRevisionId,
   });
 });
+
+test('a new service continues the previous current session, reserved or stored', () => {
+  const d = deps();
+  const first = open(d, 1);
+  const reserved = first.current();
+  const second = open(d, 2);
+  second.continueFrom(reserved);
+  expect(second.current()).toEqual(reserved);
+  expect(second.saveSandbox(reserved.id, sandboxDoc(1)).ok).toBe(true);
+  const third = open(d, 3);
+  third.continueFrom(second.current());
+  expect(third.current()).toEqual({ id: reserved.id, persisted: true });
+  expect(third.get(reserved.id).ok && third.get(reserved.id)).toMatchObject({
+    value: { baseIsCurrent: false },
+  });
+});

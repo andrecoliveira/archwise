@@ -183,6 +183,16 @@ export class SessionService {
    * Continues a stored session in place. A reserved, never-persisted current ID is discarded:
    * nothing was stored under it, and later saves to it are rejected as not-found.
    */
+  /**
+   * Continues the current session of another service of this workspace (a watch-mode rescan
+   * opens a new service per revision): a stored one is resumed in place, a reserved one keeps
+   * its ID, so the Studio's next save still lands.
+   */
+  continueFrom(previous: { readonly id: string; readonly persisted: boolean }): void {
+    if (previous.persisted) this.resume(previous.id);
+    else this.#current = { id: previous.id, persisted: false };
+  }
+
   resume(id: string): ServiceResult<SessionDetail> {
     const detail = this.get(id);
     if (detail.ok) this.#current = { id, persisted: true };
