@@ -5,10 +5,22 @@
  */
 export {
   startLocalGraphServer,
-  type ExcerptSource,
+  startStudioServer,
   type LocalServer,
   type ServerOptions,
+  type StudioServerOptions,
 } from './local-server.js';
+export {
+  EMPTY_GRAPH,
+  PROGRESS_INTERVAL_MS,
+  StudioFeed,
+  type FeedEvent,
+  type GraphStage,
+  type ScanOutcome,
+  type ScanProgress,
+  type StudioState,
+} from './feed.js';
+export type { ExcerptSource } from './excerpt-source.js';
 export { json } from './http.js';
 export { handleSessionRoute, isSessionRoute } from './session-routes.js';
 

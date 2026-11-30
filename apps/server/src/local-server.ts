@@ -5,6 +5,8 @@ import { extname, relative, resolve, sep } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { ArchitectureGraph, SessionService } from '@archwise/application';
 import { json } from './http.js';
+import type { ExcerptSource } from './excerpt-source.js';
+import { StudioFeed, type FeedEvent } from './feed.js';
 import { handleSessionRoute, isSessionRoute } from './session-routes.js';
 
 const HOST = '127.0.0.1';
@@ -28,17 +30,6 @@ export interface LocalServer {
   readonly port: number;
   close(): Promise<void>;
 }
-/**
- * Evidence excerpts of the latest scan (ADR 0008). The server never touches the scanned
- * files: the composition root (the CLI) reads them behind opaque ids.
- */
-export interface ExcerptSource {
-  /** The served graph: the given graph with an `excerptId` on each evidence item it can read. */
-  decorate(graph: ArchitectureGraph): ArchitectureGraph;
-  /** The excerpt for an id: null when unknown; `available: false` when the file changed. */
-  read(id: string): Promise<{ readonly available: boolean; readonly body: unknown } | null>;
-}
-
 export interface ServerOptions {
   readonly webDistPath?: string;
   /** Local session store; null or absent runs without persistence. */
@@ -47,6 +38,15 @@ export interface ServerOptions {
   readonly scan?: object;
   /** Evidence excerpts of the latest scan; absent serves no excerpts. */
   readonly excerpts?: ExcerptSource;
+}
+
+/** Options of the live server; the graph, scan, excerpts and sessions come from the feed. */
+export interface StudioServerOptions {
+  readonly webDistPath?: string;
+  /** Milliseconds between `ping` events on open streams (default 15 s). */
+  readonly heartbeatMs?: number;
+  /** Concurrent event streams; more are refused with 429 (default 8). */
+  readonly maxStreams?: number;
 }
 
 const EXCERPT_ROUTE = /^\/api\/v1\/evidence\/excerpt\/([0-9a-f]{64})$/;
@@ -128,6 +128,26 @@ export async function startLocalGraphServer(
   graph: ArchitectureGraph,
   options: ServerOptions = {},
 ): Promise<LocalServer> {
+  const feed = new StudioFeed();
+  feed.publish({
+    graph,
+    stage: 'complete',
+    ...(options.scan ? { scan: options.scan } : {}),
+    ...(options.excerpts ? { excerpts: options.excerpts } : {}),
+    sessions: options.sessions ?? null,
+  });
+  feed.finish({ ok: true });
+  return startStudioServer(feed, options.webDistPath ? { webDistPath: options.webDistPath } : {});
+}
+
+/**
+ * Bind the Studio's read-only API on loopback for a live scan: every request reads the feed's
+ * current state, and `/api/v1/events` streams its changes. Never exposes filesystem paths.
+ */
+export async function startStudioServer(
+  feed: StudioFeed,
+  options: StudioServerOptions = {},
+): Promise<LocalServer> {
   if (options.webDistPath) {
     try {
       if (!(await stat(resolve(options.webDistPath, 'index.html'))).isFile())
@@ -139,7 +159,57 @@ export async function startLocalGraphServer(
     }
   }
   // The served graph carries excerpt ids; the caller's graph (stored in sessions) does not.
-  const served = options.excerpts ? options.excerpts.decorate(graph) : graph;
+  let served: { number: number; graph: ArchitectureGraph } | null = null;
+  const servedGraph = (): ArchitectureGraph => {
+    const state = feed.state();
+    if (served?.number !== state.number) {
+      served = {
+        number: state.number,
+        graph: state.excerpts ? state.excerpts.decorate(state.graph) : state.graph,
+      };
+    }
+    return served.graph;
+  };
+  const heartbeatMs = options.heartbeatMs ?? 15_000;
+  const maxStreams = options.maxStreams ?? 8;
+  const streams = new Set<ServerResponse>();
+  let eventId = 0;
+  const frame = (event: string, data: unknown): string =>
+    `id: ${++eventId}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  const frameOf = (event: FeedEvent): string =>
+    event.type === 'progress'
+      ? frame('progress', event.progress)
+      : event.type === 'graph'
+        ? frame('graph', { number: event.number, stage: event.stage })
+        : frame('done', event.outcome);
+  const stream = (req: IncomingMessage, res: ServerResponse): void => {
+    if (streams.size >= maxStreams) {
+      json(res, 429, { error: 'Too many event streams' });
+      return;
+    }
+    streams.add(res);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+    // A (re)connect gets the latest state, never a replay of history (`Last-Event-ID` is moot).
+    const state = feed.state();
+    res.write('retry: 2000\n\n');
+    res.write(frame('graph', { number: state.number, stage: state.stage }));
+    const progress = feed.progress();
+    if (progress) res.write(frame('progress', progress));
+    const outcome = feed.outcome();
+    if (outcome) res.write(frame('done', outcome));
+    const unsubscribe = feed.subscribe((event) => res.write(frameOf(event)));
+    const heartbeat = setInterval(() => res.write(frame('ping', {})), heartbeatMs);
+    const end = (): void => {
+      clearInterval(heartbeat);
+      unsubscribe();
+      streams.delete(res);
+    };
+    req.once('close', end);
+    res.once('close', end);
+  };
   const session = randomBytes(32).toString('hex');
   const bootstrap = randomBytes(32).toString('hex');
   let bootstrapUsed = false;
@@ -208,18 +278,37 @@ export async function startLocalGraphServer(
       }
       if (sessionRoute) {
         await handleSessionRoute(req, res, url.pathname, {
-          sessions: options.sessions ?? null,
+          sessions: feed.state().sessions,
           origin: `http://${address}`,
         });
         return;
       }
+      if (url.pathname === '/api/v1/events' && !head) {
+        stream(req, res);
+        return;
+      }
+      if (url.pathname === '/api/v1/status') {
+        const state = feed.state();
+        json(
+          res,
+          200,
+          {
+            graph: { number: state.number, stage: state.stage },
+            progress: feed.progress(),
+            done: feed.outcome(),
+          },
+          head,
+        );
+        return;
+      }
       if (url.pathname === '/api/v1/graph') {
-        json(res, 200, served, head);
+        json(res, 200, servedGraph(), head);
         return;
       }
       const excerpt = EXCERPT_ROUTE.exec(url.pathname);
-      if (excerpt && options.excerpts) {
-        const result = await options.excerpts.read(excerpt[1]!);
+      const excerpts = feed.state().excerpts;
+      if (excerpt && excerpts) {
+        const result = await excerpts.read(excerpt[1]!);
         if (!result) {
           json(res, 404, { error: 'Not found' }, head);
           return;
@@ -227,12 +316,13 @@ export async function startLocalGraphServer(
         json(res, result.available ? 200 : 422, result.body, head);
         return;
       }
-      if (url.pathname === '/api/v1/scan' && options.scan) {
-        json(res, 200, options.scan, head);
+      const scan = feed.state().scan;
+      if (url.pathname === '/api/v1/scan' && scan) {
+        json(res, 200, scan, head);
         return;
       }
       if (url.pathname === '/api/v1/health') {
-        json(res, 200, { name: 'archwise', status: 'ready', graphVersion: graph.version }, head);
+        json(res, 200, { name: 'archwise', status: 'ready', graphVersion: 2 }, head);
         return;
       }
       if (url.pathname.startsWith('/api/')) {
@@ -264,9 +354,12 @@ export async function startLocalGraphServer(
       bootstrapUrl: `http://${address}/session/${bootstrap}`,
       port,
       close: () =>
-        new Promise<void>((accept, reject) =>
-          server.close((error) => (error ? reject(error) : accept())),
-        ),
+        new Promise<void>((accept, reject) => {
+          // Open event streams would keep the server open: end them first.
+          for (const response of streams) response.end();
+          server.close((error) => (error ? reject(error) : accept()));
+          server.closeAllConnections();
+        }),
     });
   } catch (error) {
     server.close();
