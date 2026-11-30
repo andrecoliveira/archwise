@@ -783,10 +783,8 @@ try {
     await componentList.getByRole('button', { name: /^@shop\/web/ }).click();
     await discoveredInspector.getByRole('heading', { name: '@shop/web' }).waitFor();
     await detailsPanel.getByRole('heading', { name: 'Calls not resolved' }).waitFor();
-    assert.ok(
-      (await detailsPanel.textContent())?.includes('status.example.com'),
-      'Details lists the call no rule resolved',
-    );
+    // Details lists the call no rule resolved, as written in the source.
+    await detailsPanel.getByText('https://status.example.com/ping').first().waitFor();
     // Phase 4 PR 2b: the env-name call to the API is a "calls" relation with its reason.
     await discoveredInspector.getByRole('tab', { name: 'Relations' }).click();
     const relations = discoveredInspector.getByRole('tabpanel');
