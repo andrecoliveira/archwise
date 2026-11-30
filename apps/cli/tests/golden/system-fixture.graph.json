@@ -817,7 +817,7 @@
   ],
   "diagnostics": [
     "1 file skipped by source analysis (tests, type declarations, minified)",
-    "@shop/worker: 1 computed target in imports, routes or calls"
+    "@shop/worker: 1 computed target in imports, routes, calls, topics or schedules"
   ],
   "gaps": [],
   "inspectedEntries": 30

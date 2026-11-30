@@ -64,7 +64,7 @@ const NOTE_CODES: readonly [pattern: RegExp, code: string][] = [
     'source-excluded',
   ],
   [/^[\d,]+ source files? outside any package$/, 'source-outside-package'],
-  [/: [\d,]+ computed targets? in imports, routes or calls$/, 'dynamic-target'],
+  [/: [\d,]+ computed targets? in imports, routes, calls, topics or schedules$/, 'dynamic-target'],
 ];
 const noteCode = (message: string): string | null =>
   NOTE_CODES.find(([pattern]) => pattern.test(message))?.[1] ?? null;

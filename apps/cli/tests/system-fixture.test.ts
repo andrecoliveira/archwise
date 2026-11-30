@@ -145,7 +145,7 @@ describe('system fixture', () => {
   test('a complete scan has only the source notes and no gaps', () => {
     expect(graph.diagnostics).toEqual([
       '1 file skipped by source analysis (tests, type declarations, minified)',
-      '@shop/worker: 1 computed target in imports, routes or calls',
+      '@shop/worker: 1 computed target in imports, routes, calls, topics or schedules',
     ]);
     expect(graph.gaps).toEqual([]);
   });

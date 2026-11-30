@@ -67,7 +67,7 @@ Work that runs on a schedule, such as a node-cron task. Its name is its schedule
 _Avoid_: Task, cron (as a noun for the component)
 
 **Library connection**:
-A calls, publishes, consumes or contains relation that a library states. The System view does not lift it onto the services that use the library; one note, "N connections live in libraries", lists them. The only user-facing use of "connection".
+A calls, publishes, consumes or contains relation to or from a library. The System view does not lift it onto the services that use the library; one note, "N connections live in libraries", lists them. The only user-facing use of "connection".
 _Avoid_: Hidden edge
 
 ### Annotations
