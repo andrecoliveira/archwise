@@ -17,5 +17,9 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.check.json --noEmit",
     "test": "vitest run"
-  }
+  },
+  "dependencies": {
+    "@archwise/application": "workspace:*"
+  },
+  "devDependencies": {}
 }

@@ -45,7 +45,7 @@ Snapshot as of 2026-11-30, after PRs #5 to #23: Phases 0 to 4 and the three Stud
 | 2 | Complete (2026-11-16) | — |
 | 3 | Complete (2026-11-22) | — |
 | 4 | Complete (2026-11-30) | — |
-| 5 | Alpha only: protected loopback server and Svelte Flow Studio | SSE progress, evidence navigation from domain revisions, accessibility, large-graph strategy |
+| 5 | In progress (PR 5a done): protected loopback server in `@archwise/server`, Svelte Flow Studio | SSE progress and partial graphs, accessibility checks, large-graph strategy |
 | 6 | Not started | — |
 | 7 | Alpha only: Sandbox JSON v1 snapshots autosaved per session | Revision-based operation log, undo/redo, rebase, checksummed exports |
 | 8 | Alpha only: deterministic capacity simulation with replicas and A/B | Latency, availability, retries, queues, cost, seeds, scenario templates |
@@ -317,6 +317,11 @@ Turn supported Node.js/TypeScript and infrastructure files into an evidence-back
 ---
 
 ## Phase 5 — Local API and browser inspection
+
+Status: in progress ([spec](superpowers/specs/2026-11-30-local-api-live-studio-design.md), [plan](superpowers/plans/2026-11-30-phase5.md)).
+- **PR 5a.** The loopback server moved into `@archwise/server`, behind a contract, with no change in behaviour. This pays the server part of the ADR 0005 debt.
+- **PR 5b.** Live scans: server-sent events and a partial graph.
+- **PR 5c.** Large graphs and accessibility checks. It closes the exit gate.
 
 ### Goal
 

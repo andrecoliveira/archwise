@@ -62,6 +62,9 @@ importers:
       '@archwise/schemas':
         specifier: workspace:*
         version: link:../../packages/schemas
+      '@archwise/server':
+        specifier: workspace:*
+        version: link:../server
       '@archwise/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -70,7 +73,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/test-fixtures
 
-  apps/server: {}
+  apps/server:
+    dependencies:
+      '@archwise/application':
+        specifier: workspace:*
+        version: link:../../packages/application
 
   apps/web:
     dependencies:
