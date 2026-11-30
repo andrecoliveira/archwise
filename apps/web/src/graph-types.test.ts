@@ -236,3 +236,43 @@ test('isGraph accepts topic nodes and contains edges', () => {
   ).toBe(true);
   expect(kindLabel('topic')).toBe('Topic');
 });
+
+test('isGraph checks deployments', () => {
+  const node = {
+    id: 'package:a',
+    type: 'service',
+    label: 'a',
+    technology: null,
+    confidence: 'observed',
+    reasons: [],
+    outsideWorkspace: false,
+    aliases: [],
+    origin: 'discovered',
+    evidence: [],
+    deployments: [
+      {
+        kind: 'Deployment',
+        name: 'a',
+        image: null,
+        ports: [3000],
+        replicas: 2,
+        schedule: null,
+        evidence: { path: 'k8s/a.yaml', kind: 'kubernetes-workload', lines: null, analyzer: 'k' },
+      },
+    ],
+  };
+  const graph = (n: unknown) => ({
+    version: 2,
+    nodes: [n],
+    edges: [],
+    diagnostics: [],
+    gaps: [],
+    inspectedEntries: 1,
+  });
+  expect(isGraph(graph(node))).toBe(true);
+  const bad = { ...node.deployments[0], ports: ['x'] };
+  expect(isGraph(graph({ ...node, deployments: [bad] }))).toBe(false);
+  expect(isGraph(graph({ ...node, deployments: [{ ...bad, ports: [1], replicas: 'x' }] }))).toBe(
+    false,
+  );
+});

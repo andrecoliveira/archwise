@@ -186,3 +186,23 @@ describe('canvas text', () => {
     });
   });
 });
+
+test('the summary says a component runs in Kubernetes', () => {
+  const node = discoveredNode('api', {
+    type: 'service',
+    label: '@shop/api',
+    technology: 'fastify',
+    deployments: [
+      {
+        kind: 'Deployment',
+        name: 'api',
+        image: 'x:1',
+        ports: [],
+        replicas: 1,
+        schedule: null,
+        evidence: { path: 'k8s/api.yaml', kind: 'kubernetes-workload', lines: null, analyzer: 'k' },
+      },
+    ],
+  });
+  expect(summaryLine(node, graphOf([node]))).toBe('Service · fastify · runs in Kubernetes');
+});

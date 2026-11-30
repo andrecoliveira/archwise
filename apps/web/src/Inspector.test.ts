@@ -346,3 +346,49 @@ test('a cut line is announced under the excerpt', async () => {
     ),
   );
 });
+
+test('Details lists deployments with their source', () => {
+  const withDeployments = {
+    ...api,
+    deployments: [
+      {
+        kind: 'dockerfile',
+        name: 'Dockerfile',
+        image: 'node:22-alpine',
+        ports: [3000],
+        replicas: null,
+        schedule: null,
+        evidence: at('apps/api/Dockerfile', 'dockerfile', { start: 2, end: 2 }),
+      },
+      {
+        kind: 'Deployment',
+        name: 'api',
+        image: 'ghcr.io/acme/api:1',
+        ports: [80, 3000],
+        replicas: 3,
+        schedule: null,
+        evidence: at('k8s/api.yaml', 'kubernetes-workload', { start: 1, end: 24 }),
+      },
+      {
+        kind: 'CronJob',
+        name: 'nightly',
+        image: 'ghcr.io/acme/worker:1',
+        ports: [],
+        replicas: null,
+        schedule: '30 2 * * *',
+        evidence: at('k8s/report.yaml', 'kubernetes-workload', { start: 1, end: 10 }),
+      },
+    ],
+  };
+  const { container } = render(Inspector, { props: props({ node: withDeployments }) });
+  const panel = container.querySelector('[role="tabpanel"]') as HTMLElement;
+  expect(within(panel).getByRole('heading', { name: 'Deployment' })).toBeTruthy();
+  expect(
+    [...panel.querySelectorAll('.source-deployments li')].map((li) => li.textContent?.trim()),
+  ).toEqual([
+    'Dockerfile · node:22-alpine · port 3000 · apps/api/Dockerfile:2',
+    'Kubernetes Deployment api · ghcr.io/acme/api:1 · 3 replicas · ports 80, 3000 · k8s/api.yaml:1',
+    'Kubernetes CronJob nightly · ghcr.io/acme/worker:1 · schedule 30 2 * * * · k8s/report.yaml:1',
+  ]);
+  expect(panel.textContent).not.toContain('No configuration values recorded');
+});
