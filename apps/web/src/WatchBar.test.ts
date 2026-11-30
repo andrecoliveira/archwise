@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 const respond = (status: number) => {
-  const fetch = vi.fn((_path: string, _init: RequestInit) =>
+  const fetch = vi.fn<(path: string, init: RequestInit) => Promise<Response>>(() =>
     Promise.resolve(new Response(null, { status })),
   );
   vi.stubGlobal('fetch', fetch);
@@ -43,5 +43,5 @@ test('a refused rescan says a scan is running; rescans wait while one runs', asy
   expect((await screen.findByRole('alert')).textContent).toBe('A scan is already running.');
   cleanup();
   render(WatchBar, { watch: { state: 'watching', reason: null, stale: false }, rescanning: true });
-  expect((screen.getByRole('button', { name: 'Rescan' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Rescan' }).disabled).toBe(true);
 });
