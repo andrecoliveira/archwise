@@ -33,7 +33,7 @@ The local SQLite store ([ADR 0006](decisions/0006-local-store-node-sqlite.md)) l
 - the analyzer cache: each analysis's last complete output, which holds the same facts as above (paths, names, masked values) and one sha256 digest of its inputs, never file text;
 - Sandbox documents.
 
-It never contains source file contents, environment variable values or commands. It is not synchronized or exported, and the API never returns root paths. Session routes require the local session capability. Mutations also require a same-origin `Origin` header, a JSON content type and a body under 300,000 bytes. Users can delete the directory to remove all stored data.
+It never contains source file contents, environment variable values or commands. It is not synchronized or exported, and the API never returns root paths. Session routes require the local session capability. Mutations also require a same-origin `Origin` header, a JSON content type and a body under 300,000 bytes. The watch-mode controls (`/api/v1/watch`, `/api/v1/rescan`) take the same checks with a 1 KiB limit. They can pause watching or start a scan of the roots given on the command line; they never accept a path. File watching only triggers rescans: the watcher reads no file. Branch detection reads `.git/HEAD` (under 1 KiB, never through a symlink) and never runs `git`. Users can delete the directory to remove all stored data.
 
 ## Safe scanning
 

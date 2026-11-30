@@ -118,6 +118,10 @@ _Avoid_: Job, task (a **Job** is a scheduled workload)
 A revision recorded after another one of the same workspace; it names its parent, and its scan says which analyses reran and what changed.
 _Avoid_: Version, snapshot
 
+**Consistency scan**:
+A full walk of the roots after events may have been lost (a watcher error, a burst, a branch switch); with content-keyed reuse it cannot keep stale results. Every watch-mode rescan is one.
+_Avoid_: Deep scan, full rebuild
+
 **Reason**:
 A stable code stating why Archwise holds a claim at its confidence level, such as `client-library:pg`. People read it as a sentence that names the file it comes from; the code stays visible beside it for tracing.
 _Avoid_: Justification, explanation

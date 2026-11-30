@@ -1319,9 +1319,52 @@ try {
     await big.dispose();
   }
 
+  // Watch mode (Phase 6b): an edit reaches the open Studio without a reload; pause holds it.
+  const watched = await mkdtemp(join(tmpdir(), 'archwise-watch-smoke-'));
+  try {
+    const put = async (path, manifest) => {
+      await mkdir(dirname(join(watched, path)), { recursive: true });
+      await writeFile(join(watched, path), JSON.stringify(manifest));
+    };
+    await put('package.json', { name: 'watched', private: true, workspaces: ['apps/*'] });
+    await put('apps/one/package.json', { name: '@watch/one' });
+    for (const context of browser.contexts()) {
+      for (const open of context.pages()) await open.close();
+    }
+    await stopServer();
+    const watchUrl = await startServer(['--path', watched, '--watch', '--no-store']);
+    const watchPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    watchPage.on('pageerror', (error) => errors.push(error.message));
+    await watchPage.goto(watchUrl, { waitUntil: 'load' });
+    const bar = watchPage.getByRole('region', { name: 'Watch mode' });
+    await bar.getByText('Watching for changes').waitFor({ timeout: 30_000 });
+    await watchPage
+      .getByRole('group', { name: 'Studio mode' })
+      .getByRole('button', { name: 'Explore' })
+      .click();
+    const components = watchPage.getByRole('navigation', { name: 'Discovered components' });
+    await components.getByRole('button', { name: /^@watch\/one/ }).waitFor({ timeout: 30_000 });
+    await put('apps/two/package.json', { name: '@watch/two' });
+    await components.getByRole('button', { name: /^@watch\/two/ }).waitFor({ timeout: 30_000 });
+    await bar.getByRole('button', { name: 'Pause watching' }).click();
+    await bar.getByText('Watching paused').waitFor();
+    await put('apps/three/package.json', { name: '@watch/three' });
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    assert.equal(
+      await components.getByRole('button', { name: /^@watch\/three/ }).count(),
+      0,
+      'A paused watcher does not rescan',
+    );
+    await bar.getByRole('button', { name: 'Resume watching' }).click();
+    await components.getByRole('button', { name: /^@watch\/three/ }).waitFor({ timeout: 30_000 });
+    await watchPage.close();
+  } finally {
+    await rm(watched, { recursive: true, force: true });
+  }
+
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');
   console.log(
-    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout and no remote requests.',
+    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, watch mode (live edit, pause, resume) and no remote requests.',
   );
 } finally {
   await browser?.close();
