@@ -140,7 +140,7 @@
       ]
     },
     {
-      "id": "k8s:k8s/rabbitmq.yaml#StatefulSet/rabbitmq",
+      "id": "k8s:default/StatefulSet/rabbitmq",
       "type": "queue",
       "label": "rabbitmq",
       "technology": "RabbitMQ",
@@ -416,7 +416,7 @@
       "label": "@shop/worker",
       "technology": null,
       "confidence": "observed",
-      "reasons": ["compose-build:worker", "k8s-image-match:ghcr.io/shop/worker:1.0"],
+      "reasons": ["compose-build:worker"],
       "outsideWorkspace": false,
       "aliases": ["worker"],
       "origin": "discovered",

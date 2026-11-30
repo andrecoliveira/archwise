@@ -139,7 +139,7 @@ describe('system fixture', () => {
         'k8s-workload:Deployment/api',
       ]),
     );
-    expect(byId.get('k8s:k8s/rabbitmq.yaml#StatefulSet/rabbitmq')).toMatchObject({
+    expect(byId.get('k8s:default/StatefulSet/rabbitmq')).toMatchObject({
       type: 'queue',
       technology: 'RabbitMQ',
       confidence: 'observed',

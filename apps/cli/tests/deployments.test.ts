@@ -67,6 +67,7 @@ const workload = (
   kind,
   name,
   image,
+  namespace: null,
   resource: null,
   ports: [],
   replicas: null,
@@ -82,6 +83,7 @@ const dockerfileFact = (pkg: string, file: string, image: string): Fact[] => [
     file,
     kind: 'dockerfile',
     name: 'Dockerfile',
+    namespace: null,
     image,
     resource: null,
     ports: [3000],
@@ -102,6 +104,125 @@ const dockerfileFact = (pkg: string, file: string, image: string): Fact[] => [
 ];
 const node = (graph: ReturnType<typeof buildArchitectureGraph>, nodeId: string) =>
   graph.nodes.find((item) => item.id === nodeId);
+
+const compose = (service: string, pkg: string | null, image: string | null = null): Fact => ({
+  type: 'compose-service',
+  file: 'compose.yaml',
+  service,
+  package: pkg,
+  image,
+  evidence: [{ path: 'compose.yaml', lines: { start: 2, end: 3 }, ruleId: 'compose-service' }],
+});
+const composeResource = (service: string, technology: string, label: string): Fact => ({
+  type: 'resource',
+  kind: 'datastore',
+  technology,
+  label,
+  confidence: 'observed',
+  compose: { file: 'compose.yaml', service },
+  evidence: [{ path: 'compose.yaml', lines: { start: 5, end: 6 }, ruleId: 'compose-image' }],
+});
+const pgClient: Fact = {
+  type: 'relation',
+  kind: 'depends-on',
+  from: { package: API },
+  to: { resource: { kind: 'datastore', technology: 'postgresql' } },
+  confidence: 'inferred',
+  reason: 'client-library:pg',
+  evidence: [{ path: API, lines: null, ruleId: 'client-library' }],
+};
+const postgres = (name: string, file = 'k8s/db.yaml') =>
+  workload(file, 'StatefulSet', name, 'postgres:16', {
+    resource: { kind: 'datastore', technology: 'postgresql', label: 'PostgreSQL' },
+  });
+
+describe('deployments next to Compose (review of PR 3a)', () => {
+  test('a Kubernetes datastore never makes the Compose one ambiguous', () => {
+    const graph = buildArchitectureGraph(
+      inventory(),
+      analysis([composeResource('db', 'postgresql', 'PostgreSQL'), postgres('postgres'), pgClient]),
+    );
+    expect(graph.diagnostics).toEqual([]);
+    expect(graph.edges.find((edge) => edge.source === id(API))?.target).toBe(
+      'compose:compose.yaml#db',
+    );
+  });
+
+  test('a Kubernetes datastore named like the Compose one is the same component', () => {
+    const graph = buildArchitectureGraph(
+      inventory(),
+      analysis([composeResource('db', 'postgresql', 'PostgreSQL'), postgres('db')]),
+    );
+    expect(graph.nodes.some((item) => item.id.startsWith('k8s:'))).toBe(false);
+    expect(node(graph, 'compose:compose.yaml#db')?.deployments?.map((d) => d.kind)).toEqual([
+      'StatefulSet',
+    ]);
+  });
+
+  test('copies of one workload in several files are one component', () => {
+    const graph = buildArchitectureGraph(
+      inventory(),
+      analysis([
+        postgres('postgres', 'k8s/base/db.yaml'),
+        postgres('postgres', 'release/all.yaml'),
+      ]),
+    );
+    const k8s = graph.nodes.filter((item) => item.id.startsWith('k8s:'));
+    expect(k8s.map((item) => item.id)).toEqual(['k8s:default/StatefulSet/postgres']);
+    expect(k8s[0]!.deployments?.map((d) => d.evidence.path)).toEqual([
+      'k8s/base/db.yaml',
+      'release/all.yaml',
+    ]);
+  });
+
+  test('namespaces keep workloads apart', () => {
+    const graph = buildArchitectureGraph(
+      inventory(),
+      analysis([
+        workload('k8s/a.yaml', 'Deployment', 'api', 'ghcr.io/acme/api', { namespace: 'default' }),
+        workload('k8s/a.yaml', 'Deployment', 'api', 'ghcr.io/acme/worker', { namespace: 'other' }),
+      ]),
+    );
+    expect(node(graph, id(API))?.deployments).toHaveLength(1);
+    expect(node(graph, id(WORKER))?.deployments).toHaveLength(1);
+    expect(graph.diagnostics).toEqual([]);
+  });
+
+  test('a workload attaches by its name to a package directory or a Compose service', () => {
+    const graph = buildArchitectureGraph(
+      inventory([manifest('src/currencyservice/package.json', 'grpc-currency-service')]),
+      analysis([
+        compose('vote', null, 'python'),
+        workload('k8s/c.yaml', 'Deployment', 'currencyservice', 'gcr.io/x/currencyservice:v1'),
+        workload('k8s/v.yaml', 'Deployment', 'vote', 'dockersamples/examplevotingapp_vote'),
+      ]),
+    );
+    expect(node(graph, id('src/currencyservice/package.json'))?.deployments?.[0]?.name).toBe(
+      'currencyservice',
+    );
+    expect(node(graph, 'compose:compose.yaml#vote')?.deployments?.[0]?.name).toBe('vote');
+    expect(graph.nodes.some((item) => item.id.startsWith('k8s:'))).toBe(false);
+  });
+
+  test('a Dockerfile does not make a frontend observed', () => {
+    const facts: Fact[] = [
+      ...dockerfileFact(API, 'apps/api/Dockerfile', 'node:22'),
+      {
+        type: 'package-role',
+        package: API,
+        role: 'frontend',
+        technology: 'next',
+        confidence: 'inferred',
+        reason: 'framework-dependency:next',
+        evidence: [{ path: API, lines: null, ruleId: 'framework-dependency' }],
+      },
+    ];
+    expect(node(buildArchitectureGraph(inventory(), analysis(facts)), id(API))).toMatchObject({
+      type: 'frontend',
+      confidence: 'inferred',
+    });
+  });
+});
 
 describe('deployments', () => {
   test('a Dockerfile deployment is listed on its package and makes a library an observed service', () => {
@@ -186,7 +307,7 @@ describe('deployments', () => {
         ],
       },
     );
-    const k8s = 'k8s:k8s/db.yaml#StatefulSet/postgres';
+    const k8s = 'k8s:default/StatefulSet/postgres';
     expect(node(graph, k8s)).toMatchObject({
       type: 'datastore',
       label: 'postgres',
@@ -230,9 +351,9 @@ describe('deployments', () => {
       analysis([workload('k8s/api.yaml', 'Deployment', 'api', 'ghcr.io/acme/api:1')]),
     );
     expect(graph.diagnostics).toContain(
-      'Ambiguous Kubernetes image: ghcr.io/acme/api:1 matches @other/api, @shop/api',
+      'Ambiguous Kubernetes workload: Deployment/api matches @other/api, @shop/api',
     );
-    expect(node(graph, 'k8s:k8s/api.yaml#Deployment/api')).toMatchObject({
+    expect(node(graph, 'k8s:default/Deployment/api')).toMatchObject({
       type: 'service',
       confidence: 'observed',
       technology: 'acme/api',
@@ -244,7 +365,7 @@ describe('deployments', () => {
       inventory(),
       analysis([workload('k8s/proxy.yaml', 'Deployment', 'edge', 'envoyproxy/envoy:v1.31')]),
     );
-    expect(node(graph, 'k8s:k8s/proxy.yaml#Deployment/edge')).toMatchObject({
+    expect(node(graph, 'k8s:default/Deployment/edge')).toMatchObject({
       type: 'service',
       label: 'edge',
       technology: 'envoyproxy/envoy',
@@ -275,7 +396,7 @@ describe('deployments', () => {
       source: id(WORKER),
       confidence: 'inferred',
     });
-    const standalone = 'job:k8s:k8s/backup.yaml#CronJob/backup#k8s/backup.yaml#0 3 * * *';
+    const standalone = 'job:k8s:default/CronJob/backup#k8s/backup.yaml#0 3 * * *';
     expect(node(graph, standalone)?.type).toBe('job');
     expect(graph.edges.some((edge) => edge.target === standalone)).toBe(false);
     expect(node(graph, id(WORKER))?.deployments?.[0]?.schedule).toBe('30 2 * * *');
@@ -339,8 +460,8 @@ describe('deployments', () => {
     const graph = buildArchitectureGraph(scan, result);
     // The api image is in root b, the package in root a: no cross-root link (Phase 6).
     expect(graph.nodes.filter((n) => n.id.startsWith('k8s:')).map((n) => n.id)).toEqual([
-      `k8s:${b}/deploy/api.yaml#Deployment/api`,
-      `k8s:${b}/deploy/q.yaml#StatefulSet/mq`,
+      `k8s:${b}/default/Deployment/api`,
+      `k8s:${b}/default/StatefulSet/mq`,
     ]);
     const revision = buildGraphRevision(
       graph,

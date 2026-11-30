@@ -197,6 +197,14 @@ Two pull requests, each shippable:
 1. **PR 3a: deployment manifests.** Both analyzers, the resolver, the revision, the Studio Details section, the fixture (the API gains a Dockerfile, and `k8s/` gains a Deployment for the API, a StatefulSet for Postgres, a Service and a CronJob), and the docs.
 2. **PR 3b: precision review and the exit gate.** The vendored fixtures, the expected graphs, the report, fixes for any false positives found, and the roadmap's Phase 4 exit-gate evidence.
 
+## 10a. Changes after review (2026-11-30)
+
+The independent review and runs on three open-source projects (the voting app, `microservices-demo` and Turborepo's `with-docker`) changed §4 and §6:
+- **Content markers.** YAML is an input only when it has top-level `apiVersion:` and `kind:` lines: discovery checks before charging the source budget, so lockfiles, workflows and translations never cost budget or become gaps. Source exclusions apply only to the extensions of the analyzer that declares them.
+- **Identity.** A workload is one per namespace, kind and name, whichever files declare it; ids are `k8s:<namespace>/<Kind>/<name>`. Services match within their namespace through a label index.
+- **Matching.** Packages also answer to their directory name, and a workload without an image match attaches to the one package or Compose service named like the workload. A catalog workload named like a Compose resource of its technology is that component, and client libraries prefer Compose resources. The diagnostic is `Ambiguous Kubernetes workload` (`ambiguous-k8s-workload`).
+- **Roles.** A Dockerfile's observed role counts only for the role it decides.
+
 ## 11. Calls made by Claude (owner may overturn)
 
 - Deployments attach to packages as Details lines, not as separate deployment-unit nodes, to keep one box per component (the parent spec's "deployment units" are these lines).

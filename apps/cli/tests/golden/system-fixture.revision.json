@@ -542,7 +542,7 @@
         ]
       },
       {
-        "id": "q-e226eb352f40087b",
+        "id": "q-b2da38f9b17a0de4",
         "kind": "queue",
         "label": "rabbitmq",
         "repositoryId": "repo-root",
@@ -593,7 +593,7 @@
         "repositoryId": "repo-root",
         "confidence": {
           "level": "observed",
-          "reasons": ["compose-build", "k8s-image-match"]
+          "reasons": ["compose-build"]
         },
         "evidenceIds": ["ev-3a68163e814fce13", "ev-4ec971dd896dc0ea", "ev-514bf1cf30fca05b"]
       },

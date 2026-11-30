@@ -51,7 +51,7 @@ const DIAGNOSTIC_CODES: readonly [prefix: string, code: string][] = [
   ['Ambiguous package name', 'ambiguous-package-name'],
   ['Ambiguous resource', 'ambiguous-resource'],
   ['Ambiguous call', 'ambiguous-call'],
-  ['Ambiguous Kubernetes image', 'ambiguous-k8s-image'],
+  ['Ambiguous Kubernetes workload', 'ambiguous-k8s-workload'],
   ['Analyzer failed', 'analyzer-failed'],
   ['Unresolved dependency', 'unresolved-dependency'],
   ['Scan truncated', 'scan-truncated'],
