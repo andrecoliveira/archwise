@@ -301,3 +301,194 @@ describe('call resolution', () => {
     ).toEqual(['NODE_ENV apps/api/src/a.ts:2', 'NODE_ENV apps/api/src/b.ts:1']);
   });
 });
+
+const topic = (
+  pkg: string,
+  file: string,
+  line: number,
+  name: string,
+  direction: 'publishes' | 'consumes',
+  technology = 'bullmq',
+  confidence: 'observed' | 'inferred' = direction === 'publishes' ? 'inferred' : 'observed',
+): Fact => ({
+  type: 'topic',
+  package: pkg,
+  technology,
+  name,
+  direction,
+  confidence,
+  evidence: at(file, line, direction === 'publishes' ? 'topic-publish' : 'topic-consume'),
+});
+const job = (
+  pkg: string,
+  file: string,
+  line: number,
+  schedule: string,
+  technology = 'node-cron',
+  queue: string | null = null,
+): Fact => ({
+  type: 'job',
+  package: pkg,
+  technology,
+  schedule,
+  queue,
+  evidence: at(file, line, 'job-schedule'),
+});
+const WORKER = 'apps/worker/package.json';
+const withWorker = (): InventoryResult => inventory([manifest(WORKER, '@shop/worker')]);
+const TOPIC = 'topic:bullmq:emails';
+
+describe('topics and jobs', () => {
+  test('publish and consume draw topic edges and the broker link', () => {
+    const graph = buildArchitectureGraph(
+      withWorker(),
+      analysis([
+        topic(API, 'apps/api/src/server.ts', 4, 'emails', 'publishes'),
+        topic(WORKER, 'apps/worker/src/index.ts', 3, 'emails', 'consumes'),
+      ]),
+    );
+    const node = graph.nodes.find((item) => item.id === TOPIC)!;
+    expect(node).toMatchObject({
+      type: 'topic',
+      label: 'emails',
+      technology: 'BullMQ',
+      confidence: 'observed',
+      reasons: ['topic-consume:emails', 'topic-publish:emails'],
+    });
+    const edges = new Map(graph.edges.map((edge) => [edge.id, edge]));
+    expect(edges.get(`publishes:${id(API)}->${TOPIC}`)).toMatchObject({
+      type: 'publishes',
+      confidence: 'inferred',
+      reasons: ['topic-publish:emails'],
+    });
+    expect(edges.get(`consumes:${id(WORKER)}->${TOPIC}`)).toMatchObject({
+      type: 'consumes',
+      confidence: 'observed',
+      reasons: ['topic-consume:emails'],
+    });
+    const broker = edges.get(`depends-on:${TOPIC}->queue:bullmq`)!;
+    expect(broker).toMatchObject({
+      type: 'depends-on',
+      confidence: 'inferred',
+      reasons: ['topic-broker:bullmq'],
+    });
+    expect(broker.evidence.map((item) => item.kind)).toEqual(['topic-publish', 'topic-consume']);
+    expect(graph.nodes.find((item) => item.id === 'queue:bullmq')?.label).toBe('BullMQ');
+  });
+
+  test('a topic only created by a queue handle is inferred', () => {
+    const graph = buildArchitectureGraph(
+      inventory(),
+      analysis([topic(API, 'apps/api/src/server.ts', 4, 'emails', 'publishes')]),
+    );
+    expect(graph.nodes.find((item) => item.id === TOPIC)?.confidence).toBe('inferred');
+  });
+
+  test('the broker link uses a unique Compose broker', () => {
+    const graph = buildArchitectureGraph(
+      withWorker(),
+      analysis([
+        {
+          type: 'resource',
+          kind: 'queue',
+          technology: 'rabbitmq',
+          label: 'RabbitMQ',
+          confidence: 'observed',
+          compose: { file: 'compose.yaml', service: 'mq' },
+          evidence: [
+            { path: 'compose.yaml', lines: { start: 5, end: 6 }, ruleId: 'compose-image' },
+          ],
+        },
+        topic(API, 'apps/api/src/q.ts', 2, 'tasks', 'publishes', 'rabbitmq', 'observed'),
+      ]),
+    );
+    expect(graph.edges.find((edge) => edge.source === 'topic:rabbitmq:tasks')?.target).toBe(
+      'compose:compose.yaml#mq',
+    );
+    expect(graph.nodes.find((item) => item.id === 'topic:rabbitmq:tasks')?.technology).toBe(
+      'RabbitMQ',
+    );
+  });
+
+  test('topic labels are masked and bounded', () => {
+    const long = 'x'.repeat(300);
+    // The revision's label limit (`LIMITS.label`).
+    const graph = buildArchitectureGraph(
+      inventory(),
+      analysis([topic(API, 'apps/api/src/q.ts', 2, long, 'publishes', 'kafka', 'observed')]),
+    );
+    const node = graph.nodes.find((item) => item.type === 'topic')!;
+    expect(node.id).toBe(`topic:kafka:${long}`);
+    expect(Array.from(node.label)).toHaveLength(256);
+  });
+
+  test('cron jobs are contained by their package', () => {
+    const graph = buildArchitectureGraph(
+      withWorker(),
+      analysis([job(WORKER, 'apps/worker/src/index.ts', 7, '0 * * * *')]),
+    );
+    const jobId = `job:${id(WORKER)}#apps/worker/src/index.ts#0 * * * *`;
+    expect(graph.nodes.find((item) => item.id === jobId)).toMatchObject({
+      type: 'job',
+      label: '0 * * * *',
+      technology: 'node-cron',
+      confidence: 'observed',
+      reasons: ['job-schedule:0 * * * *'],
+    });
+    expect(graph.edges.find((edge) => edge.target === jobId)).toMatchObject({
+      id: `contains:${id(WORKER)}->${jobId}`,
+      type: 'contains',
+      source: id(WORKER),
+      confidence: 'observed',
+      reasons: ['job-schedule:0 * * * *'],
+    });
+  });
+
+  test('BullMQ repeat jobs belong to the single consumer', () => {
+    const graph = buildArchitectureGraph(
+      withWorker(),
+      analysis([
+        topic(API, 'apps/api/src/q.ts', 1, 'emails', 'publishes'),
+        topic(WORKER, 'apps/worker/src/w.ts', 1, 'emails', 'consumes'),
+        job(API, 'apps/api/src/q.ts', 2, '0 8 * * *', 'bullmq', 'emails'),
+      ]),
+    );
+    const contains = graph.edges.filter((edge) => edge.type === 'contains');
+    expect(contains.map((edge) => `${edge.source} ${edge.target}`)).toEqual([
+      `${id(WORKER)} job:${id(WORKER)}#apps/api/src/q.ts#0 8 * * *`,
+    ]);
+    expect(graph.nodes.find((item) => item.type === 'job')?.technology).toBe('BullMQ');
+  });
+
+  test('BullMQ repeat jobs belong to the topic when no single consumer exists', () => {
+    const graph = buildArchitectureGraph(
+      withWorker(),
+      analysis([
+        topic(API, 'apps/api/src/q.ts', 1, 'emails', 'publishes'),
+        topic(WORKER, 'apps/worker/src/w.ts', 1, 'emails', 'consumes'),
+        topic(ADMIN, 'apps/admin/src/w.ts', 1, 'emails', 'consumes'),
+        job(API, 'apps/api/src/q.ts', 2, '0 8 * * *', 'bullmq', 'emails'),
+        job(API, 'apps/api/src/q.ts', 3, '0 9 * * *', 'bullmq', null),
+      ]),
+    );
+    expect(
+      graph.edges.filter((edge) => edge.type === 'contains').map((edge) => edge.source),
+    ).toEqual([id(API), TOPIC]);
+  });
+
+  test('two jobs on one schedule merge in one file and stay apart in two', () => {
+    const graph = buildArchitectureGraph(
+      withWorker(),
+      analysis([
+        job(WORKER, 'apps/worker/src/a.ts', 3, '0 * * * *'),
+        job(WORKER, 'apps/worker/src/a.ts', 9, '0 * * * *'),
+        job(WORKER, 'apps/worker/src/b.ts', 1, '0 * * * *'),
+      ]),
+    );
+    const jobs = graph.nodes.filter((item) => item.type === 'job');
+    expect(jobs.map((item) => item.evidence.map((e) => `${e.path}:${e.lines?.start}`))).toEqual([
+      ['apps/worker/src/a.ts:3', 'apps/worker/src/a.ts:9'],
+      ['apps/worker/src/b.ts:1'],
+    ]);
+  });
+});

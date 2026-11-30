@@ -1,4 +1,5 @@
 import {
+  LIMITS,
   compareCodeUnits,
   maskConfigValue,
   maskSecretsInValue,
@@ -27,8 +28,9 @@ import type { AnalysisResult } from './run-analyzers.js';
  */
 
 export type ViewNodeType =
-  'frontend' | 'service' | 'module' | 'datastore' | 'queue' | 'external-system' | 'job';
-export type ViewEdgeType = 'depends-on' | 'calls' | 'publishes' | 'consumes' | 'reads' | 'writes';
+  'frontend' | 'service' | 'module' | 'datastore' | 'queue' | 'external-system' | 'job' | 'topic';
+export type ViewEdgeType =
+  'contains' | 'depends-on' | 'calls' | 'publishes' | 'consumes' | 'reads' | 'writes';
 export type ViewConfidence = 'observed' | 'inferred';
 
 export interface ViewEvidence {
@@ -169,6 +171,22 @@ interface EdgeDraft {
   reasons: Set<string>;
   evidence: ViewEvidence[];
 }
+
+/** Labels taken from source text: masked and bounded to the revision's label limit. */
+const sourceLabel = (text: string): string =>
+  Array.from(redactSensitiveText(text)).slice(0, LIMITS.label).join('');
+
+/** Catalog labels of queue technologies, for topics whose broker the catalog did not name. */
+const TOPIC_TECHNOLOGY_LABELS: Readonly<Record<string, string>> = {
+  bullmq: 'BullMQ',
+  kafka: 'Kafka',
+  rabbitmq: 'RabbitMQ',
+};
+const JOB_TECHNOLOGY_LABELS: Readonly<Record<string, string>> = {
+  'node-cron': 'node-cron',
+  nestjs: 'NestJS',
+  bullmq: 'BullMQ',
+};
 
 /** `1,204`: digits grouped by thousands, independent of the locale. */
 const grouped = (count: number): string => String(count).replace(/\B(?=(\d{3})+$)/g, ',');
@@ -718,6 +736,119 @@ export function resolveArchitecture(
     for (const reason of item.reasons) edge.reasons.add(reason);
     edge.evidence.push(...item.evidence);
     edges.set(key, edge);
+  }
+
+  // ---- Topics and jobs (spec §7): nodes of their own, facts stay on the package that states them ----
+  const addEdge = (
+    type: ViewEdgeType,
+    source: string,
+    target: string,
+    confidence: ViewConfidence,
+    reason: string,
+    evidence: readonly ViewEvidence[],
+  ): void => {
+    const key = pairKey(source, target, type);
+    const edge = edges.get(key) ?? {
+      id: `${type}:${source}->${target}`,
+      type,
+      source,
+      target,
+      confidence,
+      reasons: new Set<string>(),
+      evidence: [],
+    };
+    if (confidence === 'observed') edge.confidence = 'observed';
+    edge.reasons.add(reason);
+    edge.evidence.push(...evidence);
+    edges.set(key, edge);
+  };
+  const topicId = (rootId: string, technology: string, name: string): string =>
+    `topic:${multiRoot ? `${rootId}/` : ''}${technology}:${name}`;
+  const topicTechnologies = new Map<string, string>();
+  for (const at of located) {
+    const { fact } = at;
+    if (fact.type !== 'topic') continue;
+    const owner = packageNode(at, fact.package);
+    if (!owner) continue;
+    const id = topicId(at.rootId, fact.technology, fact.name);
+    const evidence = fact.evidence.map((item) => view(at, item));
+    const reason = `topic-${fact.direction === 'publishes' ? 'publish' : 'consume'}:${sourceLabel(fact.name)}`;
+    const existing = nodes.get(id);
+    if (existing) {
+      if (fact.confidence === 'observed') existing.confidence = 'observed';
+      existing.reasons.add(reason);
+      existing.evidence.push(...evidence);
+    } else {
+      const repository = repositoryOf(at);
+      nodes.set(id, {
+        id,
+        rootId: at.rootId,
+        type: 'topic',
+        label: sourceLabel(fact.name),
+        technology:
+          labels.get(`queue:${fact.technology}`) ??
+          TOPIC_TECHNOLOGY_LABELS[fact.technology] ??
+          fact.technology,
+        confidence: fact.confidence,
+        reasons: new Set([reason]),
+        outsideWorkspace: false,
+        aliases: new Set(),
+        properties: [],
+        evidence,
+        ...(repository ? { repository } : {}),
+      });
+      topicTechnologies.set(id, fact.technology);
+    }
+    addEdge(fact.direction, owner.id, id, fact.confidence, reason, evidence);
+  }
+  for (const [id, technology] of topicTechnologies) {
+    const key = `queue:${technology}`;
+    if (!labels.has(key)) labels.set(key, TOPIC_TECHNOLOGY_LABELS[technology] ?? technology);
+    const broker = technologyNode('queue', technology);
+    const topic = nodes.get(id)!;
+    nodes.get(broker)!.evidence.push(...topic.evidence);
+    addEdge('depends-on', id, broker, 'inferred', `topic-broker:${technology}`, topic.evidence);
+  }
+  const consumersOf = (topic: string): string[] =>
+    [...edges.values()]
+      .filter((edge) => edge.type === 'consumes' && edge.target === topic)
+      .map((edge) => edge.source);
+  for (const at of located) {
+    const { fact } = at;
+    if (fact.type !== 'job') continue;
+    const declaring = packageNode(at, fact.package);
+    if (!declaring) continue;
+    // A BullMQ repeat job runs where its queue is consumed; without one consumer, on the queue.
+    let owner = declaring.id;
+    if (fact.technology === 'bullmq' && fact.queue !== null) {
+      const topic = topicId(at.rootId, 'bullmq', fact.queue);
+      const consumers = consumersOf(topic);
+      if (consumers.length === 1) owner = consumers[0]!;
+      else if (nodes.has(topic)) owner = topic;
+    }
+    const evidence = fact.evidence.map((item) => view(at, item));
+    const id = `job:${owner}#${evidence[0]?.path ?? ''}#${fact.schedule}`;
+    const reason = `job-schedule:${sourceLabel(fact.schedule)}`;
+    const existing = nodes.get(id);
+    if (existing) existing.evidence.push(...evidence);
+    else {
+      const repository = repositoryOf(at);
+      nodes.set(id, {
+        id,
+        rootId: at.rootId,
+        type: 'job',
+        label: sourceLabel(fact.schedule),
+        technology: JOB_TECHNOLOGY_LABELS[fact.technology] ?? fact.technology,
+        confidence: 'observed',
+        reasons: new Set([reason]),
+        outsideWorkspace: false,
+        aliases: new Set(),
+        properties: [],
+        evidence,
+        ...(repository ? { repository } : {}),
+      });
+    }
+    addEdge('contains', owner, id, 'observed', reason, evidence);
   }
 
   // ---- Failures and output ----

@@ -226,7 +226,7 @@ The `calls` edge:
 **Interfaces:**
 - Topic node:
   - id per the Global Constraints;
-  - `label` is the name, passed through `redactSensitiveText` and truncated to 128 code points;
+  - `label` is the name, passed through `redactSensitiveText` and truncated to `LIMITS.label` (256 code points);
   - `technology` is the catalog label: the `queue:<tech>` resource label when known, else a fixed map (`bullmq` → `BullMQ`, `kafka` → `Kafka`, `rabbitmq` → `RabbitMQ`);
   - `confidence` is `observed` when any fact on it is observed;
   - reasons `topic-publish:<name>` and/or `topic-consume:<name>`.
