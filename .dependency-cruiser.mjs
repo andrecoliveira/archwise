@@ -48,6 +48,8 @@ export default {
           '^packages/(analyzers|application|domain)/',
           'node_modules/yaml/',
           'node_modules/[.]pnpm/yaml@',
+          'node_modules/typescript/',
+          'node_modules/[.]pnpm/typescript@',
         ],
       },
     },

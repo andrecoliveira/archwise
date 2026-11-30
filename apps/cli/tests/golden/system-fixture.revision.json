@@ -43,6 +43,12 @@
         "analyzerId": "prisma-schema",
         "analyzerVersion": "1.0.0",
         "status": "complete"
+      },
+      {
+        "repositoryId": "repo-root",
+        "analyzerId": "ts-source",
+        "analyzerVersion": "1.0.0",
+        "status": "complete"
       }
     ],
     "evidence": [

@@ -1,0 +1,83 @@
+import ts from 'typescript';
+import type { Fact, FactEvidence, PackageFact } from '@archwise/application';
+
+/** Route frameworks a package's dependencies name (spec §5.3). */
+export interface Frameworks {
+  /** Express-style method calls (`app.get('/p', h)`): 'express', 'fastify' or 'koa'. */
+  readonly calls: string | null;
+  readonly nest: boolean;
+  readonly next: boolean;
+}
+
+export interface FileContext {
+  readonly source: ts.SourceFile;
+  /** Repository-relative path. */
+  readonly path: string;
+  readonly owner: PackageFact;
+  /** Same-repository packages by name. */
+  readonly byName: ReadonlyMap<string, PackageFact>;
+  readonly frameworks: Frameworks;
+  /** Emits a fact; `at` is the text position that orders facts on the same line. */
+  emit(fact: Fact, at: number): void;
+  /** Counts a call, route or import whose target is not literal. */
+  dynamic(): void;
+  /** One evidence item for a node's line range. */
+  evidence(node: ts.Node, ruleId: string): FactEvidence[];
+}
+
+const CALL_FRAMEWORKS: readonly (readonly [string, readonly string[]])[] = [
+  ['express', ['express']],
+  ['fastify', ['fastify']],
+  ['koa', ['koa', '@koa/router', 'koa-router']],
+];
+
+export function frameworksOf(owner: PackageFact): Frameworks {
+  const all = new Set([...owner.dependencies, ...owner.devDependencies]);
+  const calls = CALL_FRAMEWORKS.find(([, names]) => names.some((name) => all.has(name)));
+  return {
+    calls: calls?.[0] ?? null,
+    nest: all.has('@nestjs/core') || all.has('@nestjs/common'),
+    next: all.has('next'),
+  };
+}
+
+export function lineRange(node: ts.Node, source: ts.SourceFile): { start: number; end: number } {
+  return {
+    start: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
+    end: source.getLineAndCharacterOfPosition(node.end).line + 1,
+  };
+}
+
+/** The method name of `x.name(…)`, else null. */
+export function calledMethod(call: ts.CallExpression): string | null {
+  const callee = call.expression;
+  return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.name)
+    ? callee.name.text
+    : null;
+}
+
+/** The receiver identifier of `name.method(…)`, else null. */
+export function receiverName(call: ts.CallExpression): string | null {
+  const callee = call.expression;
+  return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)
+    ? callee.expression.text
+    : null;
+}
+
+/** A property of an object literal by name, ignoring spreads and computed keys. */
+export function property(
+  object: ts.ObjectLiteralExpression,
+  name: string,
+): ts.Expression | undefined {
+  for (const item of object.properties) {
+    if (
+      ts.isPropertyAssignment(item) &&
+      (ts.isIdentifier(item.name) || ts.isStringLiteral(item.name)) &&
+      item.name.text === name
+    ) {
+      return item.initializer;
+    }
+    if (ts.isShorthandPropertyAssignment(item) && item.name.text === name) return item.name;
+  }
+  return undefined;
+}
