@@ -96,9 +96,18 @@ export function systemGraph(graph: Graph): Graph {
 function computeSystemGraph(graph: Graph): Graph {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const shown = new Set(graph.nodes.filter(visible).map((node) => node.id));
+  // A job hides with its container; a topic that only hidden libraries use hides with them,
+  // since its relations are in the library note, not drawn.
+  const users = new Map<string, boolean>();
+  for (const edge of graph.edges) {
+    if (edge.type === 'publishes' || edge.type === 'consumes') {
+      users.set(edge.target, (users.get(edge.target) ?? false) || shown.has(edge.source));
+    }
+  }
   for (const edge of graph.edges) {
     if (edge.type === 'contains' && !shown.has(edge.source)) shown.delete(edge.target);
   }
+  for (const [topic, used] of users) if (!used) shown.delete(topic);
   const outgoing = new Map<string, GraphEdge[]>();
   for (const edge of [...graph.edges].sort(byId)) {
     if (edge.type !== 'depends-on') continue;
@@ -203,13 +212,17 @@ function computeSystemGraph(graph: Graph): Graph {
 const LIBRARY_KINDS: ReadonlySet<string> = new Set(['calls', 'publishes', 'consumes', 'contains']);
 
 /**
- * Connections a library states, which the System view does not draw (spec §5.1):
- * "@shop/queue publishes to emails", sorted. The All packages view draws them.
+ * Connections to or from a library, which the System view does not draw (spec §5.1):
+ * "@shop/queue publishes to emails" or "@shop/web calls @shop/routes", sorted. The All packages
+ * view draws them.
  */
 export function libraryConnections(graph: Graph): string[] {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+  const library = (id: string): boolean => nodes.get(id)?.type === 'module';
   return graph.edges
-    .filter((edge) => LIBRARY_KINDS.has(edge.type) && nodes.get(edge.source)?.type === 'module')
+    .filter(
+      (edge) => LIBRARY_KINDS.has(edge.type) && (library(edge.source) || library(edge.target)),
+    )
     .map(
       (edge) =>
         `${nodes.get(edge.source)!.label} ${relationWording(edge.type)} ${nodes.get(edge.target)?.label ?? edge.target}`,

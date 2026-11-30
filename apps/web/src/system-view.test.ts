@@ -188,8 +188,8 @@ test('only depends-on is lifted through libraries', () => {
       ],
     ),
   );
+  // The topic only the hidden library publishes to hides with it, and its broker link too.
   expect(view.edges.map((edge) => `${edge.id} ${edge.type}`)).toEqual([
-    'depends-on:emails->bullmq depends-on',
     'indirect:worker->bullmq depends-on',
   ]);
 });
@@ -228,4 +228,28 @@ test('a direct calls edge does not suppress an indirect depends-on', () => {
     graphOf([api, core, pg], [discoveredEdge('api', 'core'), discoveredEdge('core', 'pg'), calls]),
   );
   expect(view.edges.map((edge) => edge.id)).toEqual(['calls:api->pg', 'indirect:api->pg']);
+});
+
+test('a topic only libraries use hides with them; one a service uses stays', () => {
+  const graph = graphOf(
+    [worker, queueLib, emails, broker],
+    [publishes, discoveredEdge('emails', 'bullmq')],
+  );
+  expect(systemGraph(graph).nodes.map((node) => node.id)).toEqual(['worker', 'bullmq']);
+  const used = graphOf(
+    [worker, queueLib, emails],
+    [
+      publishes,
+      discoveredEdge('worker', 'emails', { id: 'consumes:worker->emails', type: 'consumes' }),
+    ],
+  );
+  expect(systemGraph(used).nodes.map((node) => node.id)).toEqual(['worker', 'emails']);
+});
+
+test('a call into a library is noted too', () => {
+  const graph = graphOf(
+    [worker, queueLib],
+    [discoveredEdge('worker', 'qlib', { id: 'calls:worker->qlib', type: 'calls' })],
+  );
+  expect(libraryConnections(graph)).toEqual(['@shop/worker calls @shop/queue']);
 });
