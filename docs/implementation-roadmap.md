@@ -36,7 +36,7 @@ Finalization does not mean development stops. It establishes a reliable open-sou
 
 Snapshot as of 2026-11-30, after PRs #5 to #26: Phases 0 to 5 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
 
-**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 is next.
+**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 is in progress ([spec](superpowers/specs/2026-11-30-incremental-multi-repo-design.md)). PR 6a added the analyzer cache (store schema 3) and child revisions with change summaries.
 
 | Phase | State on `main` | What is missing for the exit gate |
 |---|---|---|
@@ -46,7 +46,7 @@ Snapshot as of 2026-11-30, after PRs #5 to #26: Phases 0 to 5 and the three Stud
 | 3 | Complete (2026-11-22) | — |
 | 4 | Complete (2026-11-30) | — |
 | 5 | Complete (2026-11-30) | — |
-| 6 | Not started | — |
+| 6 | In progress: analyzer cache and child revisions (PR 6a) | Watch mode and branch recovery (6b); cross-repository statuses, attestations and workspace export (6c) |
 | 7 | Alpha only: Sandbox JSON v1 snapshots autosaved per session | Revision-based operation log, undo/redo, rebase, checksummed exports |
 | 8 | Alpha only: deterministic capacity simulation with replicas and A/B | Latency, availability, retries, queues, cost, seeds, scenario templates |
 | 9 | Alpha only: offline coach questions | Question packs and rubric, provider interface, consent flow |
@@ -395,7 +395,7 @@ Keep graphs current and resolve relationships across repositories without losing
 - Add file watching with debounce, overflow recovery, pause/resume, and clean rescan.
 - Cache analyzer output by content hash, analyzer version, and relevant configuration.
 - Build atomic child revisions and publish patches only after invariant validation.
-- Resolve declared package coordinates, service names, images, schemas, topics, Terraform outputs, and workspace hints across roots.
+- Resolve declared package coordinates, service names, images and topics across roots. Schemas and Terraform outputs need analyzers that do not exist yet; they move to a post-1.0 analyzer pack (spec 2026-11-30 §11).
 - Add user confirmations/rejections as separate attestations.
 - Detect Git branch changes and stale evidence.
 - Add a reviewed, exportable `archwise.workspace.json` format without creating it automatically.

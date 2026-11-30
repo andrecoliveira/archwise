@@ -107,8 +107,9 @@ The interface has a memory adapter and a SQLite adapter (migration 3, table `ana
   - The `graph` event and `/api/v1/status` carry `changes` with totals only.
   - `GET /api/v1/changes` returns the id lists against the previous graph served in this process.
 - **The Studio.**
-  - It marks changed and added components for one view ("Changed in the last rescan"), with a legend entry.
-  - The revision chip names the parent.
+  - It tags components that were added or changed "Changed". The tag is text, so it needs no legend.
+  - **Scan details** says "Since the previous revision: A added, C changed, R removed".
+  - Revision ids stay in the terminal, because the served graph does not carry them.
 
 ## 6. Watch mode (PR 6b)
 
@@ -329,4 +330,6 @@ Docs move with each PR: `architecture.md`, `security.md` (cache contents, new en
 - **Attestations are keyed by view id;** a subject that disappears is listed, never silently dropped.
 - **Terraform outputs and schema registries leave Phase 6** for a post-1.0 analyzer pack.
 - **`--print-workspace` prints to stdout only.**
+- **The Studio's change marks are a text tag and a line in Scan details,** not a legend and a parent id on the chip (decided during 6a).
+- **Plain scans (`--graph`, `--json`, the summary) still never open the store,** so they never use the cache. Only `--serve` and `--sessions` do.
 - **Three PRs.**

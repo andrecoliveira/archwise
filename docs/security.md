@@ -30,6 +30,7 @@ The local SQLite store ([ADR 0006](decisions/0006-local-store-node-sqlite.md)) l
 - the closed list of Compose configuration values, masked (see below);
 - what source files state, with file and line: routes, environment variable **names**, outbound call targets, queue topic names and job schedules, masked (see below);
 - deployments: Dockerfile base images and exposed ports, and Kubernetes workload names, images, replicas, ports and CronJob schedules, with images masked;
+- the analyzer cache: each analysis's last complete output, which holds the same facts as above (paths, names, masked values) and the sha256 digests of the files it read, never their text;
 - Sandbox documents.
 
 It never contains source file contents, environment variable values or commands. It is not synchronized or exported, and the API never returns root paths. Session routes require the local session capability. Mutations also require a same-origin `Origin` header, a JSON content type and a body under 300,000 bytes. Users can delete the directory to remove all stored data.
