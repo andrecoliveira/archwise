@@ -206,3 +206,18 @@ test('the summary says a component runs in Kubernetes', () => {
   });
   expect(summaryLine(node, graphOf([node]))).toBe('Service · fastify · runs in Kubernetes');
 });
+
+test('a relation to a library group counts the relations it stands for', () => {
+  const a = discoveredNode('a', { type: 'service' });
+  const group = discoveredNode('group:packages', { label: 'packages/ · 3 libraries' });
+  const edge = discoveredEdge('a', 'group:packages', { merged: 3 });
+  expect(
+    edgeLabels(
+      edge,
+      new Map([
+        ['a', a],
+        ['group:packages', group],
+      ]),
+    ).label,
+  ).toBe('depends on · 3 relations');
+});

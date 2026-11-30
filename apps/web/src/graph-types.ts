@@ -82,6 +82,8 @@ export interface GraphNode {
   readonly outboundCalls?: readonly GraphOutboundCall[];
   /** Dockerfiles and Kubernetes workloads that deploy it; images masked by the server. */
   readonly deployments?: readonly GraphDeployment[];
+  /** Browser-only: a folder of libraries folded into one node (large graphs, Phase 5c). */
+  readonly group?: { readonly key: string; readonly members: readonly string[] };
 }
 
 export interface GraphDeployment {
@@ -133,6 +135,8 @@ export interface GraphEdge {
   readonly origin: 'discovered';
   readonly evidence: readonly GraphEvidence[];
   readonly indirect?: IndirectRelation;
+  /** Browser-only: how many relations a relation to a library group stands for. */
+  readonly merged?: number;
 }
 
 export interface GraphGap {

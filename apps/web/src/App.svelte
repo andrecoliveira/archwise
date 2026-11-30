@@ -37,6 +37,7 @@
   import Inspector, { type InspectorTab } from './Inspector.svelte';
   import { excerptIdsFrom } from './excerpt-client.js';
   import StudioTopBar from './StudioTopBar.svelte';
+  import { canExpand, groupLibraries } from './library-groups.js';
   import {
     connectLive,
     connectionLine,
@@ -190,7 +191,7 @@
   }
 
   const graph = $derived(graphData);
-  let graphView: StudioView = $state('system');
+  let graphView = $state<StudioView>('system');
   /** True when the System view would be empty, so the Studio opened on All packages. */
   const nothingRecognized = $derived(graph !== null && showsNothingRecognized(graph, historical));
   const shownGraph = $derived(graph ? graphForView(graph, graphView) : null);
@@ -201,6 +202,33 @@
     ) ?? [],
   );
   const visibleIds = $derived(new Set(visible.map((node) => node.id)));
+  // Large graphs (Phase 5c): the canvas folds libraries by folder in All packages; the component
+  // list keeps every package, and selecting a folded one opens its folder.
+  let expandedGroups = $state<ReadonlySet<string>>(new Set());
+  // Folding runs on what the search keeps, so a folder's count and relations match the search.
+  const canvasGraph = $derived.by(() => {
+    if (!shownGraph || graphView !== 'all') return shownGraph;
+    const kept = {
+      ...shownGraph,
+      nodes: visible,
+      edges: shownGraph.edges.filter((edge) => visibleIds.has(edge.source) && visibleIds.has(edge.target)),
+    };
+    return groupLibraries(kept, expandedGroups);
+  });
+  const canvasVisibleIds = $derived(new Set((canvasGraph?.nodes ?? []).map((node) => node.id)));
+  const selectedGroup = $derived(
+    canvasGraph?.nodes.find((node) => node.id === selectedId && node.group) ?? null,
+  );
+  const labelOf = $derived(new Map((graph?.nodes ?? []).map((node) => [node.id, node.label])));
+  function expandGroup(key: string): void {
+    expandedGroups = new Set([...expandedGroups, key]);
+  }
+  /** The folder a selected library is folded into, for the inspector's note. */
+  const foldedInto = $derived(
+    selectedId === null
+      ? null
+      : (canvasGraph?.nodes.find((node) => node.group?.members.includes(selectedId!)) ?? null),
+  );
   const selected = $derived(graph?.nodes.find((node) => node.id === selectedId) ?? null);
   const chip = $derived(
     graph ? revisionChip({ scan, graph, storeEnabled, historical, now }) : null,
@@ -285,6 +313,7 @@
       if (!signal.aborted) {
         const chosen = chooseWorkspaceGraph(detail, payload);
         graphData = chosen.graph;
+        expandedGroups = new Set();
         latestGraph = payload;
         graphView = initialView(chosen.graph);
         // Only the first complete load picks the mode for good; a preliminary packages graph
@@ -388,6 +417,7 @@
 
 <svelte:head><title>Archwise — Architecture Studio</title></svelte:head>
 <div class="studio">
+  {#if !drawerOpen}<a class="skip-link" href="#architecture-workspace">Skip to the architecture</a>{/if}
   <div class="topbar-wrap" inert={drawerOpen}>
   <StudioTopBar workspace={workspaceName(scan)} chip={chip ?? placeholderChip(loading)}
     {scan} bind:mode={() => studioMode, chooseMode} bind:search={filter} bind:searchInput {theme} onToggleTheme={toggleTheme}
@@ -438,7 +468,7 @@
         {#if notes}<ScanNotes view={notes} />{/if}
       {/if}
     </aside>
-    <section class="workspace" aria-label="Architecture workspace" inert={drawerOpen}>
+    <section class="workspace" id="architecture-workspace" tabindex="-1" aria-label="Architecture workspace" inert={drawerOpen}>
       <div class="workspace-header">
         <div class="workspace-title">
           <h1>{studioMode === 'sandbox' ? 'Your architecture playground' : 'Discovered architecture'}</h1>
@@ -467,6 +497,12 @@
       {/if}
       {#if nothingRecognized && studioMode === 'explore'}
         <p class="view-notice" role="status">No frontends, services or infrastructure were recognized; showing all packages.</p>
+      {/if}
+      {#if studioMode === 'explore' && graphView === 'all' && expandedGroups.size > 0}
+        <p class="view-notice" role="status">
+          Showing the libraries of {[...expandedGroups].join(', ')}.
+          <button type="button" onclick={() => (expandedGroups = new Set())}>Fold libraries again</button>
+        </p>
       {/if}
       {#if studioMode === 'explore'}
         <LibraryNote connections={libraryNotes} onShowAll={() => (graphView = 'all')} />
@@ -510,7 +546,7 @@
           </div>
         {:else}
         {#key workspaceKey}
-          <ArchitectureCanvas {graph} view={shownGraph} {visibleIds} bind:selectedId bind:mode={studioMode} {addRequest} {nodeStyle} filter={countFilter}
+          <ArchitectureCanvas {graph} view={canvasGraph} visibleIds={canvasVisibleIds} bind:selectedId bind:mode={studioMode} {addRequest} {nodeStyle} filter={countFilter}
             {initialDocument} onDocumentChange={(text) => autosave?.schedule(text)}
             onRestoreFailed={restoreFailed} />
         {/key}
@@ -523,7 +559,24 @@
       {#if selectedId?.startsWith('sandbox-')}
         <h2>Hypothetical component</h2>
         <p>This component exists only in Sandbox; it does not modify repository files.</p>
+      {:else if selectedGroup?.group}
+        <section class="group-panel" aria-label="Library folder">
+          <h2>{selectedGroup.group.key}/</h2>
+          <p>{selectedGroup.group.members.length.toLocaleString('en-US')} libraries, folded to keep a large graph readable.</p>
+          {#if canExpand(selectedGroup.group, canvasGraph?.nodes.length ?? 0)}
+            <button type="button" onclick={() => expandGroup(selectedGroup.group!.key)}>Show these libraries</button>
+          {:else}
+            <p class="quiet">Too many libraries to draw at once. Select one below or in the component list to inspect it.</p>
+          {/if}
+          <ul>
+            {#each selectedGroup.group.members.slice(0, 200) as id (id)}
+              <li><button type="button" class="link" onclick={() => (selectedId = id)}>{labelOf.get(id) ?? id}</button></li>
+            {/each}
+            {#if selectedGroup.group.members.length > 200}<li>…and {(selectedGroup.group.members.length - 200).toLocaleString('en-US')} more</li>{/if}
+          </ul>
+        </section>
       {:else if graph && shownGraph}
+        {#if foldedInto?.group}<p class="quiet">Shown on the canvas inside {foldedInto.group.key}/.</p>{/if}
         <Inspector node={selected} view={shownGraph} full={graph} {excerptIds} {historical}
           bind:tab={inspectorTab} onSelect={(id) => (selectedId = id)} />
       {/if}

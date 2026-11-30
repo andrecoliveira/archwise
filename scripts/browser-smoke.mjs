@@ -11,6 +11,40 @@ if (!modulePath)
 const { chromium } = await import(pathToFileURL(modulePath).href);
 
 // Analyze a synthetic project and an isolated store; never the repository itself.
+/** 1,500 libraries with ~4,000 dependencies, a frontend and a service (Phase 5c budget). */
+async function createLargeFixture() {
+  const root = await mkdtemp(join(tmpdir(), 'archwise-smoke-large-'));
+  const write = async (path, value) => {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), `${JSON.stringify(value)}\n`);
+  };
+  const name = (i) => `@big/p${String(i).padStart(4, '0')}`;
+  await write('package.json', { name: 'big', private: true, workspaces: ['apps/*', 'packages/*'] });
+  for (let i = 0; i < 1500; i += 1) {
+    const dependencies = Object.fromEntries(
+      [1, 7, 31]
+        .map((step) => [name((i + step) % 1500), 'workspace:*'])
+        .slice(0, i % 3 === 0 ? 2 : 3),
+    );
+    await write(`packages/p${String(i).padStart(4, '0')}/package.json`, {
+      name: name(i),
+      dependencies,
+    });
+  }
+  const some = Object.fromEntries(
+    Array.from({ length: 10 }, (_, i) => [name(i * 100), 'workspace:*']),
+  );
+  await write('apps/web/package.json', {
+    name: '@big/web',
+    dependencies: { next: '15.0.0', ...some },
+  });
+  await write('apps/api/package.json', {
+    name: '@big/api',
+    dependencies: { express: '5.0.0', ...some },
+  });
+  return { root, dispose: () => rm(root, { recursive: true, force: true }) };
+}
+
 const fixtureRoot = await mkdtemp(join(tmpdir(), 'archwise-smoke-project-'));
 const dataDir = await mkdtemp(join(tmpdir(), 'archwise-smoke-store-'));
 const multiRoot = await mkdtemp(join(tmpdir(), 'archwise-smoke-multi-'));
@@ -1028,6 +1062,89 @@ try {
     await scanNotesPanel.getByText('compose.prod.yaml').waitFor();
     await scanNotesPanel.getByText('not analyzed: not supported yet').waitFor();
 
+    // Accessibility (Phase 5c): every interactive element has a name, a skip link leads to
+    // the architecture, focus is visible, and confidence reads by line style in both themes.
+    const unnamed = () =>
+      systemPage.evaluate(() => {
+        // Visible text, without aria-hidden glyphs (an icon-only button must have a label).
+        const text = (el) =>
+          [...el.childNodes]
+            .map((child) =>
+              child.nodeType === 3
+                ? child.textContent
+                : child.nodeType === 1 && child.getAttribute('aria-hidden') !== 'true'
+                  ? text(child)
+                  : '',
+            )
+            .join('');
+        const name = (el) =>
+          el.getAttribute('aria-label') ||
+          (el.getAttribute('aria-labelledby') &&
+            el
+              .getAttribute('aria-labelledby')
+              .split(/\s+/)
+              .map((id) => globalThis.document.getElementById(id)?.textContent ?? '')
+              .join(' ')) ||
+          (el.id && globalThis.document.querySelector(`label[for="${el.id}"]`)?.textContent) ||
+          el.closest('label')?.textContent ||
+          el.getAttribute('title') ||
+          el.getAttribute('placeholder') ||
+          text(el);
+        return [
+          ...globalThis.document.querySelectorAll(
+            'button, a[href], input, select, textarea, [role="button"], [role="tab"], summary, .svelte-flow__node',
+          ),
+        ]
+          .filter(
+            (el) => el.getClientRects().length > 0 && !el.closest('[inert], [aria-hidden="true"]'),
+          )
+          .filter((el) => !(name(el) ?? '').trim())
+          .map((el) => el.outerHTML.slice(0, 120));
+      });
+    const lineStyles = () =>
+      systemPage.evaluate(() =>
+        [...globalThis.document.querySelectorAll('path.relation')].map((path) => ({
+          inferred: path.classList.contains('inferred'),
+          dashed: globalThis.getComputedStyle(path).strokeDasharray !== 'none',
+        })),
+      );
+    for (const theme of ['dark', 'light']) {
+      if (theme === 'light')
+        await systemPage.getByRole('button', { name: 'Switch to light theme' }).click();
+      assert.deepEqual(await unnamed(), [], `Every interactive element has a name (${theme})`);
+      const styles = await lineStyles();
+      assert.ok(
+        styles.some((style) => style.inferred),
+        'The fixture has inferred relations',
+      );
+      for (const style of styles) {
+        assert.equal(style.dashed, style.inferred, `Inferred relations are dashed (${theme})`);
+      }
+    }
+    await systemPage.getByRole('button', { name: 'Switch to dark theme' }).click();
+    await systemPage.reload({ waitUntil: 'load' });
+    await canvasNodes.first().waitFor();
+    await systemPage.keyboard.press('Tab');
+    assert.equal(
+      await systemPage.evaluate(() => globalThis.document.activeElement?.textContent?.trim()),
+      'Skip to the architecture',
+      'The first Tab reaches the skip link',
+    );
+    await systemPage.keyboard.press('Enter');
+    assert.equal(
+      await systemPage.evaluate(() => globalThis.document.activeElement?.id),
+      'architecture-workspace',
+      'The skip link moves focus to the architecture',
+    );
+    await systemPage.keyboard.press('Tab');
+    assert.ok(
+      await systemPage.evaluate(() => {
+        const style = globalThis.getComputedStyle(globalThis.document.activeElement);
+        return style.outlineStyle !== 'none' && style.outlineWidth !== '0px';
+      }),
+      'Keyboard focus is visible',
+    );
+
     // Both themes, two sizes, for review; the theme survives a reload.
     const shots = process.env.ARCHWISE_SMOKE_SCREENSHOT_DIR;
     const shoot = async (name) => {
@@ -1114,6 +1231,92 @@ try {
     assert.deepEqual(remote, [], 'The Studio makes no request outside its local server');
   } finally {
     await system.dispose();
+  }
+
+  // Large graphs (Phase 5c): 1,500 libraries and ~4,000 dependencies stay within the documented
+  // budget (docs/architecture.md): first view within 5 s, All packages within 5 s, a selection
+  // within 500 ms of the click.
+  const big = await createLargeFixture();
+  try {
+    // Pages still open on the previous server would see their event stream cut when it stops.
+    for (const context of browser.contexts()) {
+      for (const open of context.pages()) await open.close();
+    }
+    await stopServer();
+    const bigUrl = await startServer(['--path', big.root, '--no-store']);
+    const bigPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    bigPage.on('pageerror', (error) => errors.push(error.message));
+    const started = Date.now();
+    await bigPage.goto(bigUrl, { waitUntil: 'load' });
+    const bigNodes = bigPage.locator('.svelte-flow__node');
+    // Timed until the layout settled: nodes render at the origin before positions arrive.
+    const settled = () =>
+      bigPage.waitForFunction(
+        () => {
+          const nodes = [...globalThis.document.querySelectorAll('.svelte-flow__node')];
+          return (
+            nodes.length > 0 &&
+            nodes.some((node) => !/translate\(0px, 0px\)/.test(node.style.transform))
+          );
+        },
+        undefined,
+        { timeout: 30_000 },
+      );
+    await bigNodes.filter({ hasText: '@big/api' }).first().waitFor({ timeout: 30_000 });
+    await settled();
+    const firstView = Date.now() - started;
+    const switched = Date.now();
+    await bigPage
+      .getByRole('group', { name: 'Graph view' })
+      .getByRole('button', { name: 'All packages' })
+      .click();
+    await bigNodes
+      .filter({ hasText: 'packages/ · 1,500 libraries' })
+      .first()
+      .waitFor({ timeout: 30_000 });
+    await settled();
+    const allPackages = Date.now() - switched;
+    assert.equal(
+      await bigNodes.filter({ hasText: '@big/p0001' }).count(),
+      0,
+      'All packages folds 1,500 libraries into folder groups',
+    );
+    const list = bigPage.getByRole('navigation', { name: 'Discovered components' });
+    const clicked = Date.now();
+    await list.getByRole('button', { name: /^@big\/api/ }).click();
+    await bigPage
+      .getByRole('complementary', { name: 'Component inspector' })
+      .getByRole('heading', { name: '@big/api' })
+      .waitFor();
+    const selection = Date.now() - clicked;
+    // A folded library opens in the inspector without unfolding 1,500 libraries on the canvas.
+    const clickedFolded = Date.now();
+    await list.getByRole('button', { name: /^@big\/p0001/ }).click();
+    await bigPage
+      .getByRole('complementary', { name: 'Component inspector' })
+      .getByRole('heading', { name: '@big/p0001' })
+      .waitFor();
+    const foldedSelection = Date.now() - clickedFolded;
+    assert.equal(
+      await bigNodes.filter({ hasText: '@big/p0001' }).count(),
+      0,
+      'Selecting a folded library keeps its folder folded',
+    );
+    console.log(
+      `Large graph: first view ${firstView} ms, All packages ${allPackages} ms, selection ${selection} ms, folded selection ${foldedSelection} ms`,
+    );
+    // CI runners are slower than a laptop: the selection budget doubles there.
+    const selectionBudget = process.env.CI ? 1000 : 500;
+    assert.ok(firstView < 5000, `First view within 5 s (${firstView} ms)`);
+    assert.ok(allPackages < 5000, `All packages within 5 s (${allPackages} ms)`);
+    assert.ok(selection < selectionBudget, `Selection within budget (${selection} ms)`);
+    assert.ok(
+      foldedSelection < selectionBudget,
+      `Folded selection within budget (${foldedSelection} ms)`,
+    );
+    await bigPage.close();
+  } finally {
+    await big.dispose();
   }
 
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');

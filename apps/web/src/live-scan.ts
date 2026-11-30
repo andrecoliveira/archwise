@@ -45,7 +45,9 @@ export function isLiveProgress(value: unknown): value is LiveProgress {
     (value.phase === 'inventory' || value.phase === 'analysis' || value.phase === 'resolve') &&
     isCount(value.listedEntries) &&
     typeof value.repository === 'string' &&
-    isCount(value.elapsedMs)
+    typeof value.elapsedMs === 'number' &&
+    Number.isFinite(value.elapsedMs) &&
+    value.elapsedMs >= 0
   );
 }
 

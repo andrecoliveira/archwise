@@ -211,3 +211,9 @@ test('feed events after the server closed never write to ended streams', async (
     process.off('uncaughtException', record);
   }
 });
+
+test('progress elapsed time is whole milliseconds', () => {
+  const feed = new StudioFeed();
+  feed.report({ phase: 'inventory', listedEntries: 1, repository: 'shop', elapsedMs: 12.6 });
+  expect(feed.progress()?.elapsedMs).toBe(13);
+});

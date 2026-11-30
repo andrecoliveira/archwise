@@ -86,6 +86,8 @@ export class StudioFeed {
 
   /** Records progress; listeners hear at most one event per PROGRESS_INTERVAL_MS. */
   report(progress: ScanProgress): void {
+    // Whole milliseconds: clocks may be fractional, and the stream carries counts.
+    progress = { ...progress, elapsedMs: Math.round(progress.elapsedMs) };
     this.#progress = progress;
     const now = Date.now();
     const wait = this.#lastProgressAt + PROGRESS_INTERVAL_MS - now;
