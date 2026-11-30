@@ -87,3 +87,10 @@ test('long names keep their full text for people and assistive tech', () => {
   card(discoveredNode('package:packages/db/package.json', { label }));
   expect(screen.getByText(label).getAttribute('title')).toBe(label);
 });
+test('a component the last rescan changed carries a text tag', () => {
+  const node = discoveredNode('package:apps/api/package.json', { label: '@shop/api' });
+  const { container } = render(DiscoveredNode, { data: { node, changed: true } });
+  expect(container.querySelector('.changed-tag')?.textContent).toBe('Changed');
+  cleanup();
+  expect(card(node).querySelector('.changed-tag')).toBeNull();
+});

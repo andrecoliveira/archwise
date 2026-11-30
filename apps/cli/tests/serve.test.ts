@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'vitest';
+import { createHash } from 'node:crypto';
+import { createMemoryAnalysisCache } from '@archwise/application';
 import type {
   AnalysisResult,
   InventoryRequest,
@@ -63,9 +65,9 @@ const deps = (inventory: WorkspaceInventory, extra: Partial<LiveScanDeps> = {}):
   signal: new AbortController().signal,
   startedAt: '2026-11-30T00:00:00.000Z',
   bytesPerFile: 1_048_576,
-  prepare: async () => ({
-    sessions: null,
-    notices: ['Local session store disabled for this run.'],
+  openStore: async () => ({
+    cache: undefined,
+    record: () => ({ sessions: null, notices: ['Local session store disabled for this run.'] }),
   }),
   describeError: (error) => ({
     terminal: error instanceof Error ? error.message : 'Unknown error',
@@ -114,16 +116,89 @@ describe('runLiveScan', () => {
     const running = runLiveScan(
       feed,
       deps(inventory, {
-        prepare: async (scan) => {
-          prepared = { graph: scan.graph, analysis: scan.analysis };
-          return { sessions: null, notices: [] };
-        },
+        openStore: async () => ({
+          cache: undefined,
+          record: (scan) => {
+            prepared = { graph: scan.graph, analysis: scan.analysis };
+            return { sessions: null, notices: [] };
+          },
+        }),
       }),
     );
     release();
     await running;
     expect(prepared!.graph).toBe(feed.state().graph);
     expect(prepared!.analysis.coverage.length).toBeGreaterThan(0);
+  });
+
+  test('the store opens before the analyzers and its cache serves them', async () => {
+    const feed = new StudioFeed();
+    const { inventory, release } = gatedInventory();
+    const order: string[] = [];
+    const cache = createMemoryAnalysisCache();
+    const digest = { sha256Hex: (text: string) => createHash('sha256').update(text).digest('hex') };
+    const scan = (into: StudioFeed) =>
+      runLiveScan(
+        into,
+        deps(inventory, {
+          openStore: async () => {
+            order.push('open');
+            return {
+              cache: { store: cache, workspaceId: 'ws-1', digest },
+              record: (recorded) => {
+                order.push(
+                  `record:${recorded.analysis.runs.filter((run) => run.reused).length}/${recorded.analysis.runs.length}`,
+                );
+                return { sessions: null, notices: [] };
+              },
+            };
+          },
+        }),
+      );
+    release();
+    await scan(feed);
+    await scan(new StudioFeed());
+    expect(order[0]).toBe('open');
+    const [, first, , second] = order;
+    expect(first).toMatch(/^record:0\/\d+$/);
+    const total = Number(first!.split('/')[1]);
+    expect(total).toBeGreaterThan(0);
+    expect(second).toBe(`record:${total}/${total}`);
+  });
+
+  test('a scan failing after the store opened closes it and keeps its notices', async () => {
+    const feed = new StudioFeed();
+    const { inventory, release } = gatedInventory();
+    let closed = false;
+    const broken = BUILTIN_ANALYZERS.map((analyzer) => ({
+      ...analyzer,
+      analyze: () => {
+        throw new Error('never reached');
+      },
+    }));
+    const running = runLiveScan(
+      feed,
+      deps(inventory, {
+        analyzers: broken,
+        openStore: async () => ({
+          cache: undefined,
+          record: () => {
+            throw new Error('revision write failed');
+          },
+          abandon: () => {
+            closed = true;
+            return ['Store migrated; backup at /data/archwise.db.backup-v2-x.'];
+          },
+        }),
+      }),
+    );
+    release();
+    expect(await running).toEqual({
+      kind: 'failed',
+      message: 'revision write failed',
+      notices: ['Store migrated; backup at /data/archwise.db.backup-v2-x.'],
+    });
+    expect(closed).toBe(true);
   });
 
   test('a failing scan finishes the feed with its message and publishes nothing', async () => {
@@ -136,6 +211,7 @@ describe('runLiveScan', () => {
     expect(await runLiveScan(feed, deps(inventory))).toEqual({
       kind: 'failed',
       message: 'Path does not exist: --path /missing',
+      notices: [],
     });
     expect(feed.state().stage).toBe('scanning');
     // The browser never gets the path; the terminal does.

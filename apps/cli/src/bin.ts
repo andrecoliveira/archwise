@@ -34,8 +34,10 @@ import { buildExcerptIndex, excerptSource } from './excerpts.js';
 import {
   applyResume,
   formatSessionList,
-  prepareStore,
+  openScanStore,
   probeStore,
+  recordDiscovery,
+  scanCache,
   storeUnavailableMessage,
 } from './store-runtime.js';
 
@@ -139,15 +141,11 @@ if (command.kind === 'output') {
         signal: controller.signal,
         startedAt,
         bytesPerFile: DEFAULT_BUDGETS.bytesPerFile,
-        prepare: async (scan) => {
-          const runtime = await prepareStore({
+        openStore: async (result) => {
+          const opened = await openScanStore({
             enabled: command.store,
             dataDir,
-            rootPaths: scan.result.roots,
-            scan: scan.result,
-            scanRecord: scan.record,
-            graph: scan.graph,
-            analysis: scan.analysis,
+            rootPaths: result.roots,
           }).catch((error: unknown) => {
             if (error instanceof StoreUnavailableError) {
               return {
@@ -158,13 +156,30 @@ if (command.kind === 'output') {
             throw error;
           });
           return {
-            sessions: runtime.kind === 'ready' ? runtime.service : null,
-            notices: [
-              ...runtime.notices,
-              runtime.kind === 'ready'
-                ? 'Local session store ready (outside the project). List saved sessions with --sessions.'
-                : 'Local session store disabled for this run.',
-            ],
+            cache: scanCache(opened, command.fresh),
+            record: (scan) => {
+              const runtime = recordDiscovery(opened, {
+                rootPaths: result.roots,
+                scan: result,
+                scanRecord: scan.record,
+                graph: scan.graph,
+                analysis: scan.analysis,
+              });
+              return {
+                sessions: runtime.kind === 'ready' ? runtime.service : null,
+                changes: runtime.kind === 'ready' ? runtime.changes : null,
+                notices: [
+                  ...runtime.notices,
+                  runtime.kind === 'ready'
+                    ? 'Local session store ready (outside the project). List saved sessions with --sessions.'
+                    : 'Local session store disabled for this run.',
+                ],
+              };
+            },
+            abandon: () => {
+              if (opened.kind === 'open') opened.store.close();
+              return opened.notices;
+            },
           };
         },
         describeError: (error) => ({
@@ -178,6 +193,7 @@ if (command.kind === 'output') {
         if (outcome.kind === 'complete') {
           for (const notice of outcome.notices) process.stderr.write(`${notice}\n`);
         } else if (outcome.kind === 'failed') {
+          for (const notice of outcome.notices) process.stderr.write(`${notice}\n`);
           process.stderr.write(`${outcome.message}\n`);
         }
         process.stdout.write('Press Ctrl+C to stop.\n');
@@ -209,6 +225,14 @@ if (command.kind === 'output') {
         process.exit(130);
       }
       const result = outcome.result;
+      // The store opens once, before the analyzers, so unchanged analyses reuse its cache.
+      const storeWanted = command.sessions || (command.serve && command.store);
+      const opened = await openScanStore({
+        enabled: storeWanted,
+        dataDir,
+        rootPaths: result.roots,
+      });
+      const cache = scanCache(opened, command.fresh);
       let analysis: AnalysisResult;
       process.once('SIGINT', cancel);
       try {
@@ -216,8 +240,12 @@ if (command.kind === 'output') {
           analyzers: BUILTIN_ANALYZERS,
           repositories: analysisInputs(result),
           signal: controller.signal,
+          ...(cache ? { cache } : {}),
         });
       } catch (error) {
+        // The store opened before the analyzers: report what it noticed, and close it.
+        for (const notice of opened.notices) process.stderr.write(`${notice}\n`);
+        if (opened.kind === 'open') opened.store.close();
         if (error instanceof Error && error.name === 'AbortError') {
           process.stderr.write('Scan cancelled.\n');
           process.exit(130);
@@ -233,10 +261,8 @@ if (command.kind === 'output') {
         BUILTIN_ANALYZERS.map((a) => ({ id: a.descriptor.id, version: a.descriptor.version })),
       );
       const graph = buildArchitectureGraph(result, analysis);
-      const prepareRuntime = async (enabled: boolean) => {
-        const runtime = await prepareStore({
-          enabled,
-          dataDir,
+      const prepareRuntime = () => {
+        const runtime = recordDiscovery(opened, {
           rootPaths: result.roots,
           scan: result,
           scanRecord: record,
@@ -247,7 +273,7 @@ if (command.kind === 'output') {
         return runtime;
       };
       if (command.sessions) {
-        const runtime = await prepareRuntime(true);
+        const runtime = prepareRuntime();
         if (runtime.kind === 'ready') {
           process.stdout.write(
             formatSessionList(runtime.service.list(), runtime.service.lastScan()),
@@ -257,7 +283,7 @@ if (command.kind === 'output') {
           process.exitCode = 1;
         }
       } else if (command.serve) {
-        const runtime = await prepareRuntime(command.store);
+        const runtime = prepareRuntime();
         const resumeError = command.resume === null ? null : applyResume(runtime, command.resume);
         if (resumeError !== null) {
           process.stderr.write(`${resumeError}\n`);
@@ -269,6 +295,7 @@ if (command.kind === 'output') {
           const server = await startLocalGraphServer(graph, {
             ...(assets ? { webDistPath: assets } : {}),
             sessions: runtime.kind === 'ready' ? runtime.service : null,
+            changes: runtime.kind === 'ready' ? runtime.changes : null,
             scan: scanSummary(result, startedAt),
             excerpts: excerptSource(buildExcerptIndex(graph, result), DEFAULT_BUDGETS.bytesPerFile),
           });

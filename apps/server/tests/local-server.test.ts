@@ -231,3 +231,45 @@ test('static assets never leave the built bundle', async () => {
     await rm(parent, { recursive: true, force: true });
   }
 });
+
+test('change lists are served behind the session; totals ride on the status', async () => {
+  const changes = {
+    added: { nodes: ['package:package.json'], edges: [] },
+    removed: { nodes: [], edges: [] },
+    changed: { nodes: [], edges: [] },
+    totals: { added: 1, removed: 0, changed: 0 },
+  };
+  const server = await startLocalGraphServer(graph, { changes });
+  try {
+    expect((await fetch(`${server.address}/api/v1/changes`)).status).toBe(401);
+    const cookie = await signIn(server);
+    const response = await fetch(`${server.address}/api/v1/changes`, { headers: { cookie } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ number: 1, changes });
+    expect(
+      (await fetch(`${server.address}/api/v1/changes?x=1`, { headers: { cookie } })).status,
+    ).toBe(400);
+    const status = (await (
+      await fetch(`${server.address}/api/v1/status`, { headers: { cookie } })
+    ).json()) as { graph: unknown };
+    expect(status.graph).toEqual({
+      number: 1,
+      stage: 'complete',
+      changes: { added: 1, removed: 0, changed: 0 },
+    });
+  } finally {
+    await server.close();
+  }
+});
+
+test('without a previous revision the changes are null', async () => {
+  const server = await startLocalGraphServer(graph);
+  try {
+    const cookie = await signIn(server);
+    const response = await fetch(`${server.address}/api/v1/changes`, { headers: { cookie } });
+    expect(await response.json()).toEqual({ number: 1, changes: null });
+  } finally {
+    await server.close();
+  }
+});

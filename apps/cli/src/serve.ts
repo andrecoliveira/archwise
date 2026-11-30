@@ -5,6 +5,8 @@ import {
   type Analyzer,
   type InventoryRequest,
   type InventoryResult,
+  type GraphChanges,
+  type RunAnalyzersRequest,
   type SessionService,
   type WorkspaceInventory,
 } from '@archwise/application';
@@ -27,13 +29,24 @@ export interface LiveScanDeps {
   readonly startedAt: string;
   /** Per-file limit for evidence excerpts. */
   readonly bytesPerFile: number;
-  /** Opens the store and records the complete graph; returns the sessions to serve. */
-  readonly prepare: (scan: {
-    readonly result: InventoryResult;
-    readonly record: ReturnType<typeof scanRecord>;
-    readonly graph: ArchitectureGraph;
-    readonly analysis: AnalysisResult;
-  }) => Promise<{ readonly sessions: SessionService | null; readonly notices: readonly string[] }>;
+  /**
+   * Opens the store after the inventory, before the analyzers: its cache serves the analysis,
+   * and `record` stores the complete graph and returns the sessions to serve.
+   */
+  readonly openStore: (result: InventoryResult) => Promise<{
+    readonly cache: RunAnalyzersRequest['cache'];
+    readonly record: (scan: {
+      readonly record: ReturnType<typeof scanRecord>;
+      readonly graph: ArchitectureGraph;
+      readonly analysis: AnalysisResult;
+    }) => {
+      readonly sessions: SessionService | null;
+      readonly notices: readonly string[];
+      readonly changes?: GraphChanges | null;
+    };
+    /** Closes the store after a failed or cancelled scan; returns its pending notices. */
+    readonly abandon?: () => readonly string[];
+  }>;
   /**
    * A scan error as the terminal prints it (actionable, may name paths) and as the browser shows
    * it (never a path: the API never returns filesystem paths).
@@ -47,7 +60,12 @@ export interface LiveScanDeps {
 export type LiveScanOutcome =
   | { readonly kind: 'complete'; readonly notices: readonly string[] }
   | { readonly kind: 'cancelled' }
-  | { readonly kind: 'failed'; readonly message: string };
+  | {
+      readonly kind: 'failed';
+      readonly message: string;
+      /** Store notices (quarantine, backup) that the failed scan would otherwise lose. */
+      readonly notices: readonly string[];
+    };
 
 const isAbort = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError';
 
@@ -56,7 +74,10 @@ const yieldToEvents = (): Promise<void> => new Promise((resolve) => setImmediate
 
 export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise<LiveScanOutcome> {
   const started = Date.now();
+  let store: Awaited<ReturnType<LiveScanDeps['openStore']>> | null = null;
+  const abandon = (): readonly string[] => store?.abandon?.() ?? [];
   const cancelled = (): LiveScanOutcome => {
+    abandon();
     feed.finish({ ok: false, message: 'Scan cancelled.' });
     return { kind: 'cancelled' };
   };
@@ -78,11 +99,13 @@ export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise
         elapsedMs: Date.now() - started,
       });
     progress('analysis');
+    store = await deps.openStore(result);
     await yieldToEvents();
     const analysis = runAnalyzers({
       analyzers: deps.analyzers,
       repositories: analysisInputs(result),
       signal: deps.signal,
+      ...(store.cache ? { cache: store.cache } : {}),
     });
     progress('resolve');
     await yieldToEvents();
@@ -93,20 +116,24 @@ export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise
       new Date().toISOString(),
       deps.analyzers.map((a) => ({ id: a.descriptor.id, version: a.descriptor.version })),
     );
-    const { sessions, notices } = await deps.prepare({ result, record, graph, analysis });
+    const recorded = store.record({ record, graph, analysis });
+    store = null;
+    const { sessions, notices, changes } = recorded;
     feed.publish({
       graph,
       stage: 'complete',
       scan: summary,
       excerpts: excerptSource(buildExcerptIndex(graph, result), deps.bytesPerFile),
       sessions,
+      changes: changes ?? null,
     });
     feed.finish({ ok: true });
     return { kind: 'complete', notices };
   } catch (error) {
     if (isAbort(error)) return cancelled();
+    const notices = abandon();
     const message = deps.describeError(error);
     feed.finish({ ok: false, message: message.browser });
-    return { kind: 'failed', message: message.terminal };
+    return { kind: 'failed', message: message.terminal, notices };
   }
 }

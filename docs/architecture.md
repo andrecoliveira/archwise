@@ -42,7 +42,17 @@ The domain defines versioned graph, evidence, scenario, diagnostic, and coaching
 
 ### Local persistence
 
-SQLite is the local index ([ADR 0006](decisions/0006-local-store-node-sqlite.md)). `@archwise/storage` implements the application store ports on `node:sqlite`. It is implemented today for workspaces, graph revisions and Sandbox sessions; scan metadata and scenarios are future tables. Content-addressed blobs may later hold larger derived artifacts.
+SQLite is the local index ([ADR 0006](decisions/0006-local-store-node-sqlite.md)). `@archwise/storage` implements the application store ports on `node:sqlite`. It is implemented today for workspaces, graph revisions, Sandbox sessions, scan records and the analyzer cache; scenarios are a future table.
+
+**Incremental analysis (Phase 6a).** One analysis is one analyzer over one repository, which is how `runAnalyzers` already worked. With the store on, the CLI opens it once per scan, after the inventory and before the analyzers. `runAnalyzers` then reuses an analysis whose key matches:
+- the analyzer version;
+- `CACHE_FORMAT`;
+- the digest of the descriptor's inputs and budget;
+- the digest of the package list and of each wanted file's path, problem and text hash.
+
+Only outputs the analyzer itself reported `complete` are stored, so a deadline-partial result is never reused. A reused output is validated like a fresh one, and gives the same facts, coverage, gaps and counts. Every rescan still walks the roots in full; the walk is the consistency check.
+
+**Child revisions.** Each recorded scan keeps which analyses reran. `diffGraphs` compares the view with the previous revision's view, and the scan record keeps the totals. The terminal prints both: "Reanalyzed 1 of 7 analyses (6 reused)", then "Revision rev-… (child of rev-…): 0 added, 1 changed, 0 removed". The server serves the id lists at `/api/v1/changes`, and the Studio tags those components "Changed". Content-addressed blobs may later hold larger derived artifacts.
 
 Storage lives in an OS-appropriate application data directory, not inside analyzed repositories. On open the store does the following:
 - runs an integrity check and quarantines a corrupt file;

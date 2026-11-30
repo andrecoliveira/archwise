@@ -1,4 +1,5 @@
 import type { GraphRevision } from '@archwise/domain';
+import type { AnalysisCache } from './analysis-cache.js';
 import type { BudgetName, SkipReason } from './inventory.js';
 
 /*
@@ -72,6 +73,18 @@ export interface StoredScan {
   readonly skipped: Readonly<Partial<Record<SkipReason, number>>>;
   readonly truncated: BudgetName | null;
   readonly analyzers: readonly { readonly id: string; readonly version: string }[];
+  /** Analyses of this scan: how many reused a cached output, and which reran (at most 500). */
+  readonly analyses?: {
+    readonly total: number;
+    readonly reused: number;
+    readonly reran: readonly { readonly repositoryId: string; readonly analyzerId: string }[];
+  };
+  /** How the view changed against the workspace's previous revision. */
+  readonly changes?: {
+    readonly added: number;
+    readonly removed: number;
+    readonly changed: number;
+  };
 }
 
 export interface ScanRepository {
@@ -85,6 +98,8 @@ export interface Store {
   readonly revisions: RevisionRepository;
   readonly sessions: SessionRepository;
   readonly scans: ScanRepository;
+  /** Reusable analyzer outputs (spec 2026-11-30 §4). */
+  readonly analysisCache: AnalysisCache;
 }
 
 export interface Clock {

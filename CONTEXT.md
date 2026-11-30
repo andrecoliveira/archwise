@@ -110,6 +110,14 @@ _Avoid_: Unrecognized, other
 A future user attestation that a claim is true. It is stored apart from the evidence and never rewrites it.
 _Avoid_: Approval, verification
 
+**Analysis**:
+One analyzer run over one repository; the unit that the analyzer cache reuses when none of its inputs changed.
+_Avoid_: Job, task (a **Job** is a scheduled workload)
+
+**Child revision**:
+A revision recorded after another one of the same workspace; it names its parent, and its scan says which analyses reran and what changed.
+_Avoid_: Version, snapshot
+
 **Reason**:
 A stable code stating why Archwise holds a claim at its confidence level, such as `client-library:pg`. People read it as a sentence that names the file it comes from; the code stays visible beside it for tracing.
 _Avoid_: Justification, explanation

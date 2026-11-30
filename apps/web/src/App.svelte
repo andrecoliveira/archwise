@@ -47,6 +47,7 @@
     liveLine,
     type LiveStatus,
   } from './live-scan.js';
+  import { changesLine, fetchChanges, markedComponents, type GraphChanges } from './changes-client.js';
   import './studio.css';
 
   let graphData = $state<Graph | null>(null);
@@ -55,6 +56,9 @@
   let inspectorTab: InspectorTab = $state('details');
   const excerptIds = $derived(excerptIdsFrom(latestGraph));
   let scan = $state<ScanSummaryView | null>(null);
+  /** What the last rescan changed against the previous revision (Phase 6a). */
+  let changes = $state<GraphChanges | null>(null);
+  const changedIds = $derived(markedComponents(changes));
   let loading = $state(true);
   let loadError = $state<string | null>(null);
   let selectedId: string | null = $state(null);
@@ -304,6 +308,9 @@
       const payload = upgradeGraph(await response.json());
       if (payload === null) throw new Error('Unsupported graph format.');
       void loadScan(signal);
+      void fetchChanges(signal, live ? loadedNumber : undefined).then((next) => {
+        if (!signal.aborted) changes = next;
+      });
       const current = await getCurrent();
       let detail: { baseIsCurrent: boolean; view: unknown; sandbox: string } | null = null;
       if (current.ok && current.value.storeEnabled && current.value.persisted && current.value.id) {
@@ -420,7 +427,7 @@
   {#if !drawerOpen}<a class="skip-link" href="#architecture-workspace">Skip to the architecture</a>{/if}
   <div class="topbar-wrap" inert={drawerOpen}>
   <StudioTopBar workspace={workspaceName(scan)} chip={chip ?? placeholderChip(loading)}
-    {scan} bind:mode={() => studioMode, chooseMode} bind:search={filter} bind:searchInput {theme} onToggleTheme={toggleTheme}
+    {scan} changesText={changesLine(changes)} bind:mode={() => studioMode, chooseMode} bind:search={filter} bind:searchInput {theme} onToggleTheme={toggleTheme}
     {saveStatus} onRetrySave={() => autosave?.retry()} {storeEnabled} bind:sessionsOpen
     bind:nodeStyle={() => nodeStyle, chooseNodeStyle} />
   </div>
@@ -546,7 +553,7 @@
           </div>
         {:else}
         {#key workspaceKey}
-          <ArchitectureCanvas {graph} view={canvasGraph} visibleIds={canvasVisibleIds} bind:selectedId bind:mode={studioMode} {addRequest} {nodeStyle} filter={countFilter}
+          <ArchitectureCanvas {graph} view={canvasGraph} visibleIds={canvasVisibleIds} bind:selectedId bind:mode={studioMode} {addRequest} {nodeStyle} filter={countFilter} changed={changedIds}
             {initialDocument} onDocumentChange={(text) => autosave?.schedule(text)}
             onRestoreFailed={restoreFailed} />
         {/key}

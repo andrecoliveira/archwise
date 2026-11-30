@@ -24,6 +24,8 @@ On Windows, use the equivalent absolute path, e.g. `C:\\work\\example`, and run 
 
 The CLI starts a server bound to `127.0.0.1` on an available port and opens the Studio at once, while it scans. The Studio shows the progress ("Scanning · 12,340 entries · your-project", then "Analyzing files…"). It shows the packages as soon as the inventory is done, with the notice "Packages found; analyzing files…", and replaces them with the full architecture when the analyzers finish. If the scan fails, the Studio says so and the terminal prints the details. The Sandbox opens once the scan is complete, because its session starts then. With `--resume`, the Studio opens after the scan, because it needs the saved session first. If the browser does not open automatically, copy the **Local session URL** printed in the terminal into the browser. The URL includes a sensitive one-time local session capability: do not share it.
 
+Run `--serve` again after editing a file. Only the analyses that read the changed files rerun. The terminal says how many, for example "Reanalyzed 1 of 7 analyses (6 reused)", and names the new revision and its parent with what changed. In the Studio, added or changed components carry a "Changed" tag, and **Scan details** says "Since the previous revision: 0 added, 1 changed, 0 removed". `--fresh` reanalyzes everything once.
+
 ## Inspect the graph using the CLI
 
 ```bash

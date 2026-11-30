@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { extname, relative, resolve, sep } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import type { ArchitectureGraph, SessionService } from '@archwise/application';
+import type { ArchitectureGraph, GraphChanges, SessionService } from '@archwise/application';
 import { json } from './http.js';
 import type { ExcerptSource } from './excerpt-source.js';
 import { StudioFeed, type FeedEvent } from './feed.js';
@@ -38,6 +38,8 @@ export interface ServerOptions {
   readonly scan?: object;
   /** Evidence excerpts of the latest scan; absent serves no excerpts. */
   readonly excerpts?: ExcerptSource;
+  /** How the graph differs from the previous revision, served at /api/v1/changes. */
+  readonly changes?: GraphChanges | null;
 }
 
 /** Options of the live server; the graph, scan, excerpts and sessions come from the feed. */
@@ -135,6 +137,7 @@ export async function startLocalGraphServer(
     ...(options.scan ? { scan: options.scan } : {}),
     ...(options.excerpts ? { excerpts: options.excerpts } : {}),
     sessions: options.sessions ?? null,
+    changes: options.changes ?? null,
   });
   feed.finish({ ok: true });
   return startStudioServer(feed, options.webDistPath ? { webDistPath: options.webDistPath } : {});
@@ -183,7 +186,7 @@ export async function startStudioServer(
     event.type === 'progress'
       ? frame('progress', event.progress)
       : event.type === 'graph'
-        ? frame('graph', { number: event.number, stage: event.stage })
+        ? frame('graph', { number: event.number, stage: event.stage, changes: event.changes })
         : frame('done', event.outcome);
   const stream = (req: IncomingMessage, res: ServerResponse): void => {
     if (streams.size >= maxStreams) {
@@ -197,7 +200,13 @@ export async function startStudioServer(
     // A (re)connect gets the latest state, never a replay of history (`Last-Event-ID` is moot).
     const state = feed.state();
     res.write('retry: 2000\n\n');
-    res.write(frame('graph', { number: state.number, stage: state.stage }));
+    res.write(
+      frame('graph', {
+        number: state.number,
+        stage: state.stage,
+        changes: state.changes?.totals ?? null,
+      }),
+    );
     const progress = feed.progress();
     if (progress) res.write(frame('progress', progress));
     const outcome = feed.outcome();
@@ -308,7 +317,11 @@ export async function startStudioServer(
           res,
           200,
           {
-            graph: { number: state.number, stage: state.stage },
+            graph: {
+              number: state.number,
+              stage: state.stage,
+              changes: state.changes?.totals ?? null,
+            },
             progress: feed.progress(),
             done: feed.outcome(),
           },
@@ -318,6 +331,11 @@ export async function startStudioServer(
       }
       if (url.pathname === '/api/v1/graph') {
         json(res, 200, servedGraph(), head);
+        return;
+      }
+      if (url.pathname === '/api/v1/changes') {
+        // Ids only: the same ids the graph already serves.
+        json(res, 200, { number: feed.state().number, changes: feed.state().changes }, head);
         return;
       }
       const excerpt = EXCERPT_ROUTE.exec(url.pathname);

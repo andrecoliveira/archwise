@@ -17,9 +17,13 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
+import { Buffer } from 'node:buffer';
 import { join } from 'node:path';
 import { backup, DatabaseSync, type StatementSync } from 'node:sqlite';
 import { MIGRATIONS, type Migration } from './migrations.js';
+
+/** Outputs larger than this are not cached. */
+export const MAX_CACHED_OUTPUT_BYTES = 8 * 1024 * 1024;
 
 export type StoreUnavailableReason = 'newer-schema' | 'migration-failed' | 'unwritable';
 
@@ -333,6 +337,22 @@ function createSqliteStore(
       ),
     });
 
+  let cacheStatements: { get: StatementSync; set: StatementSync } | null = null;
+  const cacheQueries = () =>
+    (cacheStatements ??= {
+      get: db.prepare(
+        'SELECT output FROM analysis_cache WHERE workspace_id = ? AND repository_id = ? AND analyzer_id = ? AND analyzer_version = ? AND format = ? AND descriptor_digest = ? AND input_digest = ?',
+      ),
+      set: db.prepare(
+        `INSERT INTO analysis_cache (workspace_id, repository_id, analyzer_id, analyzer_version, format, descriptor_digest, input_digest, output)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (workspace_id, repository_id, analyzer_id) DO UPDATE SET
+           analyzer_version = excluded.analyzer_version, format = excluded.format,
+           descriptor_digest = excluded.descriptor_digest, input_digest = excluded.input_digest,
+           output = excluded.output`,
+      ),
+    });
+
   return {
     path,
     quarantinedPath,
@@ -401,6 +421,8 @@ function createSqliteStore(
           skipped: scan.skipped,
           truncated: scan.truncated,
           analyzers: scan.analyzers,
+          ...(scan.analyses ? { analyses: scan.analyses } : {}),
+          ...(scan.changes ? { changes: scan.changes } : {}),
         };
         scanQueries().insert.run(
           scan.id,
@@ -412,6 +434,40 @@ function createSqliteStore(
         );
       },
       latest: (workspaceId) => toScan(scanQueries().latest.get(workspaceId) as ScanRow | undefined),
+    },
+    analysisCache: {
+      get(key) {
+        const row = cacheQueries().get.get(
+          key.workspaceId,
+          key.repositoryId,
+          key.analyzerId,
+          key.analyzerVersion,
+          key.format,
+          key.descriptorDigest,
+          key.inputDigest,
+        ) as { output: string } | undefined;
+        if (!row) return null;
+        try {
+          return JSON.parse(row.output) as unknown;
+        } catch {
+          return null;
+        }
+      },
+      set(key, output) {
+        const text = JSON.stringify(output);
+        // A huge output is cheaper to recompute than to keep (spec 2026-11-30 §4).
+        if (Buffer.byteLength(text, 'utf8') > MAX_CACHED_OUTPUT_BYTES) return;
+        cacheQueries().set.run(
+          key.workspaceId,
+          key.repositoryId,
+          key.analyzerId,
+          key.analyzerVersion,
+          key.format,
+          key.descriptorDigest,
+          key.inputDigest,
+          text,
+        );
+      },
     },
   };
 }

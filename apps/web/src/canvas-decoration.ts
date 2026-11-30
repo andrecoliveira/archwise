@@ -18,6 +18,8 @@ export function decorate(
     readonly selected: string | null;
     readonly focus: boolean;
     readonly filter?: Filter | null;
+    /** Components added or changed by the last rescan (spec 2026-11-30 §5). */
+    readonly changed?: ReadonlySet<string>;
   },
 ): { nodes: Node[]; edges: Edge[] } {
   const onCanvas = options.selected !== null && list.some((item) => item.id === options.selected);
@@ -49,6 +51,7 @@ export function decorate(
               ...item.data,
               dimmed: !inFocus(item.id) || filteredOut(item),
               animated: inFocus(item.id),
+              changed: options.changed?.has(item.id) ?? false,
             },
           }
         : marked;

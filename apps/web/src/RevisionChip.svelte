@@ -2,7 +2,11 @@
   import type { Chip } from './scan-status.js';
   import { repositoryLines, skippedLine, type ScanSummaryView } from './scan-summary.js';
 
-  let { chip, scan }: { chip: Chip; scan: ScanSummaryView | null } = $props();
+  let {
+    chip,
+    scan,
+    changesText = null,
+  }: { chip: Chip; scan: ScanSummaryView | null; changesText?: string | null } = $props();
   /** The full text, and why a scan is partial, on hover even when the chip is truncated. */
   const tooltip = $derived(
     chip.reasons.length > 0 ? `${chip.text} — partial because ${chip.reasons.join('; ')}` : chip.text,
@@ -20,6 +24,7 @@
       <p>Partial because:</p>
       <ul>{#each chip.reasons as reason, i (i)}<li>{reason}</li>{/each}</ul>
     {/if}
+    {#if changesText}<p class="revision-changes">{changesText}</p>{/if}
     {#if scan}
       <ul>{#each repositoryLines(scan) as line, i (i)}<li>{line}</li>{/each}</ul>
       {#if skippedLine(scan)}<p>{skippedLine(scan)}</p>{/if}

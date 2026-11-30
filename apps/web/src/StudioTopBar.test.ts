@@ -81,3 +81,14 @@ test('node style buttons switch and expose pressed state', async () => {
   expect(screen.getByRole('button', { name: 'Cards' }).getAttribute('aria-pressed')).toBe('true');
   expect(group).toBeTruthy();
 });
+
+test('scan details say what changed since the previous revision', () => {
+  render(
+    StudioTopBar,
+    props({ changesText: 'Since the previous revision: 1 added, 2 changed, 0 removed.' }),
+  );
+  const details = screen.getByRole('group', { name: 'Scan details' });
+  expect(details.textContent).toContain(
+    'Since the previous revision: 1 added, 2 changed, 0 removed.',
+  );
+});

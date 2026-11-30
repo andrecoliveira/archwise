@@ -48,6 +48,23 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX scans_by_workspace ON scans(workspace_id, finished_at);
     `,
   },
+  {
+    // Analyzer cache (spec 2026-11-30 §4): one reusable output per analysis.
+    version: 3,
+    sql: `
+      CREATE TABLE analysis_cache (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+        repository_id TEXT NOT NULL,
+        analyzer_id TEXT NOT NULL,
+        analyzer_version TEXT NOT NULL,
+        format INTEGER NOT NULL,
+        descriptor_digest TEXT NOT NULL,
+        input_digest TEXT NOT NULL,
+        output TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, repository_id, analyzer_id)
+      );
+    `,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

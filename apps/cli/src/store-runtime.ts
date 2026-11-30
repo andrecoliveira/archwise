@@ -2,10 +2,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import {
+  MAX_CHANGE_IDS,
   RevisionInvalidError,
   SessionService,
+  diffGraphs,
   workspaceKey,
+  type GraphChanges,
+  type RunAnalyzersRequest,
   type DiscoveryInput,
+  type AnalysisResult,
   type SessionSummary,
   type StoredScan,
 } from '@archwise/application';
@@ -20,6 +25,8 @@ export type StoreRuntime =
       readonly service: SessionService;
       readonly store: OpenedStore;
       readonly notices: readonly string[];
+      /** Against the previous revision; null for the first one. */
+      readonly changes: GraphChanges | null;
     };
 
 export interface PrepareStoreOptions {
@@ -32,8 +39,8 @@ export interface PrepareStoreOptions {
   /** Scan metadata to record with the revision (counts and codes only). */
   readonly scanRecord?: DiscoveryInput['scan'];
   readonly graph: ArchitectureGraph;
-  /** Analyzer coverage, failures and gaps recorded in the revision. */
-  readonly analysis?: RevisionAnalysis;
+  /** Analyzer coverage, failures and gaps recorded in the revision; runs for the scan record. */
+  readonly analysis?: RevisionAnalysis & { readonly runs?: AnalysisResult['runs'] };
 }
 
 /**
@@ -79,7 +86,32 @@ export async function probeStore(
   return notices;
 }
 
-export async function prepareStore(options: PrepareStoreOptions): Promise<StoreRuntime> {
+/** The store opened for one scan, before its analyzers run, or why it is not used. */
+export type ScanStore =
+  | { readonly kind: 'disabled'; readonly notices: readonly string[] }
+  | {
+      readonly kind: 'open';
+      readonly store: OpenedStore;
+      readonly workspaceId: string;
+      readonly notices: readonly string[];
+    };
+
+const serviceDeps = (store: OpenedStore) => ({
+  store,
+  clock: { now: () => new Date().toISOString() },
+  ids: { next: (prefix: string) => `${prefix}-${randomBytes(12).toString('hex')}` },
+  digest: { sha256Hex: (text: string) => createHash('sha256').update(text, 'utf8').digest('hex') },
+});
+
+/**
+ * Opens the local store for a scan (once), so the analyzers can use its cache. Throws
+ * `StoreUnavailableError` for newer-schema, failed-migration and unwritable stores.
+ */
+export async function openScanStore(options: {
+  readonly enabled: boolean;
+  readonly dataDir: string;
+  readonly rootPaths: readonly string[];
+}): Promise<ScanStore> {
   if (!options.enabled) return { kind: 'disabled', notices: [] };
   if (options.rootPaths.some((root) => isWithin(options.dataDir, root))) {
     return {
@@ -97,24 +129,79 @@ export async function prepareStore(options: PrepareStoreOptions): Promise<StoreR
     );
   }
   if (store.backupPath) notices.push(`Store migrated; backup at ${store.backupPath}.`);
+  const deps = serviceDeps(store);
+  const workspace = store.workspaces.resolve(
+    workspaceKey(options.rootPaths),
+    deps.ids.next('ws'),
+    deps.clock.now(),
+  );
+  return { kind: 'open', store, workspaceId: workspace.id, notices };
+}
+
+/** The analyzer cache of an open scan store; `fresh` (from `--fresh`) skips reads. */
+export function scanCache(opened: ScanStore, fresh: boolean): RunAnalyzersRequest['cache'] {
+  if (opened.kind !== 'open') return undefined;
+  return {
+    store: opened.store.analysisCache,
+    workspaceId: opened.workspaceId,
+    digest: serviceDeps(opened.store).digest,
+    fresh,
+  };
+}
+
+/** "Reanalyzed 1 of 14 analyses (13 reused)". */
+export function analysesLine(analyses: NonNullable<StoredScan['analyses']>): string {
+  const ran = analyses.total - analyses.reused;
+  return `Reanalyzed ${ran} of ${analyses.total} analys${analyses.total === 1 ? 'is' : 'es'} (${analyses.reused} reused).`;
+}
+
+/** Records this discovery run in an open scan store; closes the store when it cannot. */
+export function recordDiscovery(
+  opened: ScanStore,
+  options: Omit<PrepareStoreOptions, 'enabled' | 'dataDir' | 'rootPaths'> & {
+    readonly rootPaths: readonly string[];
+  },
+): StoreRuntime {
+  if (opened.kind === 'disabled') return opened;
+  const { store } = opened;
+  const notices = [...opened.notices];
   try {
-    const opened = SessionService.open(
-      {
-        store,
-        clock: { now: () => new Date().toISOString() },
-        ids: { next: (prefix) => `${prefix}-${randomBytes(12).toString('hex')}` },
-        digest: { sha256Hex: (text) => createHash('sha256').update(text, 'utf8').digest('hex') },
-      },
-      {
-        rootPath: workspaceKey(options.rootPaths),
-        view: JSON.stringify(options.graph),
-        viewIdentity: JSON.stringify({ ...options.graph, inspectedEntries: 0 }),
-        build: (ids) => buildGraphRevision(options.graph, options.scan, ids, options.analysis),
-        ...(options.scanRecord ? { scan: options.scanRecord } : {}),
-      },
-    );
-    if (!opened.ok) throw new Error(opened.error);
-    return { kind: 'ready', service: opened.value, store, notices };
+    const previous = store.revisions.latest(opened.workspaceId);
+    const previousView = previous === null ? null : parseView(previous.view);
+    const diff = previous === null ? null : diffGraphs(previousView, options.graph);
+    const changes = diff?.totals ?? { added: 0, removed: 0, changed: 0 };
+    const runs = options.analysis?.runs;
+    const analyses =
+      runs === undefined
+        ? undefined
+        : {
+            total: runs.length,
+            reused: runs.filter((run) => run.reused).length,
+            reran: runs
+              .filter((run) => !run.reused)
+              .slice(0, MAX_CHANGE_IDS)
+              .map(({ repositoryId, analyzerId }) => ({ repositoryId, analyzerId })),
+          };
+    const recorded = SessionService.open(serviceDeps(store), {
+      rootPath: workspaceKey(options.rootPaths),
+      view: JSON.stringify(options.graph),
+      viewIdentity: JSON.stringify({ ...options.graph, inspectedEntries: 0 }),
+      build: (ids) => buildGraphRevision(options.graph, options.scan, ids, options.analysis),
+      ...(options.scanRecord
+        ? {
+            scan: {
+              ...options.scanRecord,
+              ...(analyses ? { analyses } : {}),
+              ...(previous ? { changes } : {}),
+            },
+          }
+        : {}),
+    });
+    if (!recorded.ok) throw new Error(recorded.error);
+    const service = recorded.value;
+    if (analyses && analyses.total > 0) notices.push(analysesLine(analyses));
+    notices.push(revisionLine(service.currentRevisionId, previous?.id ?? null, changes));
+    return { kind: 'ready', service, store, notices, changes: diff };
   } catch (error) {
     store.close();
     if (error instanceof RevisionInvalidError) {
@@ -128,6 +215,32 @@ export async function prepareStore(options: PrepareStoreOptions): Promise<StoreR
     }
     throw error;
   }
+}
+
+/** "Revision rev-b (child of rev-a): 2 added, 1 changed, 0 removed", or first/unchanged. */
+export function revisionLine(
+  revisionId: string,
+  previousId: string | null,
+  changes: { readonly added: number; readonly removed: number; readonly changed: number },
+): string {
+  if (previousId === null) return `Revision ${revisionId} (first revision).`;
+  if (revisionId === previousId) return `Revision ${revisionId} unchanged.`;
+  return `Revision ${revisionId} (child of ${previousId}): ${changes.added} added, ${changes.changed} changed, ${changes.removed} removed.`;
+}
+
+function parseView(text: string): ArchitectureGraph | null {
+  try {
+    const value = JSON.parse(text) as ArchitectureGraph;
+    return Array.isArray(value.nodes) && Array.isArray(value.edges) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Opens the store and records this discovery run (the scan-first flow). */
+export async function prepareStore(options: PrepareStoreOptions): Promise<StoreRuntime> {
+  const opened = await openScanStore(options);
+  return recordDiscovery(opened, options);
 }
 
 /** Resolves `latest` or a session ID to a stored session of this workspace, or null. */

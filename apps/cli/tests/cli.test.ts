@@ -13,6 +13,7 @@ test('defaults to read-only inspection of current directory', () => {
     sessions: false,
     store: true,
     resume: null,
+    fresh: false,
   });
 });
 
@@ -28,6 +29,7 @@ test('accepts a workspace path and graph output', () => {
     sessions: false,
     store: true,
     resume: null,
+    fresh: false,
   });
 });
 
@@ -53,6 +55,7 @@ test('prints help and rejects unsupported or contradictory options', () => {
     sessions: false,
     store: true,
     resume: null,
+    fresh: false,
   });
 });
 
@@ -136,4 +139,18 @@ test('help documents --repo and --workspace', () => {
   const help = runCli(['--help']).stdout;
   expect(help).toContain('--repo DIRECTORY');
   expect(help).toContain('--workspace FILE');
+});
+
+test('--fresh works with --serve or --sessions, and is harmless with --no-store', () => {
+  expect(parseCli(['--serve', '--fresh'])).toMatchObject({ serve: true, fresh: true });
+  expect(parseCli(['--sessions', '--fresh'])).toMatchObject({ sessions: true, fresh: true });
+  expect(parseCli(['--serve', '--no-store', '--fresh'])).toMatchObject({
+    store: false,
+    fresh: true,
+  });
+  const alone = runCli(['--fresh']);
+  expect(alone.exitCode).toBe(2);
+  expect(alone.stderr).toBe('--fresh requires --serve or --sessions.\n');
+  expect(runCli(['--graph', '--fresh']).exitCode).toBe(2);
+  expect(runCli(['--help']).stdout).toContain('--fresh');
 });
