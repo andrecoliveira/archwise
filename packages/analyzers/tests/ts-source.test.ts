@@ -394,3 +394,32 @@ test('a huge single-line file is read in bounded time', () => {
   expect(ofType(output, 'env-reference')).toHaveLength(40000);
   expect(ofType(output, 'http-call')[0]!.evidence[0]!.lines).toEqual({ start: 1, end: 1 });
 });
+
+test('only app and router receivers declare routes', () => {
+  const output = run({
+    'apps/api/src/r.ts': [
+      "m.get('/cache', fallback);",
+      "params.delete('/x', y);",
+      "store.put('/k', value);",
+      'const api = express.Router();',
+      "api.get('/a', h);",
+      'const web = express();',
+      "web.post('/b', h);",
+      "ordersRouter.patch('/c', h);",
+      "this.app.get('/d', h);",
+      "instance.get('/e', h);",
+      "cache.route('/f').get(h);",
+      'const later = new Router();',
+      "later.get('/g', h);",
+    ].join('\n'),
+  });
+  expect(routes(output)).toEqual([
+    'GET /a express',
+    'POST /b express',
+    'PATCH /c express',
+    'GET /d express',
+    'GET /e express',
+    'GET /g express',
+  ]);
+  expect(dynamic(output)).toBe(0);
+});

@@ -59,6 +59,59 @@ function route(
   );
 }
 
+/** Factories whose result is an app or a router. */
+const ROUTER_FACTORIES: ReadonlySet<string> = new Set([
+  'express',
+  'Router',
+  'fastify',
+  'Fastify',
+  'Koa',
+  'KoaRouter',
+]);
+/** Receiver names that conventionally hold an app or a router. */
+const ROUTER_NAMES: ReadonlySet<string> = new Set([
+  'app',
+  'router',
+  'server',
+  'fastify',
+  'instance',
+]);
+
+function unwrap(node: ts.Expression): ts.Expression {
+  let current = node;
+  while (ts.isAwaitExpression(current) || ts.isParenthesizedExpression(current)) {
+    current = current.expression;
+  }
+  return current;
+}
+
+/** Records `const name = express()`, `express.Router()`, `new Router()` and the like. */
+export function collectRouter(node: ts.Node, context: FileContext): void {
+  if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name) || !node.initializer) return;
+  const value = unwrap(node.initializer);
+  if (!ts.isCallExpression(value) && !ts.isNewExpression(value)) return;
+  const callee = value.expression;
+  const name = ts.isIdentifier(callee)
+    ? callee.text
+    : ts.isPropertyAccessExpression(callee)
+      ? callee.name.text
+      : null;
+  if (name !== null && ROUTER_FACTORIES.has(name)) context.routers.add(node.name.text);
+}
+
+/** True when `x` in `x.get(…)` is an app or router: bound in this file, or named like one. */
+function isRouterReceiver(receiver: ts.Expression, context: FileContext): boolean {
+  const name = ts.isIdentifier(receiver)
+    ? receiver.text
+    : ts.isPropertyAccessExpression(receiver)
+      ? receiver.name.text
+      : null;
+  return (
+    name !== null &&
+    (context.routers.has(name) || ROUTER_NAMES.has(name) || /(?:^r|R)outer$/.test(name))
+  );
+}
+
 /** A route handler argument: anything but a literal or an options object. */
 function isHandler(node: ts.Expression | undefined): boolean {
   return (
@@ -90,6 +143,8 @@ function detectCallRoute(call: ts.CallExpression, framework: string, context: Fi
   const at = (call.expression as ts.PropertyAccessExpression).name.getStart(context.source);
   if (method !== undefined) {
     const base = chainBase(call);
+    const owner = (base ?? call).expression as ts.PropertyAccessExpression;
+    if (!isRouterReceiver(owner.expression, context)) return;
     if (base !== null) {
       const path = literalText(base.arguments[0]);
       if (path !== null) route(context, method, path, framework, call, at);
@@ -102,6 +157,9 @@ function detectCallRoute(call: ts.CallExpression, framework: string, context: Fi
     return;
   }
   if (name !== 'route' || call.arguments.length !== 1) return;
+  if (!isRouterReceiver((call.expression as ts.PropertyAccessExpression).expression, context)) {
+    return;
+  }
   const [options] = call.arguments;
   if (options !== undefined && ts.isObjectLiteralExpression(options)) {
     const url = property(options, 'url') ?? property(options, 'path');

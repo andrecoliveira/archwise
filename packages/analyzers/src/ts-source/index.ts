@@ -14,7 +14,7 @@ import { frameworksOf, lineRange, type FileContext } from './context.js';
 import { detectEnv } from './env.js';
 import { detectCall } from './http-calls.js';
 import { detectImport } from './imports.js';
-import { detectNextRoutes, detectRoute } from './routes.js';
+import { collectRouter, detectNextRoutes, detectRoute } from './routes.js';
 import { ownerOf } from './ownership.js';
 
 export { normalizeRoutePath } from './literals.js';
@@ -79,6 +79,7 @@ function analyzeFile(
       owner,
       byName,
       frameworks: frameworksOf(owner),
+      routers: new Set(),
       emit: (fact, at) =>
         facts.push({
           fact,
@@ -91,11 +92,18 @@ function analyzeFile(
       },
       evidence: (node, ruleId) => [{ path: file.path, lines: lineRange(node, source), ruleId }],
     };
+    // Call-style routes wait for the walk, so a router bound later in the file still counts.
+    const calls: ts.CallExpression[] = [];
     walk(source, (node) => {
       detectImport(node, context);
-      if (!detectCall(node, context)) detectRoute(node, context);
+      collectRouter(node, context);
+      if (!detectCall(node, context)) {
+        if (ts.isCallExpression(node)) calls.push(node);
+        else detectRoute(node, context);
+      }
       detectEnv(node, context);
     });
+    for (const call of calls) detectRoute(call, context);
     detectNextRoutes(context);
   } catch {
     // The parser recurses; input it cannot handle (such as extreme nesting) is a gap.

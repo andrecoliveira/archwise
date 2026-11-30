@@ -17,6 +17,8 @@ export interface FileContext {
   /** Same-repository packages by name. */
   readonly byName: ReadonlyMap<string, PackageFact>;
   readonly frameworks: Frameworks;
+  /** Names this file binds to `express()`, `Router()`, `fastify()`, `new Koa()` and the like. */
+  readonly routers: Set<string>;
   /** Emits a fact; `at` is the text position that orders facts on the same line. */
   emit(fact: Fact, at: number): void;
   /** Counts a call, route or import whose target is not literal. */
