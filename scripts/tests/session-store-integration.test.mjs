@@ -60,10 +60,11 @@ function serve(root, env, extra = []) {
     const timer = setTimeout(() => reject(new Error(`server did not start: ${output}`)), 20_000);
     child.stdout.on('data', (chunk) => {
       output += chunk;
+      // Since Phase 5b the server answers at once; tests need the complete scan and store.
       const match = output.match(/Local session URL: (\S+)/);
-      if (match) {
+      if (match && output.includes('Press Ctrl+C to stop.')) {
         clearTimeout(timer);
-        accept({ child, bootstrapUrl: match[1] });
+        accept({ child, bootstrapUrl: match[1], output });
       }
     });
     child.stderr.on('data', (chunk) => (output += chunk));
@@ -281,6 +282,86 @@ test('the served graph carries excerpt ids; nothing the store persists does', as
       const exited = new Promise((accept) => server.child.once('exit', accept));
       server.child.kill();
       await exited;
+    }
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('the live Studio streams the scan from packages to complete (Phase 5b)', async () => {
+  const root = await fixture();
+  const dataDir = await mkdtemp(join(tmpdir(), 'archwise-session-data-'));
+  const child = spawn(process.execPath, [cli, '--serve', '--no-open', '--path', root], {
+    env: { ...process.env, ARCHWISE_DATA_DIR: dataDir },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  try {
+    const bootstrapUrl = await new Promise((accept, reject) => {
+      let output = '';
+      const timer = setTimeout(() => reject(new Error(`no URL: ${output}`)), 20_000);
+      child.stdout.on('data', (chunk) => {
+        output += chunk;
+        const match = output.match(/Local session URL: (\S+)/);
+        if (match) {
+          clearTimeout(timer);
+          accept(match[1]);
+        }
+      });
+    });
+    const origin = new URL(bootstrapUrl).origin;
+    const cookie = (await fetch(bootstrapUrl, { redirect: 'manual' })).headers
+      .get('set-cookie')
+      .split(';')[0];
+    const response = await fetch(`${origin}/api/v1/events`, { headers: { cookie } });
+    assert.equal(response.status, 200);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    const deadline = Date.now() + 20_000;
+    while (!text.includes('event: done') && Date.now() < deadline) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    await reader.cancel();
+    assert.match(text, /event: done\ndata: \{"ok":true\}/);
+    assert.match(text, /"stage":"complete"/);
+    const status = await (await fetch(`${origin}/api/v1/status`, { headers: { cookie } })).json();
+    assert.equal(status.graph.stage, 'complete');
+    const current = await (
+      await fetch(`${origin}/api/v1/sessions/current`, { headers: { cookie } })
+    ).json();
+    assert.equal(current.storeEnabled, true);
+  } finally {
+    child.kill('SIGINT');
+    await new Promise((resolve) => child.once('exit', resolve));
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test('--serve with a missing root exits 2 before serving (Phase 5b)', () => {
+  const result = run(
+    ['--serve', '--no-open', '--no-store', '--path', join(tmpdir(), 'archwise-missing-root-xyz')],
+    {},
+  );
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.doesNotMatch(result.stdout, /Local session URL/);
+  assert.match(result.stderr, /not found|does not exist/i);
+});
+
+test('a corrupt store is reported when --serve starts (Phase 5b)', async () => {
+  const root = await fixture();
+  const dataDir = await mkdtemp(join(tmpdir(), 'archwise-session-data-'));
+  await writeFile(join(dataDir, 'archwise.db'), Buffer.from('not a sqlite database at all'));
+  let server;
+  try {
+    server = await serve(root, { ARCHWISE_DATA_DIR: dataDir });
+    assert.match(server.output, /Store file was corrupt; moved to /);
+  } finally {
+    if (server) {
+      server.child.kill('SIGINT');
+      await new Promise((resolve) => server.child.once('exit', resolve));
     }
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

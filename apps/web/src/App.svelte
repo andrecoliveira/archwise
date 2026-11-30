@@ -37,6 +37,15 @@
   import Inspector, { type InspectorTab } from './Inspector.svelte';
   import { excerptIdsFrom } from './excerpt-client.js';
   import StudioTopBar from './StudioTopBar.svelte';
+  import {
+    connectLive,
+    connectionLine,
+    isLiveStatus,
+    isPreliminary,
+    liveBanner,
+    liveLine,
+    type LiveStatus,
+  } from './live-scan.js';
   import './studio.css';
 
   let graphData = $state<Graph | null>(null);
@@ -52,6 +61,55 @@
   let catalogFilter = $state('');
   let studioMode: StudioMode = $state('sandbox');
   let modeChosen = false;
+
+  // Live scans (Phase 5b): the server may still be scanning when the Studio opens.
+  let live = $state<LiveStatus | null>(null);
+  let connection = $state<'open' | 'reconnecting' | 'closed'>('open');
+  /** The Sandbox waits for the complete graph: its session, and autosave, start only then. */
+  const preliminary = $derived(isPreliminary(live));
+  /** A mode the person picked is never overridden by a later graph. */
+  let modeTouched = false;
+  function chooseMode(mode: StudioMode): void {
+    studioMode = mode;
+    modeTouched = true;
+  }
+  let loadedNumber = 0;
+  let stopLive: (() => void) | null = null;
+
+  /** Follows `/api/v1/events` when the server offers it; otherwise loads the graph once. */
+  async function startLive(): Promise<void> {
+    let initial: unknown = null;
+    try {
+      const response = await fetch('/api/v1/status', { credentials: 'same-origin' });
+      initial = response.ok ? await response.json() : null;
+    } catch {
+      initial = null;
+    }
+    if (!isLiveStatus(initial) || typeof EventSource === 'undefined') {
+      void loadGraph();
+      return;
+    }
+    live = initial;
+    if (initial.graph.stage !== 'scanning') void loadLive(initial.graph.number);
+    stopLive = connectLive({
+      onGraph: (next) => {
+        if (live) live = { ...live, graph: next };
+        if (next.stage !== 'scanning' && next.number > loadedNumber) void loadLive(next.number);
+      },
+      onProgress: (progress) => {
+        if (live) live = { ...live, progress };
+      },
+      onDone: (done) => {
+        if (live) live = { ...live, done };
+      },
+      onConnection: (state) => (connection = state),
+    });
+  }
+
+  async function loadLive(number: number): Promise<void> {
+    loadedNumber = Math.max(loadedNumber, number);
+    await loadGraph();
+  }
 
   // Theme: dark by default, remembered per browser.
   let theme: Theme = $state(readTheme(safeStorage()));
@@ -98,7 +156,7 @@
   const filteredCatalog = $derived(searchCatalog(catalogFilter));
   function requestAdd(preset: string): void {
     catalogCounter += 1;
-    studioMode = 'sandbox';
+    chooseMode('sandbox');
     addRequest = { id: catalogCounter, preset };
   }
   let controller: AbortController | null = null;
@@ -117,7 +175,10 @@
     autosave?.dispose();
     autosave = null;
     if (!enabled || id === null) {
-      saveStatus = { state: 'disabled', message: 'Not saving (store disabled)' };
+      saveStatus = {
+        state: 'disabled',
+        message: isPreliminary(live) ? 'Saving starts when the scan finishes' : 'Not saving (store disabled)',
+      };
       return;
     }
     saveStatus = { state: 'saved', message: 'Changes save automatically' };
@@ -226,9 +287,10 @@
         graphData = chosen.graph;
         latestGraph = payload;
         graphView = initialView(chosen.graph);
-        // Only the first load picks the mode; later reloads keep the one the person chose.
-        if (!modeChosen) studioMode = initialMode(chosen.graph);
-        modeChosen = true;
+        // Only the first complete load picks the mode for good; a preliminary packages graph
+        // picks one that the complete graph may still change. Later reloads keep the choice.
+        if (!modeChosen && !modeTouched) studioMode = initialMode(chosen.graph);
+        modeChosen = live === null || live.graph.stage === 'complete';
         historical = chosen.historical;
         initialDocument = detail?.sandbox ?? null;
         sessionId = current.ok ? current.value.id : null;
@@ -285,7 +347,7 @@
   }
 
   onMount(() => {
-    void loadGraph();
+    void startLive();
     const flush = () => void autosave?.flush({ keepalive: true });
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flush();
@@ -312,6 +374,7 @@
     };
     document.addEventListener('keydown', onKey);
     return () => {
+      stopLive?.();
       controller?.abort();
       autosave?.dispose();
       window.removeEventListener('pagehide', flush);
@@ -327,7 +390,7 @@
 <div class="studio">
   <div class="topbar-wrap" inert={drawerOpen}>
   <StudioTopBar workspace={workspaceName(scan)} chip={chip ?? placeholderChip(loading)}
-    {scan} bind:mode={studioMode} bind:search={filter} bind:searchInput {theme} onToggleTheme={toggleTheme}
+    {scan} bind:mode={() => studioMode, chooseMode} bind:search={filter} bind:searchInput {theme} onToggleTheme={toggleTheme}
     {saveStatus} onRetrySave={() => autosave?.retry()} {storeEnabled} bind:sessionsOpen
     bind:nodeStyle={() => nodeStyle, chooseNodeStyle} />
   </div>
@@ -408,8 +471,21 @@
       {#if studioMode === 'explore'}
         <LibraryNote connections={libraryNotes} onShowAll={() => (graphView = 'all')} />
       {/if}
+      {#if connectionLine(connection)}
+        <p class="view-notice" role={connection === 'closed' ? 'alert' : 'status'}>{connectionLine(connection)}</p>
+      {/if}
+      {#if live && liveBanner(live) && !loading}
+        <p class="view-notice live-banner" role="status">{liveBanner(live)}</p>
+      {/if}
+      {#if live?.done && !live.done.ok && !loading}
+        <div class="alert" role="alert">{liveLine(live)}</div>
+      {/if}
       {#if loading}
-        <div class="alert" role="status">Discovering architecture…</div>
+        {#if live?.done && !live.done.ok}
+          <div class="alert" role="alert">{liveLine(live)}</div>
+        {:else}
+          <div class="alert live-status" role="status">{(live && liveLine(live)) || 'Discovering architecture…'}</div>
+        {/if}
       {:else if loadError}
         <div class="alert" role="alert">{loadError} <button type="button" onclick={() => void loadGraph()}>Retry</button></div>
       {:else if graph}
@@ -427,11 +503,18 @@
             {#if noticeError}<span role="alert">{noticeError}</span>{/if}
           </div>
         {/if}
+        {#if studioMode === 'sandbox' && preliminary}
+          <div role="status" class="empty-state">
+            <strong>Sandbox opens when the scan finishes.</strong>
+            <p>Your Sandbox is saved with the session, which starts once the architecture is complete.</p>
+          </div>
+        {:else}
         {#key workspaceKey}
           <ArchitectureCanvas {graph} view={shownGraph} {visibleIds} bind:selectedId bind:mode={studioMode} {addRequest} {nodeStyle} filter={countFilter}
             {initialDocument} onDocumentChange={(text) => autosave?.schedule(text)}
             onRestoreFailed={restoreFailed} />
         {/key}
+        {/if}
       {/if}
     </section>
     <aside aria-label="Component inspector" class="discovered-inspector" id="inspector-column" class:drawer-open={!wide && rightShown}>

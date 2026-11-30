@@ -104,7 +104,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
 
   // The one-time bootstrap URL contains a private session token. Never log it.
-  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.goto(url, { waitUntil: 'load' });
   await page.getByRole('button', { name: 'Sandbox', exact: true }).click();
   await page.getByRole('button', { name: 'Add Client' }).click();
   await page.getByRole('button', { name: 'Add App Server' }).click();
@@ -317,7 +317,7 @@ try {
   assert.equal(before.draft.replicas[appNodeId], 3);
   assert(before.draft.savedA && before.draft.savedB, 'Saved A/B snapshots must be persisted');
 
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.reload({ waitUntil: 'load' });
   // A project with components opens in Explore; the saved Sandbox is one tab away.
   await page.getByRole('button', { name: 'Explore', exact: true, pressed: true }).waitFor();
   await page.getByRole('button', { name: 'Sandbox', exact: true }).click();
@@ -415,7 +415,7 @@ try {
   const secondUrl = await startServer();
   const resumedPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   resumedPage.on('pageerror', (error) => errors.push(error.message));
-  await resumedPage.goto(secondUrl, { waitUntil: 'networkidle' });
+  await resumedPage.goto(secondUrl, { waitUntil: 'load' });
   await resumedPage.getByRole('button', { name: 'Sandbox', exact: true }).click();
   assert.equal(
     await resumedPage.locator('.svelte-flow__node').count(),
@@ -530,7 +530,7 @@ try {
       }),
     });
   });
-  await resumedPage.reload({ waitUntil: 'networkidle' });
+  await resumedPage.reload({ waitUntil: 'load' });
   await resumedPage
     .locator('.save-indicator')
     .filter({ hasText: 'could not be restored' })
@@ -563,7 +563,7 @@ try {
   ]);
   const multiPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   multiPage.on('pageerror', (error) => errors.push(error.message));
-  await multiPage.goto(multiUrl, { waitUntil: 'networkidle' });
+  await multiPage.goto(multiUrl, { waitUntil: 'load' });
   await multiPage.getByRole('button', { name: 'Explore', exact: true }).click();
   for (const [name, repository] of [
     ['@smoke/api', 'api'],
@@ -620,7 +620,7 @@ try {
       const url = new URL(request.url());
       if (url.protocol !== 'data:' && url.origin !== origin) remote.push(request.url());
     });
-    await systemPage.goto(systemUrl, { waitUntil: 'networkidle' });
+    await systemPage.goto(systemUrl, { waitUntil: 'load' });
     // First load: dark theme, Explore (the project has components), the bundled font.
     assert.equal(
       await systemPage.evaluate(() => globalThis.document.documentElement.dataset.theme),
@@ -645,6 +645,17 @@ try {
       'true',
       'The System view is the default',
     );
+    // Phase 5b: the Studio followed the live scan to completion, with no lost connection.
+    assert.deepEqual(
+      await systemPage.evaluate(async () => {
+        const response = await fetch('/api/v1/status', { credentials: 'same-origin' });
+        const status = await response.json();
+        return [status.graph.stage, status.done];
+      }),
+      ['complete', { ok: true }],
+    );
+    assert.equal(await systemPage.getByText('Connection lost; reconnecting…').count(), 0);
+    assert.equal(await systemPage.locator('.live-banner').count(), 0);
     const canvasNodes = systemPage.locator('.svelte-flow__node');
     // Phase 4 PR 2b: the topic and the job appear in the System view as components.
     for (const label of [
@@ -979,7 +990,7 @@ try {
       'none',
       'A card has focus',
     );
-    await systemPage.reload({ waitUntil: 'networkidle' });
+    await systemPage.reload({ waitUntil: 'load' });
     await canvasNodes.first().waitFor();
     assert.equal(await systemPage.locator('.iso-piece').count(), 0, 'Cards survive a reload');
     await systemPage
@@ -998,7 +1009,7 @@ try {
     await calm.addCookies(await systemPage.context().cookies());
     const calmPage = await calm.newPage();
     calmPage.on('pageerror', (error) => errors.push(error.message));
-    await calmPage.goto(origin + '/', { waitUntil: 'networkidle' });
+    await calmPage.goto(origin + '/', { waitUntil: 'load' });
     await calmPage.locator('.iso-piece').first().waitFor();
     await calmPage.locator('.svelte-flow__node').filter({ hasText: '@shop/api' }).first().click();
     await calmPage.waitForTimeout(500);
@@ -1029,7 +1040,7 @@ try {
       await systemPage.evaluate(() => globalThis.document.documentElement.dataset.theme),
       'light',
     );
-    await systemPage.reload({ waitUntil: 'networkidle' });
+    await systemPage.reload({ waitUntil: 'load' });
     assert.equal(
       await systemPage.evaluate(() => globalThis.document.documentElement.dataset.theme),
       'light',
