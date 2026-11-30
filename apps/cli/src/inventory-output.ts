@@ -175,6 +175,8 @@ export interface ScanSummary {
     readonly listedEntries: number;
     readonly manifests: number;
     readonly skipped: Readonly<Partial<Record<SkipReason, number>>>;
+    /** From `.git/HEAD`; null when unknown (spec 2026-11-30 §7). */
+    readonly branch: string | null;
   }[];
 }
 
@@ -191,7 +193,7 @@ export function scanSummary(result: InventoryResult, scannedAt: string): ScanSum
     skipped,
     truncated: result.truncated,
     repositories: result.repositories.map(
-      ({ id, label, nested, reached, listedEntries, manifests, skipped: counts }) => ({
+      ({ id, label, nested, reached, listedEntries, manifests, skipped: counts, branch }) => ({
         id,
         label,
         nested,
@@ -199,6 +201,7 @@ export function scanSummary(result: InventoryResult, scannedAt: string): ScanSum
         listedEntries,
         manifests,
         skipped: counts,
+        branch: branch ?? null,
       }),
     ),
   };

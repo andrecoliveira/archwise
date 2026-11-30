@@ -27,6 +27,8 @@ export interface ScanRepositoryView {
   readonly listedEntries: number;
   readonly manifests: number;
   readonly skipped: Counts;
+  /** Checked-out branch; absent from servers before Phase 6b, null when unknown. */
+  readonly branch?: string | null;
 }
 
 /** `/api/v1/scan`: counts of the scan that produced the graph, never paths. */
@@ -58,7 +60,8 @@ function isRepository(value: unknown): value is ScanRepositoryView {
     typeof value.reached === 'boolean' &&
     isCount(value.listedEntries) &&
     isCount(value.manifests) &&
-    isCounts(value.skipped)
+    isCounts(value.skipped) &&
+    (value.branch === undefined || value.branch === null || typeof value.branch === 'string')
   );
 }
 
@@ -91,12 +94,15 @@ export function scanHeadline(summary: ScanSummaryView): string {
 }
 
 export function repositoryLines(summary: ScanSummaryView): string[] {
-  return summary.repositories.map((repository) =>
-    repository.reached
-      ? `${repository.label}: ${plural(repository.manifests, 'manifest', 'manifests')}, ` +
-        plural(repository.listedEntries, 'entry', 'entries')
-      : `${repository.label}: not scanned, a budget ran out first`,
-  );
+  return summary.repositories.map((repository) => {
+    const name = repository.branch
+      ? `${repository.label} (${repository.branch})`
+      : repository.label;
+    return repository.reached
+      ? `${name}: ${plural(repository.manifests, 'manifest', 'manifests')}, ` +
+          plural(repository.listedEntries, 'entry', 'entries')
+      : `${name}: not scanned, a budget ran out first`;
+  });
 }
 
 /** `Skipped: <reason> <count>, …`, or null when nothing was skipped. */
