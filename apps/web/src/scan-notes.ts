@@ -26,6 +26,9 @@ export interface GapLine {
 /** Spec 2026-11-24 §4: a reason with more files than this reads as one expandable line. */
 export const GROUP_ABOVE = 10;
 
+/** A grouped line lists at most this many files, then "…and N more". */
+export const GROUP_LIST_LIMIT = 200;
+
 export interface ScanNotesView {
   readonly gaps: GapLine[];
   readonly notes: string[];
@@ -50,7 +53,11 @@ export function scanNotes(graph: Graph): ScanNotesView {
     .sort((a, b) => compare(a.path, b.path) || compare(a.reason, b.reason));
   const files = new Set(gaps.map((gap) => gap.path)).size;
   const byReason = new Map<string, string[]>();
-  for (const gap of gaps) byReason.set(gap.reason, [...(byReason.get(gap.reason) ?? []), gap.path]);
+  for (const gap of gaps) {
+    const paths = byReason.get(gap.reason);
+    if (paths) paths.push(gap.path);
+    else byReason.set(gap.reason, [gap.path]);
+  }
   const lines: GapLine[] = [
     ...gaps.filter((gap) => byReason.get(gap.reason)!.length <= GROUP_ABOVE),
     ...[...byReason]

@@ -84,3 +84,12 @@ test('ten files of one reason stay listed one by one', () => {
   expect(view.gaps).toHaveLength(10);
   expect(view.gaps.every((item) => item.files === undefined)).toBe(true);
 });
+
+test('grouping 50,000 gaps stays fast', () => {
+  const gaps = Array.from({ length: 50000 }, (_, i) => gap(`src/f${i}.ts`, 'budget', 'ts-source'));
+  const started = performance.now();
+  const view = scanNotes(graphOf([], [], { gaps }));
+  expect(performance.now() - started).toBeLessThan(1000);
+  expect(view.gaps).toHaveLength(1);
+  expect(view.gaps[0]!.files).toHaveLength(50000);
+});

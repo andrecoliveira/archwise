@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ScanNotesView } from './scan-notes.js';
+  import { GROUP_LIST_LIMIT, type ScanNotesView } from './scan-notes.js';
 
   let { view }: { view: ScanNotesView } = $props();
   const empty = $derived(view.gaps.length === 0 && view.notes.length === 0);
@@ -16,7 +16,8 @@
             <details class="gap-group">
               <summary>{gap.path} — not analyzed: {gap.reason}</summary>
               <ul>
-                {#each gap.files as file, j (j)}<li><code title={file}>{file}</code></li>{/each}
+                {#each gap.files.slice(0, GROUP_LIST_LIMIT) as file, j (j)}<li><code title={file}>{file}</code></li>{/each}
+                {#if gap.files.length > GROUP_LIST_LIMIT}<li>…and {(gap.files.length - GROUP_LIST_LIMIT).toLocaleString('en-US')} more</li>{/if}
               </ul>
             </details>
           </li>
