@@ -55,7 +55,7 @@ After PR 2 the System view shows what the code says: services, their calls, topi
 
 **`kubernetes-manifest` 1.0.0**
 - Reads `.yaml` and `.yml` files, as a **source** analyzer. They share the source budget (5,000 files and 32 MiB), so a repository full of YAML never truncates the inventory.
-- Name-matched YAML (Compose, `pnpm-workspace.yaml`) is never handed to it.
+- Name-matched YAML (Compose, `pnpm-workspace.yaml`) stays on the inventory budget. The runner may hand it to this analyzer by extension, and the pre-check below ignores it.
 - The source exclusions apply: test directories, `e2e/` and the rest.
 - A YAML file without a top-level `apiVersion:` and `kind:` line is ignored silently, without parsing. Most YAML (CI workflows, i18n) is not Kubernetes, and listing it would flood Scan notes.
 

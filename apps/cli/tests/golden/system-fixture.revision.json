@@ -22,6 +22,18 @@
       },
       {
         "repositoryId": "repo-root",
+        "analyzerId": "dockerfile",
+        "analyzerVersion": "1.0.0",
+        "status": "complete"
+      },
+      {
+        "repositoryId": "repo-root",
+        "analyzerId": "kubernetes-manifest",
+        "analyzerVersion": "1.0.0",
+        "status": "complete"
+      },
+      {
+        "repositoryId": "repo-root",
         "analyzerId": "node-manifest",
         "analyzerVersion": "1.0.0",
         "status": "complete"

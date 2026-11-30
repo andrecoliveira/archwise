@@ -131,6 +131,8 @@ test('with the built-in analyzers, modules and edges keep their Phase 3 revision
   expect(revision.coverage.map((c) => c.analyzerId)).toEqual([
     'node-manifest',
     'docker-compose',
+    'dockerfile',
+    'kubernetes-manifest',
     'node-roles',
     'node-workspace',
     'prisma-schema',
