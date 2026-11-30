@@ -6,6 +6,7 @@
     levelWord,
     primaryName,
     relationWording,
+    deploymentLine,
     secondLine,
     summaryLine,
   } from './claims.js';
@@ -183,9 +184,17 @@
             {/each}
           </ul>
         {/if}
+        {#if (node.deployments?.length ?? 0) > 0}
+          <h3>Deployment</h3>
+          <ul class="source-list source-deployments">
+            {#each node.deployments ?? [] as deployment, i (i)}
+              <li><code>{deploymentLine(deployment)}</code> · <span title={evidenceFile(deployment.evidence)}>{at(deployment.evidence)}</span></li>
+            {/each}
+          </ul>
+        {/if}
         {#if node.repository}<p>Repository: {node.repository.label}</p>{/if}
         {#if node.outsideWorkspace}<p>Outside the declared workspace</p>{/if}
-        {#if (node.properties?.length ?? 0) === 0 && node.aliases.length === 0 && (node.routes?.length ?? 0) === 0 && (node.envNames?.length ?? 0) === 0 && (node.outboundCalls?.length ?? 0) === 0}
+        {#if (node.properties?.length ?? 0) === 0 && node.aliases.length === 0 && (node.routes?.length ?? 0) === 0 && (node.envNames?.length ?? 0) === 0 && (node.outboundCalls?.length ?? 0) === 0 && (node.deployments?.length ?? 0) === 0}
           <p class="quiet">No configuration values recorded for this component.</p>
         {/if}
       {:else if tab === 'relations'}

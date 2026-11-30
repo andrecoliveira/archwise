@@ -22,6 +22,18 @@
       },
       {
         "repositoryId": "repo-root",
+        "analyzerId": "dockerfile",
+        "analyzerVersion": "1.0.0",
+        "status": "complete"
+      },
+      {
+        "repositoryId": "repo-root",
+        "analyzerId": "kubernetes-manifest",
+        "analyzerVersion": "1.0.0",
+        "status": "complete"
+      },
+      {
+        "repositoryId": "repo-root",
         "analyzerId": "node-manifest",
         "analyzerVersion": "1.0.0",
         "status": "complete"
@@ -52,6 +64,18 @@
       }
     ],
     "evidence": [
+      {
+        "id": "ev-0a285f7f3dcd3d10",
+        "repositoryId": "repo-root",
+        "analyzerId": "dockerfile",
+        "analyzerVersion": "1.0.0",
+        "ruleId": "dockerfile",
+        "path": "apps/api/Dockerfile",
+        "lines": {
+          "start": 4,
+          "end": 4
+        }
+      },
       {
         "id": "ev-1708c46f685a4687",
         "repositoryId": "repo-root",
@@ -125,6 +149,18 @@
         }
       },
       {
+        "id": "ev-514bf1cf30fca05b",
+        "repositoryId": "repo-root",
+        "analyzerId": "kubernetes-manifest",
+        "analyzerVersion": "1.0.0",
+        "ruleId": "kubernetes-workload",
+        "path": "k8s/report.yaml",
+        "lines": {
+          "start": 1,
+          "end": 14
+        }
+      },
+      {
         "id": "ev-59b915692c22d0f3",
         "repositoryId": "repo-root",
         "analyzerId": "ts-source",
@@ -158,6 +194,18 @@
         "lines": {
           "start": 2,
           "end": 2
+        }
+      },
+      {
+        "id": "ev-7679d07ecd04e22f",
+        "repositoryId": "repo-root",
+        "analyzerId": "kubernetes-manifest",
+        "analyzerVersion": "1.0.0",
+        "ruleId": "kubernetes-workload",
+        "path": "k8s/api.yaml",
+        "lines": {
+          "start": 1,
+          "end": 19
         }
       },
       {
@@ -335,6 +383,18 @@
         "lines": null
       },
       {
+        "id": "ev-f56f3e07844ff270",
+        "repositoryId": "repo-root",
+        "analyzerId": "kubernetes-manifest",
+        "analyzerVersion": "1.0.0",
+        "ruleId": "kubernetes-workload",
+        "path": "k8s/rabbitmq.yaml",
+        "lines": {
+          "start": 1,
+          "end": 10
+        }
+      },
+      {
         "id": "ev-faa6d22e69079887",
         "repositoryId": "repo-root",
         "analyzerId": "node-roles",
@@ -433,6 +493,17 @@
         "evidenceIds": ["ev-ed3101221f4e46eb"]
       },
       {
+        "id": "job-c5c4010fe44b5ab0",
+        "kind": "job",
+        "label": "30 2 * * *",
+        "repositoryId": "repo-root",
+        "confidence": {
+          "level": "observed",
+          "reasons": ["job-schedule", "k8s-workload"]
+        },
+        "evidenceIds": ["ev-514bf1cf30fca05b"]
+      },
+      {
         "id": "mod-7ae45ad102eab3b6",
         "kind": "module",
         "label": "shop",
@@ -471,15 +542,38 @@
         ]
       },
       {
+        "id": "q-b2da38f9b17a0de4",
+        "kind": "queue",
+        "label": "rabbitmq",
+        "repositoryId": "repo-root",
+        "confidence": {
+          "level": "observed",
+          "reasons": ["k8s-image"]
+        },
+        "evidenceIds": ["ev-f56f3e07844ff270"]
+      },
+      {
         "id": "svc-2c40985d6d91eed8",
         "kind": "service",
         "label": "@shop/api",
         "repositoryId": "repo-root",
         "confidence": {
           "level": "observed",
-          "reasons": ["compose-build", "framework-dependency"]
+          "reasons": [
+            "compose-build",
+            "dockerfile",
+            "framework-dependency",
+            "k8s-image-match",
+            "k8s-workload"
+          ]
         },
-        "evidenceIds": ["ev-37f89fe25ee83d35", "ev-8ea786cf6227aaff", "ev-ae7defc06c1041b1"]
+        "evidenceIds": [
+          "ev-0a285f7f3dcd3d10",
+          "ev-37f89fe25ee83d35",
+          "ev-7679d07ecd04e22f",
+          "ev-8ea786cf6227aaff",
+          "ev-ae7defc06c1041b1"
+        ]
       },
       {
         "id": "svc-efa3472835c6d9f8",
@@ -501,7 +595,7 @@
           "level": "observed",
           "reasons": ["compose-build"]
         },
-        "evidenceIds": ["ev-3a68163e814fce13", "ev-4ec971dd896dc0ea"]
+        "evidenceIds": ["ev-3a68163e814fce13", "ev-4ec971dd896dc0ea", "ev-514bf1cf30fca05b"]
       },
       {
         "id": "tp-d79448f510517ded",
@@ -680,6 +774,17 @@
           "reasons": ["client-library", "prisma-datasource"]
         },
         "evidenceIds": ["ev-7ffdc9bcf7702bf4", "ev-cbcd39e1767e612b"]
+      },
+      {
+        "id": "dep-fb63fee02b39dc66",
+        "kind": "contains",
+        "sourceId": "svc-f9012e19553e72c0",
+        "targetId": "job-c5c4010fe44b5ab0",
+        "confidence": {
+          "level": "inferred",
+          "reasons": ["job-schedule"]
+        },
+        "evidenceIds": ["ev-514bf1cf30fca05b"]
       }
     ],
     "diagnostics": [

@@ -209,6 +209,13 @@ test('--graph on the system fixture prints a version 2 graph with services, a da
       assert.ok(kinds.has(kind), kind);
     assert.ok(graph.nodes.some((n) => n.type === 'topic' && n.label === 'emails'));
     assert.ok(graph.nodes.some((n) => n.type === 'job' && n.label === '0 * * * *'));
+    // Deployments (spec 2026-11-30): the Dockerfile and the Kubernetes workloads.
+    const api = graph.nodes.find((n) => n.id === 'package:apps/api/package.json');
+    assert.deepEqual(
+      api.deployments.map((d) => d.kind),
+      ['dockerfile', 'Deployment'],
+    );
+    assert.ok(graph.nodes.some((n) => n.type === 'job' && n.label === '30 2 * * *'));
     assert.doesNotMatch(run.stdout, /secret|postgres:\/\/|example-only/);
     // DATABASE_URL appears once, as the API's env name from source; `.env` is never read.
     assert.equal(run.stdout.split('DATABASE_URL').length - 1, 1);

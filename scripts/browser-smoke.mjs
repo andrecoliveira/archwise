@@ -656,6 +656,9 @@ try {
       'BullMQ',
       'emails',
       '0 * * * *',
+      // Phase 4 PR 3a: a Kubernetes StatefulSet and a CronJob.
+      'rabbitmq',
+      '30 2 * * *',
     ]) {
       await canvasNodes.filter({ hasText: label }).first().waitFor();
     }
@@ -776,6 +779,11 @@ try {
     // Source facts (Phase 4 PR 2a): Details lists routes and the calls no rule resolved.
     const detailsPanel = discoveredInspector.getByRole('tabpanel');
     await detailsPanel.getByRole('heading', { name: 'Routes' }).waitFor();
+    // Phase 4 PR 3a: the API's Dockerfile and Kubernetes Deployment, with their source.
+    await detailsPanel.getByRole('heading', { name: 'Deployment' }).waitFor();
+    await detailsPanel
+      .getByText('Kubernetes Deployment api · ghcr.io/shop/api:1.0 · 2 replicas · ports 80, 3000')
+      .waitFor();
     assert.ok(
       (await detailsPanel.locator('.source-routes').textContent())?.includes('GET /orders'),
       'Details lists the API routes',

@@ -3,6 +3,7 @@ import {
   NODE_TYPES,
   kindLabel,
   type EdgeType,
+  type GraphDeployment,
   type Graph,
   type GraphEdge,
   type GraphNode,
@@ -57,17 +58,41 @@ export function summaryLine(node: GraphNode, view: Graph): string {
     kind = kindLabel(node.type);
   }
   const compose = node.evidence.find((item) => COMPOSE_KINDS.has(item.kind));
+  const kubernetes = (node.deployments ?? []).some((item) => item.kind !== 'dockerfile');
   const uses = view.edges.filter((edge) => edge.source === node.id).length;
   const usedBy = view.edges.filter((edge) => edge.target === node.id).length;
   return [
     kind,
     technology,
     compose ? `runs in ${compose.path}` : null,
+    kubernetes ? 'runs in Kubernetes' : null,
     confidenceLevel(node) === 'inferred' ? 'inferred' : null,
     uses > 0 ? `uses ${uses}` : null,
     usedBy > 0 ? `used by ${usedBy}` : null,
   ]
     .filter((part): part is string => typeof part === 'string' && part !== '')
+    .join(' · ');
+}
+
+/**
+ * One deployment as Details shows it, without its source: "Dockerfile · node:22 · port 3000" or
+ * "Kubernetes Deployment api · ghcr.io/acme/api:1 · 3 replicas · ports 80, 3000".
+ */
+export function deploymentLine(item: GraphDeployment): string {
+  const ports =
+    item.ports.length === 0
+      ? null
+      : `${item.ports.length === 1 ? 'port' : 'ports'} ${item.ports.join(', ')}`;
+  return [
+    item.kind === 'dockerfile' ? item.name : `Kubernetes ${item.kind} ${item.name}`,
+    item.image,
+    item.replicas === null
+      ? null
+      : `${item.replicas} ${item.replicas === 1 ? 'replica' : 'replicas'}`,
+    item.schedule === null ? null : `schedule ${item.schedule}`,
+    ports,
+  ]
+    .filter((part): part is string => part !== null && part !== '')
     .join(' · ');
 }
 

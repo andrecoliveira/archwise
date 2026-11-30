@@ -66,6 +66,10 @@ _Avoid_: Channel, stream (unless the technology uses that word)
 Work that runs on a schedule, such as a node-cron task. Its name is its schedule, and the component that declares it contains it.
 _Avoid_: Task, cron (as a noun for the component)
 
+**Deployment**:
+How a component is built or run, as a file states it: a Dockerfile in the package's directory, or a Kubernetes workload whose image is named like the package. Listed in the inspector's Details, not drawn as its own box.
+_Avoid_: Deployment unit (in user-facing text), pod, container
+
 **Library connection**:
 A calls, publishes, consumes or contains relation to or from a library. The System view does not lift it onto the services that use the library; one note, "N connections live in libraries", lists them. The only user-facing use of "connection".
 _Avoid_: Hidden edge

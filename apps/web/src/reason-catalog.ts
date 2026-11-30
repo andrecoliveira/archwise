@@ -94,6 +94,17 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
     plain(' queue'),
   ],
   'job-schedule': (param) => [plain('runs on schedule '), strong(param)],
+  dockerfile: (param) =>
+    param === ''
+      ? [plain('a Dockerfile builds it')]
+      : [plain('a Dockerfile builds it from '), strong(param)],
+  'k8s-workload': (param) => [plain('Kubernetes runs it as '), strong(param.replace('/', ' '))],
+  'k8s-image': (param) => [plain('Kubernetes runs the '), strong(param), plain(' image')],
+  'k8s-image-match': (param) => [
+    plain('its Kubernetes image '),
+    strong(param),
+    plain(' is named like this package'),
+  ],
 };
 
 export const REASON_SENTENCE_FAMILIES: readonly string[] = Object.keys(SENTENCES);
@@ -120,6 +131,10 @@ export const REASON_EVIDENCE_KIND: Readonly<Record<string, string | readonly str
   'topic-consume': 'topic-consume',
   'topic-broker': ['topic-publish', 'topic-consume'],
   'job-schedule': 'job-schedule',
+  dockerfile: 'dockerfile',
+  'k8s-workload': 'kubernetes-workload',
+  'k8s-image': 'kubernetes-workload',
+  'k8s-image-match': 'kubernetes-workload',
 };
 
 export function evidenceFile(item: GraphEvidence): string {

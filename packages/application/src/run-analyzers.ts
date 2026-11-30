@@ -2,6 +2,7 @@ import { compareCodeUnits } from '@archwise/domain';
 import {
   isAnalyzerCount,
   isCoverageGap,
+  hasContentMarkers,
   isExcludedInput,
   isFact,
   matchesInputName,
@@ -80,12 +81,16 @@ export interface RunAnalyzersRequest {
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-function wants(analyzer: Analyzer, path: string): boolean {
-  const name = baseName(path);
-  const { fileNames, extensions, exclude } = analyzer.descriptor.inputs;
+function wants(analyzer: Analyzer, file: { path: string; text: string | null }): boolean {
+  const name = baseName(file.path);
+  const { fileNames, extensions, exclude, contentMarkers } = analyzer.descriptor.inputs;
   if (fileNames.some((pattern) => matchesInputName(name, pattern))) return true;
+  if (!extensions.some((extension) => name.endsWith(extension))) return false;
+  if (isExcludedInput(file.path, exclude)) return false;
+  // A marker analyzer only sees files whose text it can check and that match.
   return (
-    extensions.some((extension) => name.endsWith(extension)) && !isExcludedInput(path, exclude)
+    contentMarkers === undefined ||
+    (file.text !== null && hasContentMarkers(file.text, contentMarkers))
   );
 }
 
@@ -94,9 +99,22 @@ export function analyzerInputs(analyzers: readonly Analyzer[]): {
   fileNames: string[];
   extensions: string[];
   sourceExtensions: string[];
-  exclude: { names: string[]; directories: string[] };
+  exclude: { names: string[]; directories: string[]; extensions: string[] };
+  contentMarkers: Record<string, string[][]>;
 } {
   const unique = (values: string[]): string[] => [...new Set(values)].sort(compareCodeUnits);
+  // Per extension, the marker sets of the analyzers reading it: a file is an input when it
+  // matches any one set. An extension that some analyzer reads without markers has none.
+  const contentMarkers: Record<string, string[][]> = {};
+  const unfiltered = new Set<string>();
+  for (const analyzer of analyzers) {
+    const { extensions, contentMarkers: markers } = analyzer.descriptor.inputs;
+    for (const extension of extensions) {
+      if (markers === undefined) unfiltered.add(extension);
+      else (contentMarkers[extension] ??= []).push([...markers]);
+    }
+  }
+  for (const extension of unfiltered) delete contentMarkers[extension];
   return {
     fileNames: unique(analyzers.flatMap((a) => [...a.descriptor.inputs.fileNames])),
     extensions: unique(analyzers.flatMap((a) => [...a.descriptor.inputs.extensions])),
@@ -110,7 +128,16 @@ export function analyzerInputs(analyzers: readonly Analyzer[]): {
       directories: unique(
         analyzers.flatMap((a) => [...(a.descriptor.inputs.exclude?.directories ?? [])]),
       ),
+      // Exclusions apply only to the extensions of the analyzers that declare them.
+      extensions: unique(
+        analyzers.flatMap((a) =>
+          a.descriptor.inputs.exclude === undefined ? [] : [...a.descriptor.inputs.extensions],
+        ),
+      ),
     },
+    contentMarkers: Object.fromEntries(
+      Object.entries(contentMarkers).sort(([a], [b]) => compareCodeUnits(a, b)),
+    ),
   };
 }
 
@@ -157,7 +184,7 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
       const own: AnalysisGap[] = [];
       const usable: { path: string; text: string }[] = [];
       let status: 'complete' | 'partial' = 'complete';
-      for (const file of files.filter((candidate) => wants(analyzer, candidate.path))) {
+      for (const file of files.filter((candidate) => wants(analyzer, candidate))) {
         if (file.problem !== null || file.text === null) {
           own.push({
             repositoryId,

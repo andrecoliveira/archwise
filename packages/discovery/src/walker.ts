@@ -4,6 +4,7 @@ import { isAbsolute, join, relative } from 'node:path';
 import {
   DEFAULT_BUDGETS,
   InventoryRootError,
+  hasContentMarkers,
   matchesExcludeName,
   matchesInputName,
   type BudgetName,
@@ -103,6 +104,15 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
   const sourceExtensions = request.inputs?.sourceExtensions ?? [];
   const excludeNames = request.inputs?.exclude?.names ?? [];
   const excludeDirectories = new Set(request.inputs?.exclude?.directories ?? []);
+  const excludeExtensions = request.inputs?.exclude?.extensions;
+  const contentMarkers = request.inputs?.contentMarkers ?? {};
+  /** Marker sets for a source file's extension, or null when its text is not filtered. */
+  const markersOf = (name: string): readonly (readonly string[])[] | null => {
+    const extension = Object.keys(contentMarkers)
+      .filter((candidate) => name.endsWith(candidate))
+      .sort((a, b) => b.length - a.length)[0];
+    return extension === undefined ? null : contentMarkers[extension]!;
+  };
   /**
    * How a file is an analyzer input: by exact name or a non-source extension (inventory
    * budget), by a source extension (source budget), or excluded unread. Never a manifest,
@@ -113,12 +123,16 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
     if (inputNames.some((pattern) => matchesInputName(name, pattern))) return 'name';
     if (!inputExtensions.some((extension) => name.endsWith(extension))) return null;
     if (!sourceExtensions.some((extension) => name.endsWith(extension))) return 'name';
+    const scoped =
+      excludeExtensions === undefined ||
+      excludeExtensions.some((extension) => name.endsWith(extension));
     const excluded =
-      excludeNames.some((pattern) => matchesExcludeName(name, pattern)) ||
-      path
-        .split('/')
-        .slice(0, -1)
-        .some((segment) => excludeDirectories.has(segment));
+      scoped &&
+      (excludeNames.some((pattern) => matchesExcludeName(name, pattern)) ||
+        path
+          .split('/')
+          .slice(0, -1)
+          .some((segment) => excludeDirectories.has(segment)));
     return excluded ? 'excluded' : 'source';
   };
   const diagnostics = new Set<string>();
@@ -308,6 +322,35 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
           const kind = inputKind(entry.name, childRoot);
           if (kind === 'excluded') {
             skip('excluded-input', childRoot);
+            continue;
+          }
+          const markers = kind === 'source' ? markersOf(entry.name) : null;
+          if (markers !== null) {
+            // A filtered input (such as YAML for Kubernetes) is read to check its markers and
+            // kept, and charged to the source budget, only when it matches: other YAML is never
+            // an input, never a gap and never charged.
+            const owner = { repositoryId: frame.repository.id, rootId: frame.root.id };
+            const size = (await lstat(childAbsolute)).size;
+            if (size > budgets.bytesPerFile) continue;
+            let bytes: Buffer;
+            try {
+              checkClock();
+              bytes = await readFile(childAbsolute);
+            } catch (error) {
+              if (error instanceof Truncated || (error as Error).name === 'AbortError') throw error;
+              continue;
+            }
+            bytesRead += bytes.byteLength;
+            if (looksBinary(bytes)) continue;
+            const text = bytes.toString('utf8');
+            if (!markers.some((set) => hasContentMarkers(text, set))) continue;
+            if (!sourceFits(bytes.byteLength)) {
+              files.push({ ...owner, path: childRoot, text: null, problem: 'budget' });
+              continue;
+            }
+            sourceFiles += 1;
+            sourceBytes += bytes.byteLength;
+            files.push({ ...owner, path: childRoot, text, problem: null });
             continue;
           }
           if (kind !== null) {

@@ -80,6 +80,19 @@ export interface GraphNode {
   readonly envNames?: readonly GraphEnvName[];
   /** Outbound HTTP calls no rule resolved; targets masked by the server. */
   readonly outboundCalls?: readonly GraphOutboundCall[];
+  /** Dockerfiles and Kubernetes workloads that deploy it; images masked by the server. */
+  readonly deployments?: readonly GraphDeployment[];
+}
+
+export interface GraphDeployment {
+  /** `dockerfile`, `Deployment`, `StatefulSet` or `CronJob`. */
+  readonly kind: string;
+  readonly name: string;
+  readonly image: string | null;
+  readonly ports: readonly number[];
+  readonly replicas: number | null;
+  readonly schedule: string | null;
+  readonly evidence: GraphEvidence;
 }
 
 export interface GraphRoute {
@@ -210,6 +223,17 @@ const isSourceFields = (value: Record<string, unknown>): boolean =>
   listOf(
     value.outboundCalls,
     (entry) => (entry.method === null || isString(entry.method)) && isString(entry.target),
+  ) &&
+  listOf(
+    value.deployments,
+    (entry) =>
+      isString(entry.kind) &&
+      isString(entry.name) &&
+      (entry.image === null || isString(entry.image)) &&
+      Array.isArray(entry.ports) &&
+      entry.ports.every((port: unknown) => typeof port === 'number' && Number.isInteger(port)) &&
+      (entry.replicas === null || isCount(entry.replicas)) &&
+      (entry.schedule === null || isString(entry.schedule)),
   );
 
 function isRepository(value: unknown): boolean {

@@ -462,8 +462,58 @@ test('analyzerInputs unions exclusions', () => {
   expect(analyzerInputs([a, b, c]).exclude).toEqual({
     names: ['*.d.ts', '*.min.js', '*.test.*'],
     directories: ['__tests__', 'e2e'],
+    extensions: ['.js', '.ts'],
   });
-  expect(analyzerInputs([c]).exclude).toEqual({ names: [], directories: [] });
+  expect(analyzerInputs([c]).exclude).toEqual({ names: [], directories: [], extensions: [] });
+});
+
+test('content markers are per extension, and an unfiltered reader lifts them', () => {
+  const k8s = analyzer(() => null, {
+    id: 'k8s',
+    inputs: { fileNames: [], extensions: ['.yaml'], contentMarkers: ['apiVersion:', 'kind:'] },
+  });
+  const other = analyzer(() => null, {
+    id: 'other',
+    inputs: { fileNames: [], extensions: ['.yaml'], contentMarkers: ['openapi:'] },
+  });
+  const plain = analyzer(() => null, {
+    id: 'plain',
+    inputs: { fileNames: [], extensions: ['.yaml'] },
+  });
+  expect(analyzerInputs([k8s, other]).contentMarkers).toEqual({
+    '.yaml': [['apiVersion:', 'kind:'], ['openapi:']],
+  });
+  expect(analyzerInputs([k8s, plain]).contentMarkers).toEqual({});
+});
+
+test('a marker analyzer never receives files it cannot check or that do not match', () => {
+  const seen: string[] = [];
+  const k8s = analyzer(
+    (input) => {
+      seen.push(...input.files.map((file) => file.path));
+      return { status: 'complete', facts: [], gaps: [] };
+    },
+    {
+      id: 'k8s',
+      inputs: { fileNames: [], extensions: ['.yaml'], contentMarkers: ['apiVersion:', 'kind:'] },
+    },
+  );
+  const result = runAnalyzers({
+    analyzers: [k8s],
+    repositories: [
+      {
+        repository: { id: 'r', label: 'r' },
+        packages: [],
+        files: [
+          { path: 'compose.yaml', text: 'services: {}\n', problem: null },
+          { path: 'big.yaml', text: null, problem: 'too-large' },
+          { path: 'k8s/a.yaml', text: 'apiVersion: v1\nkind: Service\n', problem: null },
+        ],
+      },
+    ],
+  });
+  expect(seen).toEqual(['k8s/a.yaml']);
+  expect(result.gaps).toEqual([]);
 });
 
 test('matchesExcludeName handles several stars', () => {
@@ -519,4 +569,45 @@ test('analyzerInputs lists the extensions of source analyzers only', () => {
     inputs: { fileNames: [], extensions: ['.prisma'] },
   });
   expect(analyzerInputs([source, prisma]).sourceExtensions).toEqual(['.js', '.ts']);
+});
+
+test('isFact accepts deployment facts', () => {
+  const deployment = {
+    type: 'deployment',
+    package: null,
+    file: 'k8s/api.yaml',
+    kind: 'Deployment',
+    name: 'api',
+    namespace: null,
+    image: 'ghcr.io/shop/api:1.0',
+    resource: null,
+    ports: [3000],
+    replicas: 2,
+    schedule: null,
+    labels: { app: 'api' },
+    evidence: ev,
+  };
+  for (const good of [
+    deployment,
+    { ...deployment, kind: 'dockerfile', package: 'apps/api/package.json', labels: {} },
+    {
+      ...deployment,
+      resource: { kind: 'datastore', technology: 'postgresql', label: 'PostgreSQL' },
+    },
+    { ...deployment, kind: 'CronJob', schedule: '0 * * * *', replicas: null },
+  ]) {
+    expect(isFact(good)).toBe(true);
+  }
+  for (const bad of [
+    { ...deployment, kind: 'Pod' },
+    { ...deployment, namespace: 3 },
+    { ...deployment, ports: ['3000'] },
+    { ...deployment, ports: [1.5] },
+    { ...deployment, labels: { app: 3 } },
+    { ...deployment, replicas: -1 },
+    { ...deployment, resource: { kind: 'cache', technology: 'x', label: 'x' } },
+    { ...deployment, extra: 1 },
+  ]) {
+    expect(isFact(bad)).toBe(false);
+  }
 });

@@ -198,3 +198,19 @@ describe('connection reasons (source analysis PR 2b)', () => {
     ).toBe('runs on schedule 0 * * * *');
   });
 });
+
+describe('deployment reasons (PR 3a)', () => {
+  test('Dockerfile and Kubernetes reasons read as sentences', () => {
+    const file = at('k8s/api.yaml', 'kubernetes-workload', { start: 1, end: 24 });
+    const say = (code: string) => text(describeReason(code, { subject: api, evidence: [file] }));
+    expect(say('dockerfile:node:22')).toBe('a Dockerfile builds it from node:22');
+    expect(say('k8s-workload:Deployment/api')).toBe('Kubernetes runs it as Deployment api');
+    expect(say('k8s-image:postgres:16')).toBe('Kubernetes runs the postgres:16 image');
+    expect(say('k8s-image-match:ghcr.io/acme/api:1')).toBe(
+      'its Kubernetes image ghcr.io/acme/api:1 is named like this package',
+    );
+    expect(
+      describeReason('k8s-workload:Deployment/api', { subject: api, evidence: [file] }).file,
+    ).toBe('k8s/api.yaml · lines 1–24');
+  });
+});

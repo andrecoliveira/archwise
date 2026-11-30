@@ -2,6 +2,7 @@ import {
   LIMITS,
   compareCodeUnits,
   maskConfigValue,
+  maskImageReference,
   maskSecretsInValue,
   maskUrlText,
   redactSensitiveText,
@@ -11,6 +12,7 @@ import { COMPOSE_PROPERTY_NAMES } from './analyzer.js';
 import type {
   ComposePropertyName,
   ComposeRef,
+  DeploymentKind,
   Fact,
   FactEvidence,
   FactRef,
@@ -70,6 +72,8 @@ export interface ArchitectureNode {
   readonly envNames?: readonly ViewEnvName[];
   /** Outbound HTTP calls no rule resolved, targets masked, sorted by place. */
   readonly outboundCalls?: readonly ViewOutboundCall[];
+  /** Dockerfiles and Kubernetes workloads that deploy it, sorted by place. */
+  readonly deployments?: readonly ViewDeployment[];
 }
 
 export interface ViewRoute {
@@ -88,6 +92,18 @@ export interface ViewOutboundCall {
   readonly method: string | null;
   /** The call target as written, masked with `maskUrlText` (query and fragment dropped). */
   readonly target: string;
+  readonly evidence: ViewEvidence;
+}
+
+/** A Dockerfile or a Kubernetes workload that deploys a component (spec 2026-11-30 §7). */
+export interface ViewDeployment {
+  readonly kind: DeploymentKind;
+  readonly name: string;
+  /** As written, masked with `maskSecretsInValue`; null when not a literal. */
+  readonly image: string | null;
+  readonly ports: readonly number[];
+  readonly replicas: number | null;
+  readonly schedule: string | null;
   readonly evidence: ViewEvidence;
 }
 
@@ -160,6 +176,7 @@ interface NodeDraft {
   routes?: ViewRoute[];
   envNames?: ViewEnvName[];
   outboundCalls?: ViewOutboundCall[];
+  deployments?: ViewDeployment[];
 }
 
 interface EdgeDraft {
@@ -398,7 +415,12 @@ export function resolveArchitecture(
   // Roles, membership and Compose links on package nodes.
   const roles = new Map<
     string,
-    { role: 'frontend' | 'service'; reason: string; technology: string }[]
+    {
+      role: 'frontend' | 'service';
+      reason: string;
+      technology: string;
+      confidence: 'observed' | 'inferred';
+    }[]
   >();
   const composeTargets = new Map<string, string>();
   const composeResources = new Map<string, string[]>();
@@ -414,7 +436,12 @@ export function resolveArchitecture(
       const node = packageNode(at, fact.package);
       if (!node) continue;
       const list = roles.get(node.id) ?? [];
-      list.push({ role: fact.role, reason: fact.reason, technology: fact.technology });
+      list.push({
+        role: fact.role,
+        reason: fact.reason,
+        technology: fact.technology,
+        confidence: fact.confidence,
+      });
       roles.set(node.id, list);
       node.evidence.push(...fact.evidence.map((item) => view(at, item)));
     } else if (fact.type === 'outside-workspace') {
@@ -500,6 +527,220 @@ export function resolveArchitecture(
       evidence: view(at, item),
     });
   }
+  // ---- Deployments (spec 2026-11-30 §6): Dockerfiles on their package. A Kubernetes workload is
+  // one per namespace, kind and name, whichever files declare it (environment copies, bases,
+  // release bundles); it attaches to the one component it is named like, else stands alone.
+  const viewDeployment = (
+    at: Located,
+    fact: Extract<Fact, { type: 'deployment' }>,
+  ): ViewDeployment | null => {
+    const item = fact.evidence[0];
+    return item
+      ? {
+          kind: fact.kind,
+          name: sourceLabel(fact.name),
+          image: fact.image === null ? null : maskImageReference(fact.image),
+          ports: [...fact.ports],
+          replicas: fact.replicas,
+          schedule: fact.schedule === null ? null : sourceLabel(fact.schedule),
+          evidence: view(at, item),
+        }
+      : null;
+  };
+  /** Image repository name: no registry, path, tag or digest, lowercased. */
+  const imageName = (image: string): string => {
+    const path = image.split('@')[0]!;
+    const last = path.slice(path.lastIndexOf('/') + 1);
+    return last.split(':')[0]!.toLowerCase();
+  };
+  const imageRepository = (image: string): string => {
+    const segments = image.split('@')[0]!.split('/');
+    if (segments.length >= 2 && /[.:]|^localhost$/.test(segments[0]!)) segments.shift();
+    segments[segments.length - 1] = segments[segments.length - 1]!.split(':')[0]!;
+    return segments.join('/').toLowerCase();
+  };
+  /**
+   * The names a package answers to: Compose aliases, its name's last segment, its unscoped name
+   * with `/` as `-`, and its directory's last segment.
+   */
+  const packageNames = (node: NodeDraft): Set<string> => {
+    const label = node.label.toLowerCase();
+    const manifest = node.evidence.find((item) => item.kind === 'package-manifest')?.path ?? '';
+    const directory = manifest.split('/').slice(-2, -1)[0];
+    return new Set(
+      [
+        ...node.aliases,
+        label.slice(label.lastIndexOf('/') + 1),
+        label.replace(/^@/, '').replaceAll('/', '-'),
+        ...(directory === undefined ? [] : [directory.toLowerCase()]),
+      ].filter((name) => name !== ''),
+    );
+  };
+  interface PendingCron {
+    readonly at: Located;
+    readonly owner: string | null;
+    readonly workloadId: string;
+    readonly fact: Extract<Fact, { type: 'deployment' }>;
+    readonly evidence: ViewEvidence[];
+  }
+  const pendingCrons: PendingCron[] = [];
+  const k8sResources = new Map<string, string[]>();
+  const workloads = new Map<
+    string,
+    { at: Located; fact: Extract<Fact, { type: 'deployment' }> }[]
+  >();
+  for (const at of located) {
+    const { fact } = at;
+    if (fact.type !== 'deployment') continue;
+    if (fact.kind === 'dockerfile') {
+      const target = fact.package === null ? undefined : packageNode(at, fact.package);
+      const entry = viewDeployment(at, fact);
+      if (target && entry) (target.deployments ??= []).push(entry);
+      continue;
+    }
+    const key = `${multiRoot ? `${at.rootId}/` : ''}${sourceLabel(fact.namespace ?? 'default')}/${fact.kind}/${sourceLabel(fact.name)}`;
+    const items = workloads.get(key) ?? [];
+    items.push({ at, fact });
+    workloads.set(key, items);
+  }
+  for (const [key, items] of workloads) {
+    const { at, fact: main } = items[0]!;
+    const id = `k8s:${key}`;
+    const label = sourceLabel(main.name);
+    const name = label.toLowerCase();
+    const evidence = items.flatMap((item) => item.fact.evidence.map((e) => view(item.at, e)));
+    const entries = items.flatMap((item) => viewDeployment(item.at, item.fact) ?? []);
+    const workloadReason = `k8s-workload:${main.kind}/${label}`;
+    const cron = main.kind === 'CronJob' && main.schedule !== null;
+    const inRoot = [...nodes.values()].filter((node) => node.rootId === at.rootId);
+    const attach = (node: NodeDraft, reasons: readonly string[]): void => {
+      (node.deployments ??= []).push(...entries);
+      for (const reason of reasons) node.reasons.add(reason);
+      node.evidence.push(...evidence);
+    };
+    if (main.resource !== null && !cron) {
+      // The same datastore or queue that Compose runs under this name is one component.
+      const resource = main.resource;
+      const twins = inRoot.filter(
+        (node) =>
+          node.id.startsWith('compose:') &&
+          node.type === resource.kind &&
+          node.technology === resource.label &&
+          node.label.toLowerCase() === name,
+      );
+      if (twins.length === 1) {
+        attach(twins[0]!, [`k8s-image:${maskImageReference(main.image ?? '')}`]);
+        continue;
+      }
+      const repository = repositoryOf(at);
+      labels.set(`${resource.kind}:${resource.technology}`, resource.label);
+      nodes.set(id, {
+        id,
+        rootId: at.rootId,
+        type: resource.kind,
+        label,
+        technology: resource.label,
+        confidence: 'observed',
+        reasons: new Set([`k8s-image:${maskImageReference(main.image ?? '')}`]),
+        outsideWorkspace: false,
+        aliases: new Set(),
+        properties: [],
+        evidence,
+        deployments: entries,
+        ...(repository ? { repository } : {}),
+      });
+      const resourceKey = `${resource.kind}:${resource.technology}`;
+      k8sResources.set(resourceKey, [...(k8sResources.get(resourceKey) ?? []), id]);
+      continue;
+    }
+    // 1. The one package named like a container image; 2. else the one package or Compose
+    // service named like the workload. Two or more candidates stop resolution.
+    const packages = inRoot.filter((node) => node.id.startsWith('package:'));
+    const byImage = new Map<string, { node: NodeDraft; image: string }>();
+    for (const { fact } of items) {
+      if (fact.image === null) continue;
+      const image = imageName(fact.image);
+      for (const node of packages) {
+        if (!byImage.has(node.id) && packageNames(node).has(image)) {
+          byImage.set(node.id, { node, image: maskImageReference(fact.image) });
+        }
+      }
+    }
+    let linked: { node: NodeDraft; reasons: string[] } | undefined;
+    let ambiguous: string[] = [];
+    if (byImage.size === 1) {
+      const only = [...byImage.values()][0]!;
+      linked = { node: only.node, reasons: [workloadReason, `k8s-image-match:${only.image}`] };
+    } else if (byImage.size > 1) {
+      ambiguous = [...byImage.values()].map(({ node }) => node.label);
+    } else {
+      const byName = inRoot.filter(
+        (node) =>
+          (node.id.startsWith('package:') && packageNames(node).has(name)) ||
+          (node.id.startsWith('compose:') &&
+            node.type === 'service' &&
+            node.label.toLowerCase() === name),
+      );
+      if (byName.length === 1) linked = { node: byName[0]!, reasons: [workloadReason] };
+      else ambiguous = byName.map((node) => node.label);
+    }
+    if (ambiguous.length > 1) {
+      diagnostics.add(
+        `Ambiguous Kubernetes workload: ${main.kind}/${label} matches ${[...new Set(ambiguous)]
+          .sort(compareCodeUnits)
+          .join(', ')}`,
+      );
+    }
+    if (linked) {
+      attach(linked.node, cron ? [] : linked.reasons);
+      if (!cron && linked.node.id.startsWith('package:')) {
+        const list = roles.get(linked.node.id) ?? [];
+        list.push({
+          role: 'service',
+          reason: workloadReason,
+          technology: '',
+          confidence: 'inferred',
+        });
+        roles.set(linked.node.id, list);
+      }
+    }
+    if (cron) {
+      pendingCrons.push({
+        at,
+        owner: linked?.node.id ?? null,
+        workloadId: id,
+        fact: main,
+        evidence,
+      });
+      continue;
+    }
+    if (linked) continue;
+    const repository = repositoryOf(at);
+    nodes.set(id, {
+      id,
+      rootId: at.rootId,
+      type: 'service',
+      label,
+      technology: main.image === null ? null : imageRepository(maskImageReference(main.image)),
+      confidence: 'observed',
+      reasons: new Set([workloadReason]),
+      outsideWorkspace: false,
+      aliases: new Set(),
+      properties: [],
+      evidence,
+      deployments: entries,
+      ...(repository ? { repository } : {}),
+    });
+  }
+  const selectors = analysis.counts
+    .filter((count) => count.code === 'ambiguous-selector')
+    .reduce((sum, count) => sum + count.count, 0);
+  if (selectors > 0) {
+    diagnostics.add(
+      `${counted(selectors, 'Kubernetes service selects', 'Kubernetes services select')} more than one workload`,
+    );
+  }
+
   // Source facts listed on their package (spec 2026-11-24 §7); view graph only. HTTP calls wait
   // for the roles and Compose links, then resolve (§6); only unresolved ones are listed.
   const httpCalls: {
@@ -561,10 +802,18 @@ export function resolveArchitecture(
 
   for (const [id, list] of roles) {
     const node = nodes.get(id)!;
-    const chosen = list.find((r) => r.role === 'frontend') ?? list[0]!;
-    node.type = chosen.role;
-    node.technology = chosen.technology;
-    node.confidence = node.aliases.size > 0 ? 'observed' : 'inferred';
+    // Frontend wins; the technology is the first framework named for that role. A Dockerfile or
+    // a Kubernetes workload states a role without a framework, so it keeps the manifest's.
+    const role = list.some((r) => r.role === 'frontend') ? 'frontend' : 'service';
+    const technology = list.find((r) => r.role === role && r.technology !== '')?.technology;
+    node.type = role;
+    if (technology !== undefined) node.technology = technology;
+    // Observed when Compose builds it or a fact observes this very role: a Dockerfile shows a
+    // package is deployable, not that it is a frontend.
+    node.confidence =
+      node.aliases.size > 0 || list.some((r) => r.role === role && r.confidence === 'observed')
+        ? 'observed'
+        : 'inferred';
     for (const item of list) node.reasons.add(item.reason);
   }
   for (const node of nodes.values()) {
@@ -697,7 +946,10 @@ export function resolveArchitecture(
   }
   const technologyNode = (kind: ResourceKind, technology: string): string => {
     const key = `${kind}:${technology}`;
-    const candidates = composeResources.get(key) ?? [];
+    // Compose resources first; Kubernetes ones only when Compose runs none of this technology,
+    // so a production manifest never makes a local Compose datastore ambiguous.
+    const compose = composeResources.get(key) ?? [];
+    const candidates = compose.length > 0 ? compose : (k8sResources.get(key) ?? []);
     if (candidates.length === 1) return candidates[0]!;
     const id = `${RESOURCE_PREFIX[kind]}:${technology}`;
     const label = labels.get(key) ?? technology;
@@ -868,6 +1120,38 @@ export function resolveArchitecture(
     }
     addEdge('contains', owner, id, 'observed', reason, evidence);
   }
+  // Kubernetes CronJobs: contained (inferred) by the package their image is named like, else
+  // standalone, keyed by their workload.
+  for (const { at, owner, workloadId, fact, evidence } of pendingCrons) {
+    const schedule = sourceLabel(fact.schedule ?? '');
+    const id = `job:${owner ?? workloadId}#${evidence[0]?.path ?? ''}#${schedule}`;
+    const reason = `job-schedule:${schedule}`;
+    const entry = viewDeployment(at, fact);
+    const workloadReason = `k8s-workload:CronJob/${sourceLabel(fact.name)}`;
+    const existing = nodes.get(id);
+    if (existing) {
+      existing.evidence.push(...evidence);
+      existing.reasons.add(workloadReason);
+    } else {
+      const repository = repositoryOf(at);
+      nodes.set(id, {
+        id,
+        rootId: at.rootId,
+        type: 'job',
+        label: schedule,
+        technology: 'Kubernetes CronJob',
+        confidence: 'observed',
+        reasons: new Set([reason, workloadReason]),
+        outsideWorkspace: false,
+        aliases: new Set(),
+        properties: [],
+        evidence,
+        ...(owner === null && entry ? { deployments: [entry] } : {}),
+        ...(repository ? { repository } : {}),
+      });
+    }
+    if (owner !== null) addEdge('contains', owner, id, 'inferred', reason, evidence);
+  }
 
   // ---- Failures and output ----
   for (const failure of analysis.failures) {
@@ -927,6 +1211,13 @@ export function resolveArchitecture(
             }
           : {}),
         ...(node.envNames ? { envNames: firstPerFile(node.envNames) } : {}),
+        ...(node.deployments && node.deployments.length > 0
+          ? {
+              deployments: [...node.deployments].sort(
+                (a, b) => byPlace(a.evidence, b.evidence) || compareCodeUnits(a.name, b.name),
+              ),
+            }
+          : {}),
         ...(node.outboundCalls
           ? {
               outboundCalls: [...node.outboundCalls].sort((a, b) =>

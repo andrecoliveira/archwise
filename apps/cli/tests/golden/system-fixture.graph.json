@@ -118,6 +118,69 @@
       ]
     },
     {
+      "id": "job:package:apps/worker/package.json#k8s/report.yaml#30 2 * * *",
+      "type": "job",
+      "label": "30 2 * * *",
+      "technology": "Kubernetes CronJob",
+      "confidence": "observed",
+      "reasons": ["job-schedule:30 2 * * *", "k8s-workload:CronJob/nightly-report"],
+      "outsideWorkspace": false,
+      "aliases": [],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "k8s/report.yaml",
+          "kind": "kubernetes-workload",
+          "lines": {
+            "start": 1,
+            "end": 14
+          },
+          "analyzer": "kubernetes-manifest"
+        }
+      ]
+    },
+    {
+      "id": "k8s:default/StatefulSet/rabbitmq",
+      "type": "queue",
+      "label": "rabbitmq",
+      "technology": "RabbitMQ",
+      "confidence": "observed",
+      "reasons": ["k8s-image:rabbitmq:3-management"],
+      "outsideWorkspace": false,
+      "aliases": [],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "k8s/rabbitmq.yaml",
+          "kind": "kubernetes-workload",
+          "lines": {
+            "start": 1,
+            "end": 10
+          },
+          "analyzer": "kubernetes-manifest"
+        }
+      ],
+      "deployments": [
+        {
+          "kind": "StatefulSet",
+          "name": "rabbitmq",
+          "image": "rabbitmq:3-management",
+          "ports": [],
+          "replicas": null,
+          "schedule": null,
+          "evidence": {
+            "path": "k8s/rabbitmq.yaml",
+            "kind": "kubernetes-workload",
+            "lines": {
+              "start": 1,
+              "end": 10
+            },
+            "analyzer": "kubernetes-manifest"
+          }
+        }
+      ]
+    },
+    {
       "id": "package:apps/admin/package.json",
       "type": "frontend",
       "label": "@shop/admin",
@@ -148,7 +211,13 @@
       "label": "@shop/api",
       "technology": "fastify",
       "confidence": "observed",
-      "reasons": ["compose-build:api", "framework-dependency:fastify"],
+      "reasons": [
+        "compose-build:api",
+        "dockerfile:node:22-alpine",
+        "framework-dependency:fastify",
+        "k8s-image-match:ghcr.io/shop/api:1.0",
+        "k8s-workload:Deployment/api"
+      ],
       "outsideWorkspace": false,
       "aliases": ["api"],
       "origin": "discovered",
@@ -158,6 +227,15 @@
           "kind": "package-manifest",
           "lines": null,
           "analyzer": "node-manifest"
+        },
+        {
+          "path": "apps/api/Dockerfile",
+          "kind": "dockerfile",
+          "lines": {
+            "start": 4,
+            "end": 4
+          },
+          "analyzer": "dockerfile"
         },
         {
           "path": "apps/api/package.json",
@@ -173,6 +251,15 @@
             "end": 10
           },
           "analyzer": "docker-compose"
+        },
+        {
+          "path": "k8s/api.yaml",
+          "kind": "kubernetes-workload",
+          "lines": {
+            "start": 1,
+            "end": 19
+          },
+          "analyzer": "kubernetes-manifest"
         }
       ],
       "properties": [
@@ -246,6 +333,42 @@
             "analyzer": "ts-source"
           }
         }
+      ],
+      "deployments": [
+        {
+          "kind": "dockerfile",
+          "name": "Dockerfile",
+          "image": "node:22-alpine",
+          "ports": [3000],
+          "replicas": null,
+          "schedule": null,
+          "evidence": {
+            "path": "apps/api/Dockerfile",
+            "kind": "dockerfile",
+            "lines": {
+              "start": 4,
+              "end": 4
+            },
+            "analyzer": "dockerfile"
+          }
+        },
+        {
+          "kind": "Deployment",
+          "name": "api",
+          "image": "ghcr.io/shop/api:1.0",
+          "ports": [80, 3000],
+          "replicas": 2,
+          "schedule": null,
+          "evidence": {
+            "path": "k8s/api.yaml",
+            "kind": "kubernetes-workload",
+            "lines": {
+              "start": 1,
+              "end": 19
+            },
+            "analyzer": "kubernetes-manifest"
+          }
+        }
       ]
     },
     {
@@ -312,6 +435,15 @@
             "end": 13
           },
           "analyzer": "docker-compose"
+        },
+        {
+          "path": "k8s/report.yaml",
+          "kind": "kubernetes-workload",
+          "lines": {
+            "start": 1,
+            "end": 14
+          },
+          "analyzer": "kubernetes-manifest"
         }
       ],
       "properties": [
@@ -353,6 +485,25 @@
               "end": 5
             },
             "analyzer": "ts-source"
+          }
+        }
+      ],
+      "deployments": [
+        {
+          "kind": "CronJob",
+          "name": "nightly-report",
+          "image": "ghcr.io/shop/worker:1.0",
+          "ports": [],
+          "replicas": null,
+          "schedule": "30 2 * * *",
+          "evidence": {
+            "path": "k8s/report.yaml",
+            "kind": "kubernetes-workload",
+            "lines": {
+              "start": 1,
+              "end": 14
+            },
+            "analyzer": "kubernetes-manifest"
           }
         }
       ]
@@ -582,6 +733,26 @@
             "end": 5
           },
           "analyzer": "ts-source"
+        }
+      ]
+    },
+    {
+      "id": "contains:package:apps/worker/package.json->job:package:apps/worker/package.json#k8s/report.yaml#30 2 * * *",
+      "type": "contains",
+      "source": "package:apps/worker/package.json",
+      "target": "job:package:apps/worker/package.json#k8s/report.yaml#30 2 * * *",
+      "confidence": "inferred",
+      "reasons": ["job-schedule:30 2 * * *"],
+      "origin": "discovered",
+      "evidence": [
+        {
+          "path": "k8s/report.yaml",
+          "kind": "kubernetes-workload",
+          "lines": {
+            "start": 1,
+            "end": 14
+          },
+          "analyzer": "kubernetes-manifest"
         }
       ]
     },
@@ -820,5 +991,5 @@
     "@shop/worker: 1 computed target in imports, routes, calls, topics or schedules"
   ],
   "gaps": [],
-  "inspectedEntries": 30
+  "inspectedEntries": 38
 }
