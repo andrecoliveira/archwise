@@ -6,6 +6,7 @@ import type {
   StoredSession,
   Workspace,
 } from './ports.js';
+import { createMemoryAnalysisCache } from './analysis-cache.js';
 
 const byUpdatedDesc = (a: StoredSession, b: StoredSession): number =>
   a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.id < b.id ? -1 : 1;
@@ -89,5 +90,6 @@ export function createMemoryStore(): Store {
         return best;
       },
     },
+    analysisCache: createMemoryAnalysisCache(),
   };
 }

@@ -12,6 +12,8 @@ export * from './inventory.js';
 export * from './workspace-key.js';
 export * from './analyzer.js';
 export * from './run-analyzers.js';
+export * from './analysis-cache.js';
+export * from './graph-diff.js';
 export * from './analysis-inputs.js';
 export * from './architecture.js';
 export * from './reason-codes.js';

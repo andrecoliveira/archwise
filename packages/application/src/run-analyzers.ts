@@ -13,6 +13,8 @@ import {
   type GapReason,
   type PackageFact,
 } from './analyzer.js';
+import { CACHE_FORMAT, type AnalysisCache, type AnalysisCacheKey } from './analysis-cache.js';
+import type { Digest } from './ports.js';
 
 export interface AnalyzerFileCandidate {
   /** Repository-relative, '/'-separated. */
@@ -62,6 +64,14 @@ export interface AnalysisResult {
   readonly gaps: readonly AnalysisGap[];
   readonly counts: readonly AnalysisCount[];
   readonly failures: readonly { readonly repositoryId: string; readonly analyzerId: string }[];
+  /** Every analysis of this run, and whether its output came from the cache. */
+  readonly runs: readonly AnalysisRun[];
+}
+
+export interface AnalysisRun {
+  readonly repositoryId: string;
+  readonly analyzerId: string;
+  readonly reused: boolean;
 }
 
 export const EMPTY_ANALYSIS: AnalysisResult = Object.freeze({
@@ -70,6 +80,7 @@ export const EMPTY_ANALYSIS: AnalysisResult = Object.freeze({
   gaps: [],
   counts: [],
   failures: [],
+  runs: [],
 });
 
 export interface RunAnalyzersRequest {
@@ -77,6 +88,44 @@ export interface RunAnalyzersRequest {
   readonly repositories: readonly AnalysisRepositoryInput[];
   readonly now?: () => number;
   readonly signal?: AbortSignal;
+  /** Reuses unchanged analyses (spec 2026-11-30 §4); `fresh` skips reads but still writes. */
+  readonly cache?: {
+    readonly store: AnalysisCache;
+    readonly workspaceId: string;
+    readonly digest: Digest;
+    readonly fresh?: boolean;
+    /** Overrides `CACHE_FORMAT`; for upgrade tests. */
+    readonly format?: number;
+  };
+}
+
+/** JSON with object keys sorted, so equal values always hash alike. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => compareCodeUnits(a, b));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function isCachedOutput(value: unknown): value is {
+  facts: Fact[];
+  gaps: { path: string; reason: GapReason }[];
+  counts: AnalyzerCount[];
+} {
+  if (value === null || typeof value !== 'object') return false;
+  const output = value as Record<string, unknown>;
+  return (
+    Array.isArray(output.facts) &&
+    output.facts.every(isFact) &&
+    Array.isArray(output.gaps) &&
+    output.gaps.every(isCoverageGap) &&
+    Array.isArray(output.counts) &&
+    output.counts.every(isAnalyzerCount)
+  );
 }
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
@@ -174,6 +223,20 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
   const gaps: AnalysisGap[] = [];
   const counts: AnalysisCount[] = [];
   const failures: { repositoryId: string; analyzerId: string }[] = [];
+  const runs: AnalysisRun[] = [];
+  const cache = request.cache;
+  const descriptorDigests = new Map<string, string>();
+  const descriptorDigest = (analyzer: Analyzer, digest: Digest): string => {
+    const id = analyzer.descriptor.id;
+    let value = descriptorDigests.get(id);
+    if (value === undefined) {
+      const { inputs, budget } = analyzer.descriptor;
+      value = digest.sha256Hex(stableJson({ inputs, budget }));
+      descriptorDigests.set(id, value);
+    }
+    return value;
+  };
+  const textDigests = new Map<string, string>();
 
   for (const input of request.repositories) {
     const repositoryId = input.repository.id;
@@ -184,7 +247,39 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
       const own: AnalysisGap[] = [];
       const usable: { path: string; text: string }[] = [];
       let status: 'complete' | 'partial' = 'complete';
-      for (const file of files.filter((candidate) => wants(analyzer, candidate))) {
+      const wanted = files.filter((candidate) => wants(analyzer, candidate));
+      let key: AnalysisCacheKey | null = null;
+      if (cache) {
+        // Relative paths repeat across repositories, so the memo is per repository.
+        const textDigest = (path: string, text: string): string => {
+          const slot = `${repositoryId}\u0000${path}`;
+          let value = textDigests.get(slot);
+          if (value === undefined) {
+            value = cache.digest.sha256Hex(text);
+            textDigests.set(slot, value);
+          }
+          return value;
+        };
+        key = {
+          workspaceId: cache.workspaceId,
+          repositoryId,
+          analyzerId,
+          analyzerVersion,
+          format: cache.format ?? CACHE_FORMAT,
+          descriptorDigest: descriptorDigest(analyzer, cache.digest),
+          inputDigest: cache.digest.sha256Hex(
+            stableJson([
+              input.packages,
+              wanted.map((file) => [
+                file.path,
+                file.problem,
+                file.text === null ? null : textDigest(file.path, file.text),
+              ]),
+            ]),
+          ),
+        };
+      }
+      for (const file of wanted) {
         if (file.problem !== null || file.text === null) {
           own.push({
             repositoryId,
@@ -200,6 +295,21 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
           usable.push({ path: file.path, text: file.text });
         }
       }
+      const cached = key && !cache!.fresh ? cache!.store.get(key) : null;
+      if (cached !== null && isCachedOutput(cached)) {
+        coverage.push({ repositoryId, analyzerId, analyzerVersion, status });
+        runs.push({ repositoryId, analyzerId, reused: true });
+        for (const fact of cached.facts) {
+          facts.push({ analyzerId, analyzerVersion, repositoryId, fact });
+        }
+        gaps.push(...own);
+        for (const gap of cached.gaps) {
+          gaps.push({ repositoryId, analyzerId, path: gap.path, reason: gap.reason });
+        }
+        for (const count of cached.counts) counts.push({ repositoryId, analyzerId, ...count });
+        continue;
+      }
+      runs.push({ repositoryId, analyzerId, reused: false });
       const deadline = now() + budget.timeMs;
       let output: unknown;
       let failed = false;
@@ -227,6 +337,17 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
         failures.push({ repositoryId, analyzerId });
         continue;
       }
+      // Only an output the analyzer itself called complete is reproducible (a deadline is not).
+      if (key && output.status === 'complete') {
+        cache!.store.set(key, {
+          facts: output.facts as Fact[],
+          gaps: (output.gaps as { path: string; reason: GapReason }[]).map(({ path, reason }) => ({
+            path,
+            reason,
+          })),
+          counts: (output.counts ?? []) as AnalyzerCount[],
+        });
+      }
       if (output.status === 'partial') status = 'partial';
       coverage.push({ repositoryId, analyzerId, analyzerVersion, status });
       for (const fact of output.facts) {
@@ -253,5 +374,6 @@ export function runAnalyzers(request: RunAnalyzersRequest): AnalysisResult {
     gaps: gaps.sort(byOwner),
     counts: counts.sort(byOwner),
     failures: failures.sort(byOwner),
+    runs: runs.sort(byOwner),
   };
 }
