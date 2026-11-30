@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { filesystemInventory } from '../../packages/discovery/dist/index.js';
 import { buildArchitectureGraph } from '../../apps/cli/dist/graph.js';
-import { startLocalGraphServer } from '../../apps/cli/dist/local-server.js';
+import { startLocalGraphServer } from '../../apps/server/dist/index.js';
 
 test('CLI discovery to authenticated browser Studio serves a traced graph without changing source', async (t) => {
   const webRoot = resolve('apps/web/dist');

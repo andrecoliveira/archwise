@@ -1,14 +1,12 @@
 import { expect, test } from 'vitest';
-import { request } from 'node:http';
 import { createHash } from 'node:crypto';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startLocalGraphServer } from '../src/local-server.js';
-import { buildExcerptIndex } from '../src/excerpts.js';
+import { startLocalGraphServer } from '@archwise/server';
+import { buildExcerptIndex, excerptSource } from '../src/excerpts.js';
 import { repository } from './inventory-fixture.js';
 import type { ArchitectureGraph } from '../src/graph.js';
-import type { ScanSummary } from '../src/inventory-output.js';
 
 const graph: ArchitectureGraph = {
   version: 2,
@@ -33,144 +31,6 @@ const graph: ArchitectureGraph = {
   inspectedEntries: 1,
   diagnostics: [],
 };
-
-test('requires a one-time session bootstrap before exposing graph data', async () => {
-  const server = await startLocalGraphServer(graph);
-  try {
-    const unauthorized = await fetch(`${server.address}/api/v1/graph`);
-    expect(unauthorized.status).toBe(401);
-
-    const bootstrap = await fetch(server.bootstrapUrl, { redirect: 'manual' });
-    expect(bootstrap.status).toBe(303);
-    expect(bootstrap.headers.get('location')).toBe('/');
-    const cookie = bootstrap.headers.get('set-cookie')?.split(';')[0];
-    expect(cookie).toMatch(/^archwise_session=/);
-
-    const replay = await fetch(server.bootstrapUrl, { redirect: 'manual' });
-    expect(replay.status).toBe(403);
-
-    const authorized = await fetch(`${server.address}/api/v1/graph`, {
-      headers: { cookie: cookie! },
-    });
-    expect(authorized.status).toBe(200);
-    expect(await authorized.json()).toEqual(graph);
-  } finally {
-    await server.close();
-  }
-});
-
-test('rejects cross-origin, cross-site, invalid-host and mutating requests', async () => {
-  const server = await startLocalGraphServer(graph);
-  try {
-    expect(
-      (
-        await fetch(`${server.address}/api/v1/graph`, {
-          headers: { origin: 'https://example.com' },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await fetch(`${server.address}/api/v1/graph`, {
-          headers: { 'sec-fetch-site': 'cross-site' },
-        })
-      ).status,
-    ).toBe(403);
-    const invalidHostStatus = await new Promise<number>((resolve, reject) => {
-      const req = request(
-        `${server.address}/api/v1/graph`,
-        {
-          headers: { host: 'localhost:4321' },
-        },
-        (response) => {
-          response.resume();
-          resolve(response.statusCode ?? 0);
-        },
-      );
-      req.on('error', reject);
-      req.end();
-    });
-    expect(invalidHostStatus).toBe(403);
-    expect(
-      (
-        await fetch(`${server.address}/api/v1/graph`, {
-          method: 'POST',
-        })
-      ).status,
-    ).toBe(405);
-  } finally {
-    await server.close();
-  }
-});
-
-test('rejects missing compiled browser assets with actionable error', async () => {
-  await expect(
-    startLocalGraphServer(graph, { webDistPath: '/archwise/not-built' }),
-  ).rejects.toThrow('Build @archwise/web');
-});
-
-const summary: ScanSummary = {
-  version: 1,
-  scannedAt: '2026-11-23T00:00:00.000Z',
-  listedEntries: 120,
-  skipped: { 'ignored-builtin': 3 },
-  truncated: null,
-  repositories: [
-    {
-      id: 'repo-root',
-      label: 'shop',
-      nested: false,
-      reached: true,
-      listedEntries: 120,
-      manifests: 1,
-      skipped: { 'ignored-builtin': 3 },
-    },
-  ],
-};
-
-async function signIn(server: { bootstrapUrl: string }): Promise<string> {
-  const bootstrap = await fetch(server.bootstrapUrl, { redirect: 'manual' });
-  return bootstrap.headers.get('set-cookie')!.split(';')[0]!;
-}
-
-test('the scan summary is served behind the session like the graph', async () => {
-  const server = await startLocalGraphServer(graph, { scan: summary });
-  try {
-    expect((await fetch(`${server.address}/api/v1/scan`)).status).toBe(401);
-    const cookie = await signIn(server);
-    const response = await fetch(`${server.address}/api/v1/scan`, { headers: { cookie } });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(summary);
-  } finally {
-    await server.close();
-  }
-});
-
-test('without a scan summary the route is not found', async () => {
-  const server = await startLocalGraphServer(graph);
-  try {
-    const cookie = await signIn(server);
-    const response = await fetch(`${server.address}/api/v1/scan`, { headers: { cookie } });
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'Not found' });
-  } finally {
-    await server.close();
-  }
-});
-
-test('the CSP allows only self-hosted fonts', async () => {
-  const server = await startLocalGraphServer(graph);
-  try {
-    const cookie = await signIn(server);
-    const response = await fetch(`${server.address}/api/v1/health`, { headers: { cookie } });
-    await response.json();
-    const csp = response.headers.get('content-security-policy') ?? '';
-    expect(csp).toContain("font-src 'self'");
-    expect(csp).toContain("default-src 'none'");
-  } finally {
-    await server.close();
-  }
-});
 
 async function excerptServer() {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'archwise-server-')));
@@ -203,13 +63,14 @@ async function excerptServer() {
     durationMs: 0,
   });
   const server = await startLocalGraphServer(graph, {
-    excerpts: { index, bytesPerFile: 1_048_576 },
+    excerpts: excerptSource(index, 1_048_576),
   });
   const bootstrap = await fetch(server.bootstrapUrl, { redirect: 'manual' });
   const cookie = bootstrap.headers.get('set-cookie')!.split(';')[0]!;
   return {
     server,
     cookie,
+    root,
     dispose: async () => {
       await server.close();
       await rm(root, { recursive: true, force: true });
@@ -247,6 +108,28 @@ test('excerpt route requires the session, sets no-store and refuses query string
       headers: { cookie },
     });
     expect(malformed.status).not.toBe(200);
+  } finally {
+    await dispose();
+  }
+});
+
+test('through the real excerpt source, a changed file says so and a too-large one is 422', async () => {
+  const { server, cookie, root, dispose } = await excerptServer();
+  try {
+    const served = (await (
+      await fetch(`${server.address}/api/v1/graph`, { headers: { cookie } })
+    ).json()) as ArchitectureGraph;
+    const id = served.nodes[0]!.evidence[0]!.excerptId!;
+    const read = () =>
+      fetch(`${server.address}/api/v1/evidence/excerpt/${id}`, { headers: { cookie } });
+    await writeFile(join(root, 'package.json'), '{ "name": "changed" }\n');
+    const changed = await read();
+    expect(changed.status).toBe(200);
+    expect(await changed.json()).toEqual({ status: 'changed' });
+    await writeFile(join(root, 'package.json'), 'x'.repeat(1_048_577));
+    const tooLarge = await read();
+    expect(tooLarge.status).toBe(422);
+    expect(await tooLarge.json()).toEqual({ status: 'unavailable', reason: 'too-large' });
   } finally {
     await dispose();
   }

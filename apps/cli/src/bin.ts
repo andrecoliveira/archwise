@@ -28,8 +28,8 @@ import {
 } from './inventory-output.js';
 import { parseCli } from './index.js';
 import { WorkspaceFileError, loadWorkspaceFile } from './workspace-file.js';
-import { startLocalGraphServer } from './local-server.js';
-import { buildExcerptIndex } from './excerpts.js';
+import { startLocalGraphServer } from '@archwise/server';
+import { buildExcerptIndex, excerptSource } from './excerpts.js';
 import {
   applyResume,
   formatSessionList,
@@ -182,10 +182,7 @@ if (command.kind === 'output') {
           ...(assets ? { webDistPath: assets } : {}),
           sessions: runtime.kind === 'ready' ? runtime.service : null,
           scan: scanSummary(result, startedAt),
-          excerpts: {
-            index: buildExcerptIndex(graph, result),
-            bytesPerFile: DEFAULT_BUDGETS.bytesPerFile,
-          },
+          excerpts: excerptSource(buildExcerptIndex(graph, result), DEFAULT_BUDGETS.bytesPerFile),
         });
         process.stdout.write(`Archwise API listening at ${server.address}\n`);
         process.stdout.write(`Local session URL: ${server.bootstrapUrl}\n`);

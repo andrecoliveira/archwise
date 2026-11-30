@@ -61,6 +61,13 @@ export default {
       to: { pathNot: '^packages/(application|domain)/' },
     },
     {
+      name: 'server-inward-only',
+      comment: 'The loopback server depends only on contracts; files are read by its caller.',
+      severity: 'error',
+      from: { path: '^apps/server/src/' },
+      to: { path: '^(apps/(?!server/)|packages/(?!application/|domain/|schemas/))' },
+    },
+    {
       name: 'schemas-inward-only',
       severity: 'error',
       from: { path: '^packages/schemas/src/' },

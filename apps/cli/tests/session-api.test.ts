@@ -1,7 +1,7 @@
 import { createMemoryStore, SessionService, type IdGenerator } from '@archwise/application';
 import { afterEach, expect, test } from 'vitest';
 import type { ArchitectureGraph } from '../src/graph.js';
-import { startLocalGraphServer, type LocalServer } from '../src/local-server.js';
+import { startLocalGraphServer, type LocalServer } from '@archwise/server';
 import { buildGraphRevision } from '../src/revision.js';
 
 const graph: ArchitectureGraph = {

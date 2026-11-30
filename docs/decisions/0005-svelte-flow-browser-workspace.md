@@ -33,7 +33,12 @@ Domain and schema packages remain framework-free.
 
 The Alpha slice in PR #6 places logic in apps rather than in the packages defined by the target dependency direction in `AGENTS.md`:
 
-- Manifest inventory, graph construction and the protected loopback HTTP server live in `apps/cli`. `apps/server` remains a metadata shell.
+- Manifest inventory, graph construction and the protected loopback HTTP server live in `apps/cli`. `apps/server` remains a metadata shell. *Resolved:*
+  - inventory moved to `@archwise/discovery` (Phase 3);
+  - analyzers and graph construction moved to `@archwise/analyzers` and `@archwise/application` (Phase 4);
+  - the loopback server moved to `@archwise/server` (Phase 5, 2026-11-30).
+
+  `apps/cli` now only composes them.
 - The deterministic simulator, scenario comparison, Sandbox persistence and offline coach live in `apps/web`.
 - The graph and Sandbox formats are app-local types, not `@archwise/domain`/`@archwise/schemas` contracts. The Sandbox is a versioned JSON snapshot rather than the revision-based operation log specified for Phase 7.
 

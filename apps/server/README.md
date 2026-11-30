@@ -1,5 +1,13 @@
 # server
 
-Immutable health metadata only. The Alpha loopback HTTP server, with session-capability and origin checks, currently lives in `apps/cli` (`src/local-server.ts`); ADR 0005 records its planned move here.
+`@archwise/server` is the protected loopback HTTP server of the Studio ([ADR 0005](../../docs/decisions/0005-svelte-flow-browser-workspace.md), Phase 5). It provides:
 
-Source lives in `src/`. Tests ship alongside the package and run with `pnpm --filter @archwise/server test`. Public package exports (where applicable) point only to built `dist/index.js` and its declarations.
+- the one-time capability bootstrap and the session cookie;
+- host, origin and fetch-site checks, CSP and size limits;
+- the session routes;
+- evidence excerpts through an `ExcerptSource`;
+- the built Studio assets.
+
+It depends only on the `@archwise/application` contracts. It never reads scanned files: `apps/cli` composes it with the graph, the session service and an excerpt source.
+
+Importing the module never opens a listener; `startLocalGraphServer(graph, options)` does. Tests run with `pnpm --filter @archwise/server test`.

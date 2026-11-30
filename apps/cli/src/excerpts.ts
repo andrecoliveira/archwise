@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { InventoryResult } from '@archwise/application';
 import { isDeniedInput } from '@archwise/discovery';
 import { compareCodeUnits, maskConfigLines } from '@archwise/domain';
+import type { ExcerptSource } from '@archwise/server';
 import type { ArchitectureGraph, ViewEvidence } from './graph.js';
 
 /*
@@ -209,5 +210,18 @@ export async function readExcerpt(
     end: start + lines.length - 1,
     lines,
     truncatedLines,
+  };
+}
+
+/** The server's view of an excerpt index: decorate the served graph, read by opaque id. */
+export function excerptSource(index: ExcerptIndex, bytesPerFile: number): ExcerptSource {
+  return {
+    decorate: (graph) => index.decorate(graph),
+    read: async (id) => {
+      const entry = index.lookup(id);
+      if (!entry) return null;
+      const result = await readExcerpt(entry, { bytesPerFile });
+      return { available: result.status !== 'unavailable', body: result };
+    },
   };
 }

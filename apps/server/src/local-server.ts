@@ -3,10 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { extname, relative, resolve, sep } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import type { SessionService } from '@archwise/application';
-import type { ArchitectureGraph } from './graph.js';
-import { readExcerpt, type ExcerptIndex } from './excerpts.js';
-import type { ScanSummary } from './inventory-output.js';
+import type { ArchitectureGraph, SessionService } from '@archwise/application';
 import { json } from './http.js';
 import { handleSessionRoute, isSessionRoute } from './session-routes.js';
 
@@ -31,14 +28,25 @@ export interface LocalServer {
   readonly port: number;
   close(): Promise<void>;
 }
+/**
+ * Evidence excerpts of the latest scan (ADR 0008). The server never touches the scanned
+ * files: the composition root (the CLI) reads them behind opaque ids.
+ */
+export interface ExcerptSource {
+  /** The served graph: the given graph with an `excerptId` on each evidence item it can read. */
+  decorate(graph: ArchitectureGraph): ArchitectureGraph;
+  /** The excerpt for an id: null when unknown; `available: false` when the file changed. */
+  read(id: string): Promise<{ readonly available: boolean; readonly body: unknown } | null>;
+}
+
 export interface ServerOptions {
   readonly webDistPath?: string;
   /** Local session store; null or absent runs without persistence. */
   readonly sessions?: SessionService | null;
-  /** Counts of the scan that produced the graph, served at /api/v1/scan. */
-  readonly scan?: ScanSummary;
-  /** Evidence excerpts of the latest scan (ADR 0008); absent serves no excerpts. */
-  readonly excerpts?: { readonly index: ExcerptIndex; readonly bytesPerFile: number };
+  /** Counts of the scan that produced the graph, served at /api/v1/scan as JSON. */
+  readonly scan?: object;
+  /** Evidence excerpts of the latest scan; absent serves no excerpts. */
+  readonly excerpts?: ExcerptSource;
 }
 
 const EXCERPT_ROUTE = /^\/api\/v1\/evidence\/excerpt\/([0-9a-f]{64})$/;
@@ -131,7 +139,7 @@ export async function startLocalGraphServer(
     }
   }
   // The served graph carries excerpt ids; the caller's graph (stored in sessions) does not.
-  const served = options.excerpts ? options.excerpts.index.decorate(graph) : graph;
+  const served = options.excerpts ? options.excerpts.decorate(graph) : graph;
   const session = randomBytes(32).toString('hex');
   const bootstrap = randomBytes(32).toString('hex');
   let bootstrapUsed = false;
@@ -211,13 +219,12 @@ export async function startLocalGraphServer(
       }
       const excerpt = EXCERPT_ROUTE.exec(url.pathname);
       if (excerpt && options.excerpts) {
-        const entry = options.excerpts.index.lookup(excerpt[1]!);
-        if (!entry) {
+        const result = await options.excerpts.read(excerpt[1]!);
+        if (!result) {
           json(res, 404, { error: 'Not found' }, head);
           return;
         }
-        const result = await readExcerpt(entry, { bytesPerFile: options.excerpts.bytesPerFile });
-        json(res, result.status === 'unavailable' ? 422 : 200, result, head);
+        json(res, result.available ? 200 : 422, result.body, head);
         return;
       }
       if (url.pathname === '/api/v1/scan' && options.scan) {
