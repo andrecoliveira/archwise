@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import type { FactConfidence, TopicDirection } from '@archwise/application';
 import type { FileContext } from './context.js';
-import { calledMethod, property } from './context.js';
+import { calledMethod, property, receiverText } from './context.js';
 import { literalText } from './literals.js';
 
 /** The module a static import or a `require` reads, with the declaration that binds it. */
@@ -54,8 +54,53 @@ export function moduleBinding(
   return null;
 }
 
+const KAFKA_FACTORIES: ReadonlySet<string> = new Set(['producer', 'consumer']);
+const AMQP_FACTORIES: ReadonlySet<string> = new Set(['createChannel', 'createConfirmChannel']);
+/** Receiver names that conventionally hold a KafkaJS client or an amqplib channel. */
+const KAFKA_NAMES = /(?:^p|P)roducer$|(?:^c|C)onsumer$/;
+const AMQP_NAMES = /^(?:ch|chan|channel)$|Channel$/;
+
+/**
+ * Records names bound to KafkaJS clients (`kafka.producer()`, `kafka.consumer(…)`) and amqplib
+ * channels (`await connection.createChannel()`), as variables or `this.x = …` fields.
+ */
+export function collectQueueClient(node: ts.Node, context: FileContext): void {
+  let name: string | null = null;
+  let value: ts.Expression | undefined;
+  if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+    name = node.name.text;
+    value = node.initializer;
+  } else if (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isPropertyAccessExpression(node.left) &&
+    ts.isIdentifier(node.left.name)
+  ) {
+    name = node.left.name.text;
+    value = node.right;
+  }
+  if (name === null || value === undefined) return;
+  while (ts.isAwaitExpression(value) || ts.isParenthesizedExpression(value)) {
+    value = value.expression;
+  }
+  if (!ts.isCallExpression(value)) return;
+  const method = calledMethod(value);
+  if (method !== null && KAFKA_FACTORIES.has(method)) context.clients.kafka.add(name);
+  if (method !== null && AMQP_FACTORIES.has(method)) context.clients.amqp.add(name);
+}
+
+const isClient = (
+  call: ts.CallExpression,
+  bound: ReadonlySet<string>,
+  conventional: RegExp,
+): boolean => {
+  const receiver = receiverText(call);
+  return receiver !== null && (bound.has(receiver) || conventional.test(receiver));
+};
+
 /** Records the local names of BullMQ's `Queue` and `Worker`, and Bull's default export. */
 export function collectQueueLibrary(node: ts.Node, context: FileContext): void {
+  collectQueueClient(node, context);
   if (!context.frameworks.queues.bullmq) return;
   const binding = moduleBinding(node);
   if (binding === null) return;
@@ -93,7 +138,7 @@ function emitTopic(
   );
 }
 
-/** Emits one topic per literal name; counts a computed one. */
+/** Emits one topic per literal, non-empty name; counts a computed or empty one. */
 function named(
   context: FileContext,
   node: ts.Node,
@@ -103,7 +148,7 @@ function named(
   confidence: FactConfidence = 'observed',
 ): void {
   const name = literalText(value);
-  if (name === null) context.dynamic();
+  if (name === null || name.trim() === '') context.dynamic();
   else emitTopic(context, node, technology, name, direction, confidence);
 }
 
@@ -155,7 +200,8 @@ function detectAmqp(call: ts.CallExpression, method: string, context: FileContex
   if (method === 'sendToQueue' && call.arguments.length >= 2) {
     named(context, call, first, 'rabbitmq', 'publishes');
   } else if (method === 'publish' && call.arguments.length >= 3) {
-    named(context, call, second, 'rabbitmq', 'publishes');
+    // A fanout exchange takes an empty routing key: the exchange is then what is published to.
+    named(context, call, literalText(second) === '' ? first : second, 'rabbitmq', 'publishes');
   } else if (method === 'consume' && call.arguments.length >= 2) {
     named(context, call, first, 'rabbitmq', 'consumes');
   }
@@ -174,12 +220,22 @@ export function detectTopic(node: ts.Node, context: FileContext): void {
   if (!ts.isCallExpression(node)) return;
   const method = calledMethod(node);
   if (method === null) return;
-  if (queues.kafka && (method === 'send' || method === 'subscribe')) {
+  if (
+    queues.kafka &&
+    (method === 'send' || method === 'subscribe') &&
+    isClient(node, context.clients.kafka, KAFKA_NAMES)
+  ) {
     detectKafka(node, method, context);
   } else if (
     queues.rabbitmq &&
-    (method === 'sendToQueue' || method === 'publish' || method === 'consume')
+    (method === 'sendToQueue' || method === 'publish' || method === 'consume') &&
+    isClient(node, context.clients.amqp, AMQP_NAMES)
   ) {
     detectAmqp(node, method, context);
+  } else if (queues.bullmq && method === 'process') {
+    // Bull consumes with `queue.process(fn)` on a queue handle bound in the file.
+    const receiver = receiverText(node);
+    const name = receiver === null ? undefined : context.queues.get(receiver);
+    if (name !== undefined) emitTopic(context, node, 'bullmq', name, 'consumes', 'observed');
   }
 }

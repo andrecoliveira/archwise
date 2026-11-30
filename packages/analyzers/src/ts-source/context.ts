@@ -33,6 +33,8 @@ export interface FileContext {
   readonly bullmq: Map<string, 'Queue' | 'Worker'>;
   /** Identifiers bound to a literal BullMQ queue: `const q = new Queue('emails')`. */
   readonly queues: Map<string, string>;
+  /** Names bound to a KafkaJS producer or consumer, and to an amqplib channel. */
+  readonly clients: { readonly kafka: Set<string>; readonly amqp: Set<string> };
   /** Local names bound to the `node-cron` module, and to its `schedule` function. */
   readonly cron: { readonly modules: Set<string>; readonly functions: Set<string> };
   /** Emits a fact; `at` is the text position that orders facts on the same line. */
@@ -105,4 +107,16 @@ export function property(
     if (ts.isShorthandPropertyAssignment(item) && item.name.text === name) return item.name;
   }
   return undefined;
+}
+
+/** The name a call is made on: `x` in `x.m()`, or `y` in `this.y.m()` and `a.y.m()`; else null. */
+export function receiverText(call: ts.CallExpression): string | null {
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee)) return null;
+  const receiver = callee.expression;
+  if (ts.isIdentifier(receiver)) return receiver.text;
+  if (ts.isPropertyAccessExpression(receiver) && ts.isIdentifier(receiver.name)) {
+    return receiver.name.text;
+  }
+  return null;
 }

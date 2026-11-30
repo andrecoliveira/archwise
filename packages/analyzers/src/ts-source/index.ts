@@ -84,6 +84,7 @@ function analyzeFile(
       routers: new Set(),
       bullmq: new Map(),
       queues: new Map(),
+      clients: { kafka: new Set(), amqp: new Set() },
       cron: { modules: new Set(), functions: new Set() },
       emit: (fact, at) =>
         facts.push({

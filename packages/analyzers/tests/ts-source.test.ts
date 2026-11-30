@@ -582,3 +582,72 @@ test('inline type-only imports draw no edge', () => {
   });
   expect(ofType(output, 'relation').map((f) => f.evidence[0]!.path)).toEqual(['apps/api/src/b.ts']);
 });
+
+test('empty topic names and schedules are counted, and a fanout publishes to its exchange', () => {
+  const output = run(
+    {
+      'apps/q/src/a.ts': [
+        "import { Queue } from 'bullmq';",
+        "import cron from 'node-cron';",
+        "new Queue('');",
+        "channel.publish('logs', '', Buffer.from('x'));",
+        "channel.sendToQueue(' ', Buffer.from('x'));",
+        "cron.schedule('', () => {});",
+        '',
+      ].join('\n'),
+    },
+    [QUEUES],
+  );
+  expect(topics(output)).toEqual(['rabbitmq publishes logs observed topic-publish']);
+  expect(jobs(output)).toEqual([]);
+  expect(dynamic(output, QUEUES.path)).toBe(3);
+});
+
+test('Kafka and amqplib calls count only on their clients', () => {
+  const output = run(
+    {
+      'apps/q/src/a.ts': [
+        'const kafkaOut = kafka.producer();',
+        'const mq = await connection.createChannel();',
+        "res.send({ topic: 'hello' });",
+        "emitter.publish('a', 'b', c);",
+        "queue.consume('x', () => {});",
+        "await kafkaOut.send({ topic: 'orders' });",
+        "await this.producer.send({ topic: 'audit' });",
+        "mq.consume('tasks', () => {});",
+        '',
+      ].join('\n'),
+    },
+    [QUEUES],
+  );
+  expect(topics(output)).toEqual([
+    'kafka publishes orders observed topic-publish',
+    'kafka publishes audit observed topic-publish',
+    'rabbitmq consumes tasks observed topic-consume',
+  ]);
+});
+
+test('Bull queues consume with process and repeat with cron', () => {
+  const BULL = pkg('@shop/bull', 'apps/b', ['bull']);
+  const output = run(
+    {
+      'apps/b/src/a.ts': [
+        "import Queue from 'bull';",
+        "const mail = new Queue('mail');",
+        'mail.process(async () => {});',
+        "mail.add({}, { repeat: { cron: '0 6 * * *' } });",
+        "mail.add('x', {}, { repeat: { cron: '0 7 * * *' } });",
+        '',
+      ].join('\n'),
+    },
+    [BULL],
+  );
+  expect(topics(output)).toEqual([
+    'bullmq publishes mail inferred topic-publish',
+    'bullmq consumes mail observed topic-consume',
+  ]);
+  expect(jobs(output)).toEqual([
+    'bullmq 0 6 * * * mail job-schedule',
+    'bullmq 0 7 * * * mail job-schedule',
+  ]);
+});

@@ -12,7 +12,7 @@ function emitJob(
   queue: string | null,
 ): void {
   const expression = literalText(schedule);
-  if (expression === null) {
+  if (expression === null || expression.trim() === '') {
     context.dynamic();
     return;
   }
@@ -55,11 +55,14 @@ function detectCron(call: ts.CallExpression, context: FileContext): void {
 /** BullMQ `x.add(name, data, { repeat: { pattern } })`; the queue is known when `x` is bound. */
 function detectRepeat(call: ts.CallExpression, context: FileContext): void {
   if (calledMethod(call) !== 'add') return;
-  const options = call.arguments[2];
+  // `add(name, data, options)`; Bull also takes `add(data, options)`.
+  const options =
+    call.arguments[2] ?? (call.arguments.length === 2 ? call.arguments[1] : undefined);
   if (options === undefined || !ts.isObjectLiteralExpression(options)) return;
   const repeat = property(options, 'repeat');
   if (repeat === undefined || !ts.isObjectLiteralExpression(repeat)) return;
-  const pattern = property(repeat, 'pattern');
+  // BullMQ names it `pattern`; Bull, `cron`.
+  const pattern = property(repeat, 'pattern') ?? property(repeat, 'cron');
   if (pattern === undefined) return;
   const receiver = receiverName(call);
   const queue = receiver === null ? null : (context.queues.get(receiver) ?? null);
