@@ -30,13 +30,31 @@ export interface ParsedDockerfile {
 
 const HEREDOC_INSTRUCTIONS: ReadonlySet<string> = new Set(['RUN', 'COPY', 'ADD']);
 const HEREDOC = /<<-?\s*(["']?)([A-Za-z_][A-Za-z0-9_]*)\1/g;
-const QUOTED = /"(?:[^"\\]|\\.)*"|'[^']*'/g;
+
+/** The text with quoted parts blanked, in one linear pass (no backtracking regex). */
+function unquoted(text: string): string {
+  let result = '';
+  let quote: string | null = null;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (quote === null) {
+      if (char === '"' || char === "'") quote = char;
+      else result += char;
+    } else if (char === '\\' && quote === '"') {
+      index += 1;
+    } else if (char === quote) {
+      quote = null;
+      result += ' ';
+    }
+  }
+  return result;
+}
 
 /** Heredoc terminators an instruction opens, in order; quoted text never opens one. */
 function heredocs(instruction: string): string[] {
   const keyword = instruction.split(/\s+/, 1)[0]!.toUpperCase();
   if (!HEREDOC_INSTRUCTIONS.has(keyword)) return [];
-  return [...instruction.replace(QUOTED, '""').matchAll(HEREDOC)].map((match) => match[2]!);
+  return [...unquoted(instruction).matchAll(HEREDOC)].map((match) => match[2]!);
 }
 
 /**

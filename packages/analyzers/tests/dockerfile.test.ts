@@ -192,3 +192,9 @@ test('credentials in an image reference are masked', () => {
   const output = run({ 'apps/api/Dockerfile': 'FROM myuser:mypassword@reg.io/node:22\n' });
   expect(JSON.stringify(output)).not.toContain('mypassword');
 });
+
+test('an unterminated quote full of escapes parses in linear time', () => {
+  const started = performance.now();
+  parseDockerfile(`FROM node:22\nRUN echo "${'\\"'.repeat(200_000)}\n`);
+  expect(performance.now() - started).toBeLessThan(1000);
+});
