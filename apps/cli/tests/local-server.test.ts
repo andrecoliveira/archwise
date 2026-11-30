@@ -70,6 +70,7 @@ async function excerptServer() {
   return {
     server,
     cookie,
+    root,
     dispose: async () => {
       await server.close();
       await rm(root, { recursive: true, force: true });
@@ -107,6 +108,28 @@ test('excerpt route requires the session, sets no-store and refuses query string
       headers: { cookie },
     });
     expect(malformed.status).not.toBe(200);
+  } finally {
+    await dispose();
+  }
+});
+
+test('through the real excerpt source, a changed file says so and a too-large one is 422', async () => {
+  const { server, cookie, root, dispose } = await excerptServer();
+  try {
+    const served = (await (
+      await fetch(`${server.address}/api/v1/graph`, { headers: { cookie } })
+    ).json()) as ArchitectureGraph;
+    const id = served.nodes[0]!.evidence[0]!.excerptId!;
+    const read = () =>
+      fetch(`${server.address}/api/v1/evidence/excerpt/${id}`, { headers: { cookie } });
+    await writeFile(join(root, 'package.json'), '{ "name": "changed" }\n');
+    const changed = await read();
+    expect(changed.status).toBe(200);
+    expect(await changed.json()).toEqual({ status: 'changed' });
+    await writeFile(join(root, 'package.json'), 'x'.repeat(1_048_577));
+    const tooLarge = await read();
+    expect(tooLarge.status).toBe(422);
+    expect(await tooLarge.json()).toEqual({ status: 'unavailable', reason: 'too-large' });
   } finally {
     await dispose();
   }

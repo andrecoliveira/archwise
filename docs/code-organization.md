@@ -5,7 +5,8 @@ The tree below is the **target** layout. Today, `main` contains the following:
 - **Graph contracts:** `archwise.graph` v1 lives in `domain` and `schemas`.
 - **Discovery:** the read-only inventory lives in `discovery`. The analyzer contract, the runner and the resolver (`resolveArchitecture`) live in `application`. The built-in analyzers live in `analyzers`, which stands in for the target `discovery-typescript` and `discovery-infra` packages.
 - **Sessions:** store ports and `SessionService` live in `application`; the SQLite adapter lives in `storage`.
-- **Alpha logic placed in apps:** the revision mapping and the loopback server are in `apps/cli`; the simulator, Sandbox persistence and coach are in `apps/web`.
+- **Server:** the protected loopback server lives in `apps/server` (`@archwise/server`), which depends only on the application contracts; `apps/cli` composes it.
+- **Alpha logic placed in apps:** the revision mapping is in `apps/cli`; the simulator, Sandbox persistence and coach are in `apps/web`.
 
 [ADR 0005](decisions/0005-svelte-flow-browser-workspace.md) records the Alpha logic in apps as debt, to be moved into the target packages as the matching roadmap phases land.
 
