@@ -11,9 +11,16 @@ export const REASON_CODE_FAMILIES = [
   'compose-service',
   'dependency-declared',
   'framework-dependency',
+  'http-env',
+  'http-host',
+  'http-route',
+  'job-schedule',
   'manifest-declared',
   'prisma-datasource',
   'source-import',
+  'topic-broker',
+  'topic-consume',
+  'topic-publish',
 ] as const;
 export type ReasonCodeFamily = (typeof REASON_CODE_FAMILIES)[number];
 

@@ -72,6 +72,7 @@ export function summaryLine(node: GraphNode, view: Graph): string {
 }
 
 const WORDING: Readonly<Record<EdgeType, string>> = {
+  contains: 'contains',
   'depends-on': 'depends on',
   calls: 'calls',
   publishes: 'publishes to',
@@ -108,6 +109,7 @@ const KIND_TOKENS: Readonly<Record<string, string>> = {
   queue: 'var(--kind-queue)',
   'external-system': 'var(--kind-external)',
   job: 'var(--kind-job)',
+  topic: 'var(--kind-topic)',
 };
 
 /** The kind's fill token, for swatches: fill answers "what is it?" (spec §5.10). */

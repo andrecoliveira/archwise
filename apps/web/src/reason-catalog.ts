@@ -76,12 +76,33 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
     strong(nameOf(target ?? subject)),
   ],
   'source-import': (param) => [plain('imports '), strong(param)],
+  'http-route': (param, { target }) => [
+    plain('calls '),
+    strong(param),
+    plain(target ? `, a route of ${target.label}` : ', a route of another service'),
+  ],
+  'http-host': (param) => [plain('calls host '), strong(param), plain(', a Compose service')],
+  'http-env': (param) => [plain('calls the URL in '), strong(param)],
+  'topic-publish': (param, { target }) => [
+    plain(target?.technology === 'BullMQ' ? 'adds jobs to ' : 'sends to '),
+    strong(param),
+  ],
+  'topic-consume': (param) => [plain('consumes '), strong(param)],
+  'topic-broker': (param, { target }) => [
+    plain('a '),
+    strong(target?.technology ?? target?.label ?? param),
+    plain(' queue'),
+  ],
+  'job-schedule': (param) => [plain('runs on schedule '), strong(param)],
 };
 
 export const REASON_SENTENCE_FAMILIES: readonly string[] = Object.keys(SENTENCES);
 
-/** Which evidence rule states each family; a reason shows the first matching item's file. */
-export const REASON_EVIDENCE_KIND: Readonly<Record<string, string>> = {
+/**
+ * Which evidence rules state each family; a reason shows the file of the first item whose rule
+ * is listed.
+ */
+export const REASON_EVIDENCE_KIND: Readonly<Record<string, string | readonly string[]>> = {
   'client-library': 'client-library',
   'compose-build': 'compose-build',
   'compose-depends-on': 'compose-depends-on',
@@ -92,6 +113,13 @@ export const REASON_EVIDENCE_KIND: Readonly<Record<string, string>> = {
   'manifest-declared': 'package-manifest',
   'prisma-datasource': 'prisma-datasource',
   'source-import': 'source-import',
+  'http-route': 'http-call',
+  'http-host': 'http-call',
+  'http-env': 'http-call',
+  'topic-publish': 'topic-publish',
+  'topic-consume': 'topic-consume',
+  'topic-broker': ['topic-publish', 'topic-consume'],
+  'job-schedule': 'job-schedule',
 };
 
 export function evidenceFile(item: GraphEvidence): string {
@@ -121,8 +149,10 @@ export function describeReason(code: string, context: ReasonContext): ReasonView
       known: false,
     };
   }
-  const kind = REASON_EVIDENCE_KIND[family];
-  const item = context.evidence.find((candidate) => candidate.kind === kind);
+  const kinds = REASON_EVIDENCE_KIND[family] ?? [];
+  const item = context.evidence.find((candidate) =>
+    typeof kinds === 'string' ? candidate.kind === kinds : kinds.includes(candidate.kind),
+  );
   return {
     code,
     parts: sentence(param, context),

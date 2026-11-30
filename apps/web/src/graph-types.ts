@@ -12,10 +12,12 @@ export const NODE_TYPES = [
   'queue',
   'external-system',
   'job',
+  'topic',
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
 export const EDGE_TYPES = [
+  'contains',
   'depends-on',
   'calls',
   'publishes',
@@ -143,6 +145,7 @@ const KIND_LABELS: Readonly<Record<NodeType, string>> = {
   queue: 'Queue',
   'external-system': 'External service',
   job: 'Job',
+  topic: 'Topic',
 };
 
 export function kindLabel(type: NodeType): string {

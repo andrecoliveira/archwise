@@ -129,3 +129,72 @@ test('a framework reason without a parameter still reads as a sentence', () => {
     'depends on a server framework',
   );
 });
+
+describe('connection reasons (source analysis PR 2b)', () => {
+  const emails = discoveredNode('topic', { type: 'topic', label: 'emails', technology: 'BullMQ' });
+  const orders = discoveredNode('topic2', { type: 'topic', label: 'orders', technology: 'Kafka' });
+  const broker = discoveredNode('broker', { type: 'queue', label: 'BullMQ', technology: 'BullMQ' });
+  const worker = discoveredNode('worker', { type: 'service', label: '@shop/worker' });
+  const job = discoveredNode('job', { type: 'job', label: '0 * * * *', technology: 'node-cron' });
+  const call = at('apps/web/src/api.ts', 'http-call', { start: 2, end: 2 });
+
+  test('http reasons name the route, the host or the env name', () => {
+    expect(
+      text(
+        describeReason('http-route:GET /orders', { subject: web, target: api, evidence: [call] }),
+      ),
+    ).toBe('calls GET /orders, a route of @shop/api');
+    expect(
+      text(describeReason('http-host:api', { subject: web, target: api, evidence: [call] })),
+    ).toBe('calls host api, a Compose service');
+    const env = describeReason('http-env:API_URL', { subject: web, target: api, evidence: [call] });
+    expect(text(env)).toBe('calls the URL in API_URL');
+    expect(env.file).toBe('apps/web/src/api.ts · line 2');
+  });
+
+  test('topic-publish wording follows the technology', () => {
+    const publish = at('apps/api/src/server.ts', 'topic-publish', { start: 4, end: 4 });
+    expect(
+      text(
+        describeReason('topic-publish:emails', {
+          subject: api,
+          target: emails,
+          evidence: [publish],
+        }),
+      ),
+    ).toBe('adds jobs to emails');
+    expect(
+      text(
+        describeReason('topic-publish:orders', {
+          subject: api,
+          target: orders,
+          evidence: [publish],
+        }),
+      ),
+    ).toBe('sends to orders');
+    expect(
+      text(
+        describeReason('topic-consume:emails', { subject: worker, target: emails, evidence: [] }),
+      ),
+    ).toBe('consumes emails');
+  });
+
+  test('topic-broker reads its file from either direction', () => {
+    const consume = at('apps/worker/src/index.ts', 'topic-consume', { start: 5, end: 5 });
+    const view = describeReason('topic-broker:bullmq', {
+      subject: emails,
+      target: broker,
+      evidence: [consume],
+    });
+    expect(text(view)).toBe('a BullMQ queue');
+    expect(view.file).toBe('apps/worker/src/index.ts · line 5');
+  });
+
+  test('job-schedule names the schedule', () => {
+    expect(
+      text(
+        describeReason('job-schedule:0 * * * *', { subject: worker, target: job, evidence: [] }),
+      ),
+    ).toBe('runs on schedule 0 * * * *');
+  });
+});

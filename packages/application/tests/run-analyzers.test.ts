@@ -352,6 +352,47 @@ test('isFact accepts route, http-call and env-reference with exact keys', () => 
   }
 });
 
+test('isFact accepts topic and job facts', () => {
+  const topic = {
+    type: 'topic',
+    package: 'apps/api/package.json',
+    technology: 'bullmq',
+    name: 'emails',
+    direction: 'publishes',
+    confidence: 'inferred',
+    evidence: ev,
+  };
+  const job = {
+    type: 'job',
+    package: 'apps/worker/package.json',
+    technology: 'node-cron',
+    schedule: '0 * * * *',
+    queue: null,
+    evidence: ev,
+  };
+  for (const good of [
+    topic,
+    job,
+    { ...topic, direction: 'consumes' },
+    { ...job, queue: 'emails' },
+  ]) {
+    expect(isFact(good)).toBe(true);
+  }
+  const noSchedule: Record<string, unknown> = { ...job };
+  delete noSchedule.schedule;
+  for (const bad of [
+    { ...topic, extra: 1 },
+    { ...topic, direction: 'reads' },
+    { ...topic, confidence: 'maybe' },
+    { ...topic, name: 3 },
+    { ...job, queue: 3 },
+    { ...job, extra: 1 },
+    noSchedule,
+  ]) {
+    expect(isFact(bad)).toBe(false);
+  }
+});
+
 test('the runner passes counts through and rejects malformed counts', () => {
   const counting = (counts: unknown): Analyzer =>
     analyzer(() => ({ status: 'complete', facts: [], gaps: [], counts }));
