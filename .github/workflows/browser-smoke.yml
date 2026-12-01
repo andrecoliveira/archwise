@@ -28,9 +28,10 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build
       - name: Install isolated browser driver
-        run: npm install --prefix "$RUNNER_TEMP/archwise-playwright" --no-save --no-package-lock --ignore-scripts playwright@1.56.1
+        run: npm install --prefix "$RUNNER_TEMP/archwise-playwright" --no-save --no-package-lock --ignore-scripts playwright@1.56.1 axe-core@4.14.1
       - name: Exercise Studio against preinstalled Chrome
         env:
           ARCHWISE_BROWSER_CHANNEL: chrome
           ARCHWISE_PLAYWRIGHT_ENTRY: ${{ runner.temp }}/archwise-playwright/node_modules/playwright/index.mjs
+          ARCHWISE_AXE_PATH: ${{ runner.temp }}/archwise-playwright/node_modules/axe-core/axe.min.js
         run: node scripts/browser-smoke.mjs

@@ -43,3 +43,27 @@ export function canvasKeyAction(
   }
   return null;
 }
+
+/** How far Shift+Arrow moves a selected proposed component (WCAG 2.5.7: no drag needed). */
+export const MOVE_STEP = 20;
+
+/** Shift+Arrow moves the selected Sandbox component; never while typing or with another modifier. */
+export function moveKeyDelta(
+  event: Pick<KeyboardEvent, 'key' | 'target' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+): readonly [number, number] | null {
+  if (
+    !event.shiftKey ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    inTextField(event.target)
+  )
+    return null;
+  const moves: Readonly<Record<string, readonly [number, number]>> = {
+    ArrowLeft: [-MOVE_STEP, 0],
+    ArrowRight: [MOVE_STEP, 0],
+    ArrowUp: [0, -MOVE_STEP],
+    ArrowDown: [0, MOVE_STEP],
+  };
+  return moves[event.key] ?? null;
+}

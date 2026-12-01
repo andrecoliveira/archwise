@@ -34,9 +34,9 @@ Finalization does not mean development stops. It establishes a reliable open-sou
 
 ## Current state
 
-Snapshot as of 2026-12-01, after PRs #5 to #39: Phases 0 to 9 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
+Snapshot as of 2026-12-01, after PRs #5 to #42: Phases 0 to 10 (Phase 10 with open owner actions) and the three Studio redesign PRs. Issues and milestones remain the live tracker.
 
-**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 completed with incremental rescans, watch mode and relations across repositories with user attestations (PRs #27–#29). Phase 7 is in progress ([spec](superpowers/specs/2026-11-30-sandbox-operations-design.md)). PR 7a made the Sandbox an operation log in `@archwise/domain`, with undo, redo, checkpoints, discard and duplicate. PR 7b added proposal states: discovered components and relations marked removed or renamed in the Sandbox, notes, and a legend. PR 7c added the structural comparison and the revision timeline. Phase 7 completed with PR 7d: rebase with explicit conflict resolution, checksummed exports and the canvas band (PRs #30–#34). Phase 8 is in progress ([spec](superpowers/specs/2026-12-01-deterministic-simulator-design.md)). PR 8a added `@archwise/simulator`: validated scenarios with provenance, the seeded engine, its envelope and the templates. Phase 8 completed with PR 8b, the Studio's scenario model (PRs #35–#36). Phase 9 is in progress ([spec](superpowers/specs/2026-12-01-interviewer-and-ai-design.md)). PR 9a added `@archwise/interviewer` and the Sandbox's offline interview practice: question packs, a hint ladder, questions that cite the user's work, and a review scored from evidence. PR 9b added `@archwise/ai` (provider-neutral contracts), the server's preview-and-consent AI routes, and the Sandbox's AI assistant with proposals that apply only on Accept. Phase 9 completed with PR 9c: the local OpenAI-compatible and remote Claude adapters, configuration from the environment, `--no-ai`, and the synthetic evaluation suite (PRs #37–#39). Phase 10 is in progress ([spec](superpowers/specs/2026-12-01-product-hardening-design.md)). PR 10a added the threat-model review and fuzzing.
+**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 completed with incremental rescans, watch mode and relations across repositories with user attestations (PRs #27–#29). Phase 7 is in progress ([spec](superpowers/specs/2026-11-30-sandbox-operations-design.md)). PR 7a made the Sandbox an operation log in `@archwise/domain`, with undo, redo, checkpoints, discard and duplicate. PR 7b added proposal states: discovered components and relations marked removed or renamed in the Sandbox, notes, and a legend. PR 7c added the structural comparison and the revision timeline. Phase 7 completed with PR 7d: rebase with explicit conflict resolution, checksummed exports and the canvas band (PRs #30–#34). Phase 8 is in progress ([spec](superpowers/specs/2026-12-01-deterministic-simulator-design.md)). PR 8a added `@archwise/simulator`: validated scenarios with provenance, the seeded engine, its envelope and the templates. Phase 8 completed with PR 8b, the Studio's scenario model (PRs #35–#36). Phase 9 is in progress ([spec](superpowers/specs/2026-12-01-interviewer-and-ai-design.md)). PR 9a added `@archwise/interviewer` and the Sandbox's offline interview practice: question packs, a hint ladder, questions that cite the user's work, and a review scored from evidence. PR 9b added `@archwise/ai` (provider-neutral contracts), the server's preview-and-consent AI routes, and the Sandbox's AI assistant with proposals that apply only on Accept. Phase 9 completed with PR 9c: the local OpenAI-compatible and remote Claude adapters, configuration from the environment, `--no-ai`, and the synthetic evaluation suite (PRs #37–#39). Phase 10 completed its automated gates with PRs #40–#42 ([spec](superpowers/specs/2026-12-01-product-hardening-design.md)): the threat-model review and fuzzing, performance budgets and reliability, accessibility, and the compatibility freeze; its owner actions are listed in the phase. Phase 11 (packaging and 1.0) is next.
 
 | Phase | State on `main` | What is missing for the exit gate |
 |---|---|---|
@@ -50,7 +50,7 @@ Snapshot as of 2026-12-01, after PRs #5 to #39: Phases 0 to 9 and the three Stud
 | 7 | Complete (2026-12-01) | — |
 | 8 | Complete (2026-12-01) | — |
 | 9 | Complete (2026-12-01) | — |
-| 10 | In progress: threat-model review and fuzzing (10a); performance budgets and reliability (10b) | Accessibility, platforms, freeze and operations docs (10c) |
+| 10 | Complete for automated gates (2026-12-01) | Owner actions: assistive-technology and browser passes, desktop launch, onboarding rehearsal |
 | 11 | Not started | — |
 
 Alpha slices were delivered ahead of the phase order. Their placement in apps is accepted debt ([ADR 0005](decisions/0005-svelte-flow-browser-workspace.md)). Each later phase must move that logic behind package contracts.
@@ -572,10 +572,36 @@ Status: in progress ([spec](superpowers/specs/2026-12-01-product-hardening-desig
 - fuzzing of every analyzer, the schemas, the operation log, Sandbox imports, the small parsers and the local API's write routes;
 - the fixes the fuzzing found.
 
+Status: complete for its automated gates (2026-12-01, PRs #40–#42). The owner actions listed below are open.
+
 PR 10b delivered:
 - [performance budgets](performance.md) checked in CI (beyond 2× fails);
 - a 503 with an actionable message when the store cannot write, which keeps the last good save;
 - the reliability table.
+
+PR 10c delivered:
+- the [accessibility review](accessibility.md): axe-core on six Studio surfaces in both themes in the browser smoke, no violations, and three fixes (label in name, 24 px summaries, Shift+Arrow component moves);
+- [platforms](platforms.md);
+- the [compatibility freeze](compatibility.md), with its deprecation policy;
+- [operations](operations.md): data location, backup, recovery, upgrade and downgrade limits, uninstall;
+- the [onboarding-rehearsal checklist](development/onboarding-rehearsal.md).
+
+Exit-gate evidence:
+
+| Exit criterion | Evidence |
+|---|---|
+| No open critical/high security findings; accepted lower risks have owners and rationale | [Threat-model review](threat-model.md): F-1 to F-10. None is critical or high; two are scheduled for Phase 11 (signing, the licence gate). |
+| Performance and reliability suites pass on release fixtures | `scripts/bench-budgets.mjs --ci` on every CI run, on all three systems; [reliability table](performance.md#reliability) |
+| Accessibility review has no blocking defects | axe in the browser smoke (zero violations on six surfaces) and the manual WCAG 2.2 AA table in [Accessibility](accessibility.md) |
+| Upgrade, downgrade limits, backup, recovery, uninstall, and data-location behavior are documented | [Operations](operations.md), [Compatibility](compatibility.md) |
+
+**Owner actions (open):**
+- screen-reader passes with VoiceOver and NVDA, and magnification;
+- Firefox and Safari passes;
+- Linux and Windows desktop launch;
+- macOS protected-folder access on a fresh account;
+- AI behind a corporate proxy;
+- the clean-machine onboarding rehearsal.
 
 ### Goal
 

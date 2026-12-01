@@ -641,12 +641,14 @@
             {#if filteredCatalog.some((item) => item.group === group)}
               <h2 class="catalog-group">{group}</h2>
               {#each filteredCatalog.filter((item) => item.group === group) as item (item.id)}
+                <!-- The name is the visible text with an "Add" prefix (WCAG 2.5.3); the description
+                     is the button's description, not part of its name. -->
                 <button class="catalog-item" type="button" onclick={() => requestAdd(item.id)}
-                  aria-label={`Add ${item.name}`} title={item.description}>
+                  title={item.description}>
                   <span class="catalog-symbol" aria-hidden="true">{item.symbol}</span>
                   <span class="catalog-description">
-                    <strong>{item.name}</strong>
-                    <small>{item.description}</small>
+                    <strong><span class="visually-hidden">Add </span>{item.name}</strong>
+                    <small aria-hidden="true">{item.description}</small>
                   </span>
                   <span class="catalog-plus" aria-hidden="true">+</span>
                 </button>

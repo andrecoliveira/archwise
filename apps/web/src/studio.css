@@ -329,6 +329,12 @@ aside {
 .alert[role='status'] {
   border-color: var(--line);
 }
+/* WCAG 2.5.8: every disclosure summary is at least a 24 px target. */
+summary {
+  min-height: 24px;
+  line-height: 24px;
+  cursor: pointer;
+}
 .visually-hidden {
   position: absolute !important;
   width: 1px !important;
