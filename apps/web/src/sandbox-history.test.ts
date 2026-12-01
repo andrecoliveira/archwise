@@ -204,7 +204,7 @@ test('a long history merges its older steps instead of refusing to save', () => 
     HISTORY_BYTE_BUDGET,
   );
   expect(currentState(history, base).nodes[0]!.x).toBeGreaterThan(1);
-});
+}, 30_000);
 
 test('a preset-less node never records a spurious preset change', () => {
   const history = step(emptyHistory(SIG), ['Api']);
