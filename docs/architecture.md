@@ -97,6 +97,8 @@ Svelte 5 renders the application shell; Svelte Flow renders interactive graphs (
 
 `narrative` turns the result into fixed sentences. The Studio runs the comparison only while its panel is open.
 
+**Simulator** (Phase 8a). `@archwise/simulator` is pure and depends on nothing; the boundary rule `simulator-inward-only` enforces this. It turns an `archwise-scenario` (proposed components, sync and async connections, traffic, retries and a seed, every number with its provenance) into an envelope. The envelope carries the results, the formulas, the assumptions, the missing inputs, the warnings and the sensitivity drivers. The Studio still runs the v1 capacity model until 8b switches it.
+
 **Revision timeline.** `GET /api/v1/revisions` lists the stored revisions with labels from `revisionLabel(scan)`. The UI never receives unrestricted filesystem access.
 
 **The Studio layout:**

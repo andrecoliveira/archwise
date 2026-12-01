@@ -142,6 +142,10 @@ _Avoid_: Bottleneck (a capacity limit, found by the simulator)
 Moving a Sandbox onto a newer revision by replaying its proposal there. Steps that still apply are kept, and every one that no longer does needs the user's choice: keep (as a question note), accept reality, or discard. Nothing is decided silently.
 _Avoid_: Merge, sync
 
+**Provenance**:
+Where a simulation input came from: **measured** (observed), **estimated** (reasoned), **assumed** (a template or a guess), or **unknown** (not given; a documented default is used and listed as missing). Every result says the weakest provenance it rests on.
+_Avoid_: Confidence (that word is for discovered claims), source
+
 **Checkpoint**:
 A named step of the operation log that the user can return to.
 _Avoid_: Snapshot (an A/B **snapshot** stores simulation results), save point
