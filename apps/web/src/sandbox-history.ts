@@ -1,0 +1,282 @@
+import {
+  EMPTY_SANDBOX_STATE,
+  SANDBOX_LIMITS,
+  diffStates,
+  isSandboxOperation,
+  replay,
+  type SandboxBase,
+  type SandboxOperation,
+  type SandboxState,
+} from '@archwise/domain';
+import type { Graph } from './graph-types.js';
+import {
+  parseSandboxDocument,
+  type SandboxDocument,
+  type SimulationDraft,
+} from './sandbox-persistence.js';
+import type { ScenarioSnapshot } from './scenario-comparison.js';
+
+/*
+ * The Sandbox as an operation log (Phase 7a, spec 2026-11-30 sandbox §4–§5). The canvas keeps
+ * a working v1-shaped document; each change is recorded as the operations between the previous
+ * state and the new one, grouped as one edit. The state is always the replay of the log up to
+ * the cursor, so undo and redo move the cursor and checkpoints name a position.
+ */
+
+export interface SandboxEdit {
+  readonly operations: readonly SandboxOperation[];
+}
+
+export interface Checkpoint {
+  readonly name: string;
+  /** Number of edits included. */
+  readonly at: number;
+}
+
+export interface SandboxHistory {
+  readonly format: 'archwise-sandbox';
+  readonly version: 2;
+  readonly projectSignature: string;
+  readonly edits: readonly SandboxEdit[];
+  /** Edits applied: the state is the replay of `edits.slice(0, cursor)`. */
+  readonly cursor: number;
+  readonly checkpoints: readonly Checkpoint[];
+  readonly scenarios: {
+    readonly savedA: ScenarioSnapshot | null;
+    readonly savedB: ScenarioSnapshot | null;
+  };
+}
+
+const MAX_CHECKPOINTS = 50;
+const MAX_CHECKPOINT_NAME = 80;
+
+export const baseOf = (graph: Graph): SandboxBase => ({
+  nodes: graph.nodes.map((node) => ({ id: node.id, label: node.label })),
+  edges: graph.edges.map((edge) => ({ id: edge.id, source: edge.source, target: edge.target })),
+});
+
+/** The domain state of a v1-shaped document (its simulation inputs become assumptions). */
+export function stateFromDocument(document: SandboxDocument): SandboxState {
+  const d = document.draft;
+  return {
+    ...EMPTY_SANDBOX_STATE,
+    nodes: document.nodes.map((node) => ({
+      id: node.id,
+      label: node.label,
+      kind: node.kind,
+      ...(node.preset === undefined ? {} : { preset: node.preset }),
+      x: node.x,
+      y: node.y,
+    })),
+    links: document.connections.map((link) => ({
+      source: link.source,
+      target: link.target,
+      intent: link.intent ?? 'REQ',
+    })),
+    assumptions: {
+      inputRps: d.inputRps,
+      preferredEntryId: d.preferredEntryId,
+      capacity: { ...d.capacities },
+      replicas: { ...d.replicas },
+      latency: { ...d.latencies },
+      hitRate: { ...d.hitRates },
+      failed: Object.fromEntries(Object.entries(d.failed).filter(([, value]) => value)),
+    },
+  };
+}
+
+/** The v1-shaped document the canvas restores from a state. */
+export function documentFromState(
+  state: SandboxState,
+  signature: string,
+  scenarios: SandboxHistory['scenarios'],
+): SandboxDocument {
+  const a = state.assumptions;
+  const draft: SimulationDraft = {
+    inputRps: a.inputRps,
+    preferredEntryId: a.preferredEntryId,
+    capacities: { ...a.capacity },
+    replicas: { ...a.replicas },
+    latencies: { ...a.latency },
+    hitRates: { ...a.hitRate },
+    failed: { ...a.failed },
+    savedA: scenarios.savedA,
+    savedB: scenarios.savedB,
+  };
+  return {
+    format: 'archwise-sandbox',
+    version: 1,
+    projectSignature: signature,
+    nodes: state.nodes.map((node) => ({ ...node })),
+    connections: state.links.map((link) => ({ ...link })),
+    draft,
+  };
+}
+
+export const emptyHistory = (signature: string): SandboxHistory => ({
+  format: 'archwise-sandbox',
+  version: 2,
+  projectSignature: signature,
+  edits: [],
+  cursor: 0,
+  checkpoints: [],
+  scenarios: { savedA: null, savedB: null },
+});
+
+const flatten = (edits: readonly SandboxEdit[]): SandboxOperation[] =>
+  edits.flatMap((edit) => edit.operations);
+
+/** The state at the cursor; throws when the log does not replay (never for a parsed history). */
+export function currentState(history: SandboxHistory, base: SandboxBase): SandboxState {
+  const result = replay(base, flatten(history.edits.slice(0, history.cursor)));
+  if (!result.ok) throw new Error(`Sandbox history operation ${result.index + 1} is invalid.`);
+  return result.state;
+}
+
+/** Records the change to `next` as one edit; drops the redo tail. No change, no edit. */
+export function record(
+  history: SandboxHistory,
+  base: SandboxBase,
+  next: SandboxState,
+): SandboxHistory {
+  const operations = diffStates(currentState(history, base), next);
+  if (operations.length === 0) return history;
+  const kept = history.edits.slice(0, history.cursor);
+  if (flatten(kept).length + operations.length > SANDBOX_LIMITS.operations) {
+    throw new Error('The Sandbox history is full. Save a checkpoint and start a new session.');
+  }
+  return {
+    ...history,
+    edits: [...kept, { operations }],
+    cursor: kept.length + 1,
+    checkpoints: history.checkpoints.filter((checkpoint) => checkpoint.at <= kept.length),
+  };
+}
+
+export const canUndo = (history: SandboxHistory): boolean => history.cursor > 0;
+export const canRedo = (history: SandboxHistory): boolean => history.cursor < history.edits.length;
+
+export const undo = (history: SandboxHistory): SandboxHistory =>
+  canUndo(history) ? { ...history, cursor: history.cursor - 1 } : history;
+export const redo = (history: SandboxHistory): SandboxHistory =>
+  canRedo(history) ? { ...history, cursor: history.cursor + 1 } : history;
+
+/** Names the current position; a name already used moves to it. */
+export function saveCheckpoint(history: SandboxHistory, name: string): SandboxHistory {
+  const trimmed = name.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_CHECKPOINT_NAME) {
+    throw new Error('A checkpoint name has 1 to 80 characters.');
+  }
+  const others = history.checkpoints.filter((checkpoint) => checkpoint.name !== trimmed);
+  if (others.length >= MAX_CHECKPOINTS) throw new Error('At most 50 checkpoints.');
+  return {
+    ...history,
+    checkpoints: [...others, { name: trimmed, at: history.cursor }].sort(
+      (a, b) => a.at - b.at || a.name.localeCompare(b.name),
+    ),
+  };
+}
+
+export const jumpTo = (history: SandboxHistory, at: number): SandboxHistory =>
+  at >= 0 && at <= history.edits.length ? { ...history, cursor: at } : history;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Reads a saved or imported Sandbox: v2 (the log, replayed and checked) or v1 (migrated into a
+ * one-edit log). The state at the cursor also passes every v1 check: the catalog, the replica
+ * rules and the deterministic simulation.
+ */
+export function parseSandboxText(
+  text: string,
+  signature: string,
+  base: SandboxBase,
+): SandboxHistory {
+  if (new TextEncoder().encode(text).length > 256 * 1024) {
+    throw new Error('Sandbox JSON exceeds the 256 KiB import limit.');
+  }
+  let input: unknown;
+  try {
+    input = JSON.parse(text) as unknown;
+  } catch {
+    throw new Error('Sandbox file is not valid JSON.');
+  }
+  if (isRecord(input) && input.version === 1) {
+    const v1 = parseSandboxDocument(text, signature);
+    const operations = diffStates(EMPTY_SANDBOX_STATE, stateFromDocument(v1));
+    return {
+      ...emptyHistory(signature),
+      edits: operations.length === 0 ? [] : [{ operations }],
+      cursor: operations.length === 0 ? 0 : 1,
+      scenarios: { savedA: v1.draft.savedA, savedB: v1.draft.savedB },
+    };
+  }
+  if (!isRecord(input) || input.format !== 'archwise-sandbox' || input.version !== 2) {
+    throw new Error('Unsupported Sandbox file format or version.');
+  }
+  if (input.projectSignature !== signature) {
+    throw new Error('Sandbox belongs to a different discovered project.');
+  }
+  const edits = input.edits;
+  if (
+    !Array.isArray(edits) ||
+    !edits.every(
+      (edit) =>
+        isRecord(edit) &&
+        Array.isArray(edit.operations) &&
+        edit.operations.length > 0 &&
+        edit.operations.every(isSandboxOperation),
+    )
+  ) {
+    throw new Error('Invalid Sandbox history.');
+  }
+  const typed = edits as SandboxEdit[];
+  const cursor = input.cursor;
+  if (
+    typeof cursor !== 'number' ||
+    !Number.isInteger(cursor) ||
+    cursor < 0 ||
+    cursor > typed.length
+  ) {
+    throw new Error('Invalid Sandbox history position.');
+  }
+  const all = replay(base, flatten(typed));
+  if (!all.ok) throw new Error(`Sandbox history operation ${all.index + 1} is invalid.`);
+  const checkpoints = input.checkpoints;
+  if (
+    !Array.isArray(checkpoints) ||
+    checkpoints.length > MAX_CHECKPOINTS ||
+    !checkpoints.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.name === 'string' &&
+        item.name.trim().length > 0 &&
+        item.name.length <= MAX_CHECKPOINT_NAME &&
+        typeof item.at === 'number' &&
+        Number.isInteger(item.at) &&
+        item.at >= 0 &&
+        item.at <= typed.length,
+    )
+  ) {
+    throw new Error('Invalid Sandbox checkpoints.');
+  }
+  const scenarios = isRecord(input.scenarios) ? input.scenarios : null;
+  if (scenarios === null) throw new Error('Invalid Sandbox scenarios.');
+  const history: SandboxHistory = {
+    ...emptyHistory(signature),
+    edits: typed,
+    cursor,
+    checkpoints: (checkpoints as Checkpoint[]).map(({ name, at }) => ({ name, at })),
+    scenarios: { savedA: null, savedB: null },
+  };
+  // The v1 checks (snapshots included) run on the state at the cursor.
+  const doc = documentFromState(currentState(history, base), signature, {
+    savedA: (scenarios.savedA ?? null) as ScenarioSnapshot | null,
+    savedB: (scenarios.savedB ?? null) as ScenarioSnapshot | null,
+  });
+  const checked = parseSandboxDocument(JSON.stringify(doc), signature);
+  return { ...history, scenarios: { savedA: checked.draft.savedA, savedB: checked.draft.savedB } };
+}
+
+export const serializeHistory = (history: SandboxHistory): string => JSON.stringify(history);

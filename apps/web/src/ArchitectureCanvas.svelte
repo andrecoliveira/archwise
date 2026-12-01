@@ -26,11 +26,27 @@
     defaultSimulationDraft,
     parseSandboxDocument,
     projectSignature,
-    serializeSandboxDocument,
     type SimulationDraft,
     type SandboxDocument,
   } from './sandbox-persistence.js';
   import type { SimulatedKind } from './simulation.js';
+  import {
+    baseOf,
+    canRedo,
+    canUndo,
+    currentState,
+    documentFromState,
+    emptyHistory,
+    jumpTo,
+    parseSandboxText,
+    record,
+    redo,
+    saveCheckpoint,
+    serializeHistory,
+    stateFromDocument,
+    undo,
+    type SandboxHistory,
+  } from './sandbox-history.js';
   import type { Graph } from './graph-types.js';
   import {
     CONNECTION_INTENTS,
@@ -98,6 +114,11 @@
   let storageReady = $state(false);
   let persistenceStatus = $state('');
   const signature = $derived(projectSignature(graph));
+  const sandboxBase = $derived(baseOf(graph));
+  // The operation log (Phase 7a): the canvas state is always the replay at its cursor.
+  let history: SandboxHistory = $state.raw(emptyHistory(untrack(() => projectSignature(graph))));
+  let checkpointName = $state('');
+  let confirmingDiscard = $state(false);
   const nodeTypes = { architecture: ArchitectureNode, discovered: DiscoveredNode, iso: IsoNode };
   const shown = $derived(view ?? graph);
   const edgeTypes = { semantic: ArchitectureEdge, discovered: DiscoveredEdge };
@@ -114,6 +135,21 @@
   let keys: CanvasKeys | null = $state(null);
   /** Canvas keys run in the capture phase so arrow keys pan the view and never move a node. */
   function onCanvasKey(event: KeyboardEvent): void {
+    // Undo and redo the Sandbox (Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z, Ctrl+Y), never inside a text field.
+    const field = event.target instanceof HTMLElement && event.target.closest('input, textarea, select');
+    if (mode === 'sandbox' && !field && (event.ctrlKey || event.metaKey)) {
+      const key = event.key.toLowerCase();
+      if ((key === 'z' && event.shiftKey) || key === 'y') {
+        event.preventDefault();
+        moveHistory(redo(history));
+        return;
+      }
+      if (key === 'z') {
+        event.preventDefault();
+        moveHistory(undo(history));
+        return;
+      }
+    }
     if (keys?.apply(canvasKeyAction(event))) {
       event.preventDefault();
       event.stopPropagation();
@@ -224,14 +260,46 @@
     selectedEdgeId = null;
   }
 
+  /** Shows the state at another position of the log (undo, redo, a checkpoint). */
+  function moveHistory(next: SandboxHistory): void {
+    if (next === history) return;
+    try {
+      const doc = documentFromState(currentState(next, sandboxBase), signature, next.scenarios);
+      history = next;
+      restoreDocument(doc);
+      persistenceStatus = '';
+    } catch (error) {
+      persistenceStatus = error instanceof Error ? error.message : 'That step cannot be shown.';
+    }
+  }
+
+  function addCheckpoint(): void {
+    try {
+      history = saveCheckpoint(history, checkpointName);
+      persistenceStatus = `Checkpoint “${checkpointName.trim()}” saved.`;
+      checkpointName = '';
+    } catch (error) {
+      persistenceStatus = error instanceof Error ? error.message : 'Unable to save the checkpoint.';
+    }
+  }
+
+  /** Discard: an empty Sandbox with no history; the A/B snapshots stay, as with Clear canvas. */
+  function discardSandbox(): void {
+    const kept = { savedA: draft.savedA, savedB: draft.savedB };
+    history = { ...emptyHistory(signature), scenarios: kept };
+    restoreDocument(documentFromState(currentState(history, sandboxBase), signature, kept));
+    confirmingDiscard = false;
+    persistenceStatus = 'Sandbox discarded. Its history is gone.';
+  }
+
   function exportDocument(): void {
     try {
-      const serialized = serializeSandboxDocument(createDocument());
+      const serialized = JSON.stringify(history, null, 2);
       const blob = new Blob([serialized], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = 'archwise-sandbox-v1.json';
+      anchor.download = 'archwise-sandbox.json';
       document.body.append(anchor);
       anchor.click();
       anchor.remove();
@@ -248,8 +316,10 @@
     if (!file) return;
     try {
       if (file.size > 256 * 1024) throw new Error('Sandbox file exceeds the 256 KiB limit.');
-      const imported = parseSandboxDocument(await file.text(), signature);
-      restoreDocument(imported);
+      const imported = parseSandboxText(await file.text(), signature, sandboxBase);
+      const doc = documentFromState(currentState(imported, sandboxBase), signature, imported.scenarios);
+      history = imported;
+      restoreDocument(doc);
       mode = 'sandbox';
       persistenceStatus = 'Sandbox imported and restored locally.';
     } catch (error) {
@@ -263,7 +333,10 @@
     const saved = untrack(() => initialDocument);
     try {
       if (saved !== null) {
-        restoreDocument(parseSandboxDocument(saved, signature));
+        const restored = parseSandboxText(saved, signature, sandboxBase);
+        const doc = documentFromState(currentState(restored, sandboxBase), signature, restored.scenarios);
+        history = restored;
+        restoreDocument(doc);
         persistenceStatus = 'Session restored from the local store.';
       }
     } catch (error) {
@@ -279,8 +352,21 @@
   // Every Sandbox change is reported upward; the Studio autosaves it to the local store.
   $effect(() => {
     if (!storageReady) return;
-    const text = serializeSandboxDocument(createDocument());
-    untrack(() => onDocumentChange(text));
+    const doc = createDocument();
+    untrack(() => {
+      try {
+        // Each change becomes one edit of the log; undoing and redoing record nothing.
+        const next = record(history, sandboxBase, stateFromDocument(doc));
+        const scenarios = { savedA: doc.draft.savedA, savedB: doc.draft.savedB };
+        history =
+          next.scenarios.savedA === scenarios.savedA && next.scenarios.savedB === scenarios.savedB
+            ? next
+            : { ...next, scenarios };
+        onDocumentChange(serializeHistory(history));
+      } catch (error) {
+        persistenceStatus = error instanceof Error ? error.message : 'Unable to record the change.';
+      }
+    });
   });
 
   const visualFeedback = $derived.by(() => {
@@ -547,9 +633,39 @@
         onclick={removeSelected}>Remove selected</button>
       <button type="button" disabled={proposedNodes.length === 0}
         onclick={() => { proposedNodes = []; proposedEdges = []; draft = { ...defaultSimulationDraft(), savedA: draft.savedA, savedB: draft.savedB }; selectedId = null; selectedEdgeId = null; }}>Clear canvas</button>
+      <button type="button" disabled={!canUndo(history)} onclick={() => moveHistory(undo(history))}
+        title="Undo (Ctrl/Cmd+Z)">Undo</button>
+      <button type="button" disabled={!canRedo(history)} onclick={() => moveHistory(redo(history))}
+        title="Redo (Shift+Ctrl/Cmd+Z)">Redo</button>
+      <span class="toolbar-count" aria-live="polite">Step {history.cursor} of {history.edits.length}</span>
       <button type="button" onclick={exportDocument}>Export JSON</button>
       <label class="import-label" for="sandbox-import">Import JSON</label>
       <input id="sandbox-import" class="visually-hidden" type="file" accept=".json,application/json" onchange={importDocument} />
+    </div>
+    <div class="toolbar-actions" role="group" aria-label="Sandbox history">
+      <label for="checkpoint-name" class="visually-hidden">Checkpoint name</label>
+      <input id="checkpoint-name" placeholder="Checkpoint name" maxlength="80" bind:value={checkpointName} />
+      <button type="button" disabled={checkpointName.trim() === ''} onclick={addCheckpoint}>Save checkpoint</button>
+      {#if history.checkpoints.length > 0}
+        <label for="checkpoint-jump" class="visually-hidden">Go to checkpoint</label>
+        <select id="checkpoint-jump" onchange={(event) => {
+          const at = Number((event.currentTarget as HTMLSelectElement).value);
+          if (Number.isInteger(at)) moveHistory(jumpTo(history, at));
+          (event.currentTarget as HTMLSelectElement).value = '';
+        }}>
+          <option value="">Go to checkpoint…</option>
+          {#each history.checkpoints as checkpoint (checkpoint.name)}
+            <option value={String(checkpoint.at)}>{checkpoint.name} · step {checkpoint.at}</option>
+          {/each}
+        </select>
+      {/if}
+      {#if confirmingDiscard}
+        <span role="alert">Discard this Sandbox and its whole history?</span>
+        <button type="button" onclick={discardSandbox}>Discard</button>
+        <button type="button" onclick={() => (confirmingDiscard = false)}>Keep it</button>
+      {:else}
+        <button type="button" disabled={history.edits.length === 0} onclick={() => (confirmingDiscard = true)}>Discard Sandbox</button>
+      {/if}
     </div>
   {/if}
 </div>
