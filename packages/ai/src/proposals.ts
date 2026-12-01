@@ -7,7 +7,19 @@ import { isSandboxOperation, type SandboxOperation } from '@archwise/domain';
  */
 
 export const MAX_PROPOSALS = 20;
-const FENCE = /```archwise-proposals\s*\n([\s\S]*?)\n```/;
+const OPEN = '```archwise-proposals';
+const CLOSE = '\n```';
+
+/** Finds the block with plain index scans: linear in the answer, whatever it holds. */
+function findBlock(text: string): { readonly whole: string; readonly body: string } | null {
+  const start = text.indexOf(OPEN);
+  if (start < 0) return null;
+  const newline = text.indexOf('\n', start + OPEN.length);
+  if (newline < 0 || text.slice(start + OPEN.length, newline).trim() !== '') return null;
+  const end = text.indexOf(CLOSE, newline);
+  if (end < 0) return null;
+  return { whole: text.slice(start, end + CLOSE.length), body: text.slice(newline + 1, end) };
+}
 
 export interface ParsedProposals {
   readonly operations: readonly SandboxOperation[];
@@ -17,12 +29,12 @@ export interface ParsedProposals {
 }
 
 export function parseProposals(text: string): ParsedProposals {
-  const match = FENCE.exec(text);
-  if (!match) return { operations: [], invalid: [], prose: text };
-  const prose = text.replace(match[0], '').trim();
+  const block = findBlock(text);
+  if (!block) return { operations: [], invalid: [], prose: text };
+  const prose = text.replace(block.whole, '').trim();
   let parsed: unknown;
   try {
-    parsed = JSON.parse(match[1]!);
+    parsed = JSON.parse(block.body);
   } catch {
     return {
       operations: [],
