@@ -38,6 +38,8 @@ export type CliCommand =
       readonly watch: boolean;
       /** Print a reviewed `archwise.workspace` file for the roots, and exit. */
       readonly printWorkspace: boolean;
+      /** Optional AI may be configured from the environment (`--no-ai` turns it off). */
+      readonly ai: boolean;
     };
 
 /** Parse arguments without touching the filesystem or executing project code. */
@@ -51,7 +53,7 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
       result: {
         exitCode: 0,
         stdout:
-          'Usage: archwise [--path DIRECTORY | --repo DIRECTORY... | --workspace FILE] [--json | --graph | --sessions | --print-workspace | --serve [--no-open] [--watch] [--no-store | --resume latest|SESSION_ID]] [--fresh] [--help | --version]\n' +
+          'Usage: archwise [--path DIRECTORY | --repo DIRECTORY... | --workspace FILE] [--json | --graph | --sessions | --print-workspace | --serve [--no-open] [--watch] [--no-ai] [--no-store | --resume latest|SESSION_ID]] [--fresh] [--help | --version]\n' +
           'Read-only architecture discovery: package manifests, workspaces, Docker Compose and Prisma. --graph emits a deterministic evidence-backed graph.\n' +
           '--repo may repeat to compose several repositories into one workspace (--path is an alias).\n' +
           '--workspace reads a reviewed archwise.workspace JSON file that lists the repositories.\n' +
@@ -60,7 +62,9 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
           '--resume continues the newest (latest) or a specific saved session instead of a fresh one.\n' +
           'With the store, unchanged analyses reuse cached results; --fresh reanalyzes everything once.\n' +
           '--watch keeps the Studio current: it rescans when files change or the branch switches.\n' +
-          '--print-workspace prints an archwise.workspace file for the given roots to review and save.\n',
+          '--print-workspace prints an archwise.workspace file for the given roots to review and save.\n' +
+          'Optional AI in the Studio is off unless ARCHWISE_AI_PROVIDER is set (openai-compatible or\n' +
+          'anthropic); nothing is sent before you preview it and consent. --no-ai turns AI off.\n',
         stderr: '',
       },
     };
@@ -77,6 +81,7 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
   let fresh = false;
   let watch = false;
   let printWorkspace = false;
+  let ai = true;
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (flag === '--path' || flag === '--repo' || flag === '--workspace') {
@@ -105,6 +110,8 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
       fresh = true;
     } else if (args[i] === '--watch') {
       watch = true;
+    } else if (args[i] === '--no-ai') {
+      ai = false;
     } else if (args[i] === '--print-workspace') {
       printWorkspace = true;
     } else if (args[i] === '--resume') {
@@ -164,6 +171,9 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
   if (fresh && !serve && !sessions) {
     return usageError('--fresh requires --serve or --sessions.\n');
   }
+  if (!ai && !serve) {
+    return usageError('--no-ai requires --serve.\n');
+  }
   if (watch && (!serve || resume !== null)) {
     return usageError('--watch requires --serve and cannot be combined with --resume.\n');
   }
@@ -192,6 +202,7 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
     fresh,
     watch,
     printWorkspace,
+    ai,
   };
 }
 

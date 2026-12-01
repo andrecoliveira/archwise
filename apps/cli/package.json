@@ -22,6 +22,8 @@
     "archwise": "dist/bin.js"
   },
   "dependencies": {
+    "@archwise/ai-anthropic": "workspace:*",
+    "@archwise/ai-openai-compatible": "workspace:*",
     "@archwise/analyzers": "workspace:*",
     "@archwise/application": "workspace:*",
     "@archwise/discovery": "workspace:*",

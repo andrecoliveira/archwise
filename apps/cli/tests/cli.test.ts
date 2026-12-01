@@ -16,6 +16,7 @@ test('defaults to read-only inspection of current directory', () => {
     fresh: false,
     watch: false,
     printWorkspace: false,
+    ai: true,
   });
 });
 
@@ -34,6 +35,7 @@ test('accepts a workspace path and graph output', () => {
     fresh: false,
     watch: false,
     printWorkspace: false,
+    ai: true,
   });
 });
 
@@ -62,6 +64,7 @@ test('prints help and rejects unsupported or contradictory options', () => {
     fresh: false,
     watch: false,
     printWorkspace: false,
+    ai: true,
   });
 });
 

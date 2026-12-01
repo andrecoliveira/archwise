@@ -7,7 +7,27 @@
 > - Time boxes, role levels and graph scope are not implemented.
 >
 >
-> **Status (Phase 9b).** The provider-neutral contracts are implemented in `@archwise/ai`: the adapter interface, typed errors, context building with redaction and a budget, consent, and proposal parsing. So are the server's `/api/v1/ai/*` routes, which enforce preview and consent, and the Sandbox's **AI assistant** panel. That panel appears only when a provider is configured. The adapters (a local OpenAI-compatible endpoint and a remote one) and their configuration arrive in 9c. Until then no provider can be configured. See [Security](security.md#remote-providers) for the boundary.
+> **Status (Phase 9b–9c).**
+> - **Contracts:** `@archwise/ai`.
+> - **Server:** `/api/v1/ai/*`, gated by preview and consent.
+> - **Studio:** the Sandbox's **AI assistant**.
+> - **Adapters:** a local OpenAI-compatible endpoint (`@archwise/ai-openai-compatible`) and a remote one, Claude (`@archwise/ai-anthropic`).
+>
+> See [Security](security.md#remote-providers) for the boundary.
+
+## Configuring optional AI
+
+AI is off unless you configure a provider in the environment that starts `archwise --serve`:
+
+| Provider | Variables |
+|---|---|
+| A local model server (OpenAI-compatible) | `ARCHWISE_AI_PROVIDER=openai-compatible`, `ARCHWISE_AI_MODEL=<model>`, optional `ARCHWISE_AI_BASE_URL` (default `http://127.0.0.1:11434/v1`) and `ARCHWISE_AI_API_KEY` |
+| Claude (remote) | `ARCHWISE_AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, optional `ARCHWISE_AI_MODEL` (default `claude-opus-5-5`) |
+
+- **At start.** The terminal says which provider is available and whether it is local or remote, never a key. `--no-ai` turns AI off for the session.
+- **In the Sandbox.** Open **AI assistant**, tick the data to include, then **Preview what will be sent**. Tick consent for that provider and those categories, and **Send**.
+- **Proposals.** Each one waits for **Accept**.
+- **On failure.** If the provider fails, the answer ends with a fixed message, nothing changes, and the offline interview keeps working.
 
 ## Modes
 
@@ -33,7 +53,7 @@ The coach asks before telling. Hints progress from question, to concept, to conc
 
 The core defines capabilities such as chat, structured output, token estimation, streaming, and local-model support. Adapters may support local OpenAI-compatible endpoints and optional remote providers. Provider packages own SDKs and translate into the core request/response envelope.
 
-Configuration is explicit and scoped per user. Credentials use the OS credential store or environment variables supplied to Archwise; they are never saved in snapshots, logs, exports, browser storage, or repository files.
+Configuration is explicit and scoped per user. Credentials come from environment variables supplied to Archwise (the OS credential store is deferred); they are never saved in snapshots, logs, exports, browser storage, or repository files.
 
 ## Context construction
 

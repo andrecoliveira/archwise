@@ -43,6 +43,8 @@ export interface ServerOptions {
   readonly excerpts?: ExcerptSource;
   /** How the graph differs from the previous revision, served at /api/v1/changes. */
   readonly changes?: GraphChanges | null;
+  /** Optional AI behind `/api/v1/ai/*`; absent reports no provider configured. */
+  readonly ai?: AiOptions;
 }
 
 /** Options of the live server; the graph, scan, excerpts and sessions come from the feed. */
@@ -147,7 +149,10 @@ export async function startLocalGraphServer(
     changes: options.changes ?? null,
   });
   feed.finish({ ok: true });
-  return startStudioServer(feed, options.webDistPath ? { webDistPath: options.webDistPath } : {});
+  return startStudioServer(feed, {
+    ...(options.webDistPath ? { webDistPath: options.webDistPath } : {}),
+    ...(options.ai ? { ai: options.ai } : {}),
+  });
 }
 
 /**

@@ -36,6 +36,7 @@ export const AI_ERROR_KINDS = [
   'invalid-output',
   'cancelled',
   'refused-consent',
+  'declined',
 ] as const;
 export type AiErrorKind = (typeof AI_ERROR_KINDS)[number];
 
@@ -50,6 +51,7 @@ const MESSAGES: Readonly<Record<AiErrorKind, string>> = {
   cancelled: 'The request was cancelled. Nothing was changed.',
   'refused-consent':
     'Nothing was sent: this request needs your consent for every kind of data it includes.',
+  declined: 'The AI provider declined to answer this request. Nothing was changed.',
 };
 
 /** A typed failure whose message is safe to show: never a provider response or a credential. */

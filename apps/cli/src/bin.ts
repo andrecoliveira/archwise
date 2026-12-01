@@ -33,6 +33,7 @@ import { WorkspaceFileError, formatWorkspaceFile, loadWorkspaceFile } from './wo
 import { StudioFeed, startLocalGraphServer, startStudioServer } from '@archwise/server';
 import { runLiveScan, type LiveScanOutcome } from './serve.js';
 import { createWatchMode } from './watch-mode.js';
+import { configureAi } from './ai-config.js';
 import { buildExcerptIndex, excerptSource } from './excerpts.js';
 import {
   applyResume,
@@ -236,9 +237,12 @@ if (command.kind === 'output') {
           })
         : null;
       const assets = await studioAssets();
+      const ai = configureAi(process.env, command.ai);
+      if (ai.notice) process.stderr.write(`${ai.notice}\n`);
       const server = await startStudioServer(feed, {
         ...(assets ? { webDistPath: assets } : {}),
         ...(watchMode ? { control: watchMode.control } : {}),
+        ai: ai.options,
       });
       process.stdout.write(`Archwise API listening at ${server.address}\n`);
       process.stdout.write(`Local session URL: ${server.bootstrapUrl}\n`);
@@ -353,8 +357,11 @@ if (command.kind === 'output') {
         } else {
           // CLI/API mode works before the browser bundle is built; serve assets if available.
           const assets = await studioAssets();
+          const ai = configureAi(process.env, command.ai);
+          if (ai.notice) process.stderr.write(`${ai.notice}\n`);
           const server = await startLocalGraphServer(graph, {
             ...(assets ? { webDistPath: assets } : {}),
+            ai: ai.options,
             sessions: runtime.kind === 'ready' ? runtime.service : null,
             changes: runtime.kind === 'ready' ? runtime.changes : null,
             scan: scanSummary(result, startedAt),

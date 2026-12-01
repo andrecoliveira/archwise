@@ -116,7 +116,13 @@ It reads only **interview facts**, which the Studio builds from the discovered g
 - `buildRequest`: the untrusted-context prompt, with no tools;
 - `parseProposals`.
 
-The server's `AiRoutes` holds the provider, the ledger and recent previews in memory. Adapters arrive in 9c, in their own packages.
+The server's `AiRoutes` holds the provider, the ledger and recent previews in memory.
+
+**Adapters** (Phase 9c): `@archwise/ai-openai-compatible` (plain `fetch`) and `@archwise/ai-anthropic` (the official SDK).
+- Only the CLI composition root (`apps/cli/src/ai-config.ts`) imports them.
+- They depend only on `@archwise/ai`.
+
+Two boundary rules enforce this: `ai-adapters-cli-only` and `ai-adapters-contracts-only`.
 
 **Revision timeline.** `GET /api/v1/revisions` lists the stored revisions with labels from `revisionLabel(scan)`. The UI never receives unrestricted filesystem access.
 

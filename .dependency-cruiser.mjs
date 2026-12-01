@@ -68,6 +68,20 @@ export default {
       to: { pathNot: '^packages/simulator/src/' },
     },
     {
+      // Provider adapters are wired only by the CLI composition root (spec 2026-12-01 §3).
+      name: 'ai-adapters-cli-only',
+      severity: 'error',
+      from: { pathNot: '^(apps/cli/src/|packages/ai-(anthropic|openai-compatible)/)' },
+      to: { path: '^packages/ai-(anthropic|openai-compatible)/' },
+    },
+    {
+      // An adapter translates the contracts for one vendor; it knows nothing else of Archwise.
+      name: 'ai-adapters-contracts-only',
+      severity: 'error',
+      from: { path: '^packages/ai-(anthropic|openai-compatible)/src/' },
+      to: { path: '^(apps/|packages/(?!ai/|ai-anthropic/|ai-openai-compatible/))' },
+    },
+    {
       // AI contracts are provider-neutral: they may use the domain, nothing else.
       name: 'ai-contracts-core-only',
       severity: 'error',
