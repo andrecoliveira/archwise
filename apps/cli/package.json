@@ -33,6 +33,7 @@
     "@archwise/storage": "workspace:*"
   },
   "devDependencies": {
+    "@archwise/fuzz": "workspace:*",
     "@archwise/test-fixtures": "workspace:*"
   }
 }

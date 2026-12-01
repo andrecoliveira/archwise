@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { configureAi } from '../src/ai-config.js';
+import { configureAi, withoutAiCredentials } from '../src/ai-config.js';
 import { parseCli } from '../src/index.js';
 
 const key = ['sk', 'ant', 'config', 'y'.repeat(24)].join('-');
@@ -70,4 +70,16 @@ describe('optional AI configuration', () => {
       /must be "openai-compatible" or "anthropic"/,
     );
   });
+});
+
+test('a process Archwise starts never inherits a provider credential', () => {
+  const env = {
+    PATH: '/bin',
+    ANTHROPIC_API_KEY: key,
+    ARCHWISE_AI_API_KEY: 'k',
+    ANTHROPIC_AUTH_TOKEN: 't',
+    HOME: '/h',
+  };
+  expect(withoutAiCredentials(env)).toEqual({ PATH: '/bin', HOME: '/h' });
+  expect(env.ANTHROPIC_API_KEY).toBe(key);
 });
