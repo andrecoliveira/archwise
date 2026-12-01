@@ -84,6 +84,7 @@ The Studio uses these endpoints. All of them require the local session cookie. M
 | `POST /api/v1/sessions/new`         | Reserve a fresh, empty current session                                            |
 | `PATCH /api/v1/sessions/{id}`       | Rename (`{"label": "..."}`)                                                       |
 | `DELETE /api/v1/sessions/{id}`      | Delete a session                                                                  |
+| `POST /api/v1/sessions/{id}/duplicate` | Copy a stored session: same base revision and Sandbox, a new ID, "(copy)" label |
 
 Error responses:
 

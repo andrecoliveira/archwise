@@ -8,6 +8,7 @@
     getCurrent,
     getSession,
     renameSession,
+    duplicateSession,
     resumeSession,
     saveSandbox,
     startNewSession,
@@ -424,6 +425,14 @@
     return null;
   }
 
+  async function duplicate(id: string): Promise<string | null> {
+    // Pending edits first, so the copy holds the latest Sandbox.
+    if (autosave && !(await autosave.flush())) return UNSAVED_SWITCH;
+    const result = await duplicateSession(id);
+    if (result.ok) return null;
+    return result.status === 404 ? 'That session no longer exists.' : 'Unable to duplicate that session.';
+  }
+
   async function rename(id: string, label: string): Promise<string | null> {
     const result = await renameSession(id, label);
     if (result.ok) return null;
@@ -494,7 +503,7 @@
     bind:nodeStyle={() => nodeStyle, chooseNodeStyle} />
   </div>
   <SessionsPanel bind:open={sessionsOpen} currentId={sessionId}
-    onResume={resume} onNew={startNew} onDelete={remove} onRename={rename} />
+    onResume={resume} onNew={startNew} onDelete={remove} onRename={rename} onDuplicate={duplicate} />
   <main class:sandbox-workspace={studioMode === 'sandbox'} class:narrow={!wide}
     class:left-hidden={!leftShown} class:right-hidden={!rightShown || studioMode === 'sandbox'}>
     <aside class="studio-sidebar" id="components-column" aria-label="Component library" class:drawer-open={!wide && leftShown}>

@@ -317,15 +317,43 @@ try {
   await simulation.getByRole('button', { name: 'Save current as B' }).click();
   await simulation.getByText('A → B: +75.0 completed requests/second').waitFor();
 
-  // The Sandbox autosaves to the local session store; read it back through the API.
+  // The Sandbox autosaves to the local session store; read it back through the API. Since
+  // Phase 7a it is an operation log: the smoke replays it (domain build) to the state shown.
+  const { replay } = await import(
+    pathToFileURL(join(process.cwd(), 'packages/domain/dist/index.js')).href
+  );
+  const stateDocument = (saved) => {
+    if (saved === null || saved.version !== 2) return saved;
+    const operations = saved.edits.slice(0, saved.cursor).flatMap((edit) => edit.operations);
+    const result = replay({ nodes: [], edges: [] }, operations);
+    assert(result.ok, 'The saved Sandbox history must replay');
+    const { nodes, links, assumptions: a } = result.state;
+    return {
+      history: saved,
+      nodes,
+      connections: links,
+      draft: {
+        inputRps: a.inputRps,
+        capacities: a.capacity,
+        replicas: a.replicas,
+        latencies: a.latency,
+        hitRates: a.hitRate,
+        failed: a.failed,
+        savedA: saved.scenarios.savedA,
+        savedB: saved.scenarios.savedB,
+      },
+    };
+  };
   const savedDocument = async (target = page) =>
-    target.evaluate(async () => {
-      const current = await (await fetch('/api/v1/sessions/current')).json();
-      if (!current.id) return null;
-      const response = await fetch(`/api/v1/sessions/${current.id}`);
-      if (!response.ok) return null;
-      return JSON.parse((await response.json()).sandbox);
-    });
+    stateDocument(
+      await target.evaluate(async () => {
+        const current = await (await fetch('/api/v1/sessions/current')).json();
+        if (!current.id) return null;
+        const response = await fetch(`/api/v1/sessions/${current.id}`);
+        if (!response.ok) return null;
+        return JSON.parse((await response.json()).sandbox);
+      }),
+    );
   async function waitForDocument(predicate, label, target = page) {
     const deadline = Date.now() + 10_000;
     for (;;) {
@@ -405,14 +433,26 @@ try {
     movedApp.x !== previousApp.x || movedApp.y !== previousApp.y,
     'Dragging a node should persist its new canvas position.',
   );
+  // Phase 7a: a drag is one step; Undo puts the component back, Redo moves it again.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await waitForDocument((doc) => {
+    const node = doc.nodes.find((item) => item.id === appId);
+    return node && node.x === previousApp.x && node.y === previousApp.y;
+  }, 'undone drag');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await waitForDocument((doc) => {
+    const node = doc.nodes.find((item) => item.id === appId);
+    return node && node.x === movedApp.x && node.y === movedApp.y;
+  }, 'redone drag');
 
   // The actual browser download and file import must round-trip without a server.
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export JSON' }).click();
   const download = await downloadPromise;
   const exportedText = await readFile(await download.path(), 'utf8');
-  const exported = JSON.parse(exportedText);
-  assert.equal(exported.format, 'archwise-sandbox');
+  const exported = stateDocument(JSON.parse(exportedText));
+  assert.equal(exported.history.format, 'archwise-sandbox');
+  assert.equal(exported.history.version, 2);
   assert.equal(exported.nodes.length, 3);
   assert.equal(exported.connections.length, 2);
 
@@ -420,8 +460,17 @@ try {
   await page.waitForFunction(
     () => globalThis.document.querySelectorAll('.svelte-flow__node').length === 0,
   );
+  // Phase 7a: clearing is one edit of the log, so Undo brings the components back.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.waitForFunction(
+    () => globalThis.document.querySelectorAll('.svelte-flow__node').length === 3,
+  );
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.waitForFunction(
+    () => globalThis.document.querySelectorAll('.svelte-flow__node').length === 0,
+  );
   await page.locator('#sandbox-import').setInputFiles({
-    name: 'archwise-sandbox-v1.json',
+    name: 'archwise-sandbox.json',
     mimeType: 'application/json',
     buffer: Buffer.from(exportedText),
   });
@@ -1375,7 +1424,7 @@ try {
 
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');
   console.log(
-    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
+    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
   );
 } finally {
   await browser?.close();

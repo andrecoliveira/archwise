@@ -35,3 +35,40 @@ test('rejects documents above the byte limit', () => {
   const padding = ' '.repeat(MAX_SANDBOX_BYTES + 1);
   expect(inspectSandboxText(`${padding}{}`)).toEqual({ ok: false, code: 'too-large' });
 });
+
+test('a v2 history counts the components at its cursor', () => {
+  const add = (n: number) => ({
+    op: 'add-node',
+    id: `sandbox-${n}`,
+    label: `N${n}`,
+    kind: 'service',
+    x: 0,
+    y: 0,
+  });
+  const history = (cursor: number, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      format: 'archwise-sandbox',
+      version: 2,
+      projectSignature: 'sig',
+      edits: [
+        { operations: [add(1), add(2)] },
+        { operations: [{ op: 'remove-node', id: 'sandbox-1' }] },
+      ],
+      cursor,
+      checkpoints: [],
+      scenarios: { savedA: null, savedB: null },
+      ...extra,
+    });
+  expect(inspectSandboxText(history(2))).toEqual({
+    ok: true,
+    summary: { componentCount: 1, hasSnapshots: false },
+  });
+  expect(inspectSandboxText(history(1))).toMatchObject({ summary: { componentCount: 2 } });
+  expect(inspectSandboxText(history(3)).ok).toBe(false);
+  expect(inspectSandboxText(history(1, { edits: [{ operations: [{ op: 'nope' }] }] })).ok).toBe(
+    false,
+  );
+  expect(
+    inspectSandboxText(history(0, { scenarios: { savedA: { slot: 'A' }, savedB: null } })),
+  ).toMatchObject({ summary: { hasSnapshots: true } });
+});

@@ -288,3 +288,27 @@ test('attestations are kept apart from the graph, validated, and survive a resca
   expect(second.unattest('edge', edge)).toBe(false);
   expect(second.attestations()).toEqual([]);
 });
+
+test('a session duplicates with its base and Sandbox, under a new id and label', () => {
+  const d = deps();
+  const first = open(d, 1);
+  const id = first.current().id;
+  expect(first.saveSandbox(id, sandboxDoc(2)).ok).toBe(true);
+  first.rename(id, 'Queue proposal');
+  const second = open(d, 2);
+  const copy = second.duplicate(id);
+  expect(copy).toMatchObject({
+    ok: true,
+    value: { label: 'Queue proposal (copy)', componentCount: 2 },
+  });
+  const copyId = copy.ok ? copy.value.id : '';
+  expect(copyId).not.toBe(id);
+  const stored = d.store.sessions.get(second.workspaceId, copyId)!;
+  expect(stored.baseRevisionId).toBe(first.currentRevisionId);
+  expect(stored.sandbox).toBe(d.store.sessions.get(second.workspaceId, id)!.sandbox);
+  expect(second.current().id).not.toBe(copyId);
+  expect(second.duplicate('ses-missing')).toEqual({ ok: false, error: 'not-found' });
+  first.rename(id, 'x'.repeat(256));
+  const long = second.duplicate(id);
+  expect(long.ok && Array.from(long.value.label).length).toBe(256);
+});

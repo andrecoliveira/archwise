@@ -126,6 +126,14 @@ _Avoid_: Version, snapshot
 A full walk of the roots after events may have been lost (a watcher error, a burst, a branch switch); with content-keyed reuse it cannot keep stale results. Every watch-mode rescan is one.
 _Avoid_: Deep scan, full rebuild
 
+**Operation log**:
+The Sandbox's ordered list of validated operations, grouped into steps. The Sandbox shown is always its replay up to the current step, so undo and redo move that step and never edit the past. The discovered graph is never touched.
+_Avoid_: Changelog, journal
+
+**Checkpoint**:
+A named step of the operation log that the user can return to.
+_Avoid_: Snapshot (an A/B **snapshot** stores simulation results), save point
+
 **Reason**:
 A stable code stating why Archwise holds a claim at its confidence level, such as `client-library:pg`. People read it as a sentence that names the file it comes from; the code stays visible beside it for tracing.
 _Avoid_: Justification, explanation

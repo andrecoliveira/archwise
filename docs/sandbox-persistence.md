@@ -7,14 +7,24 @@ Archwise persists **only hypothetical Sandbox content**, as a versioned JSON doc
 1. Run the [local Alpha](alpha-testing.md), open the Architecture Studio and enter **Sandbox**.
 2. Add proposed components, set their capacities and other simulation values, connect proposed nodes and optionally save scenarios A and B.
 3. Changes are saved automatically to the current session in the local store. A page reload restores them, and later launches can resume the session from **Sessions** or with `--resume`. Browser `localStorage` is no longer used.
-4. Select **Export JSON** to download `archwise-sandbox-v1.json`. It contains only proposed node IDs, names, types, approximate canvas positions, proposed-to-proposed connections, simulation parameters and saved A/B snapshots.
-5. Select **Import JSON** to choose the file. The import validates format, version, project signature, IDs, bounds, numeric values and simulated topology *before replacing the current Sandbox*. If validation fails, nothing is replaced.
-6. **Reset Sandbox** clears current hypothetical components and simulation inputs but intentionally retains saved A/B snapshots for later comparison. Use **Clear snapshots** in the Simulation panel to clear those too.
+4. Every change is one step of the Sandbox **history** (Phase 7). A drag is one step, recorded when you drop the component. **Undo** and **Redo**, in the toolbar or with `Ctrl/Cmd+Z` and `Shift+Ctrl/Cmd+Z` (or `Ctrl+Y`) while the canvas has focus, move through it. The toolbar shows "Step N of M".
+   - **Refused changes.** A change the history refuses is undone at once with a message, so a saved session always opens again. Examples are an empty name and credential-like text.
+   - **Long histories.** A history near its limits (2,000 operations, about 200 KiB) merges its older steps into one and says so. Saving never stops, but checkpoints before the merge are gone.
+   - **Save checkpoint** names the current step, and **Go to checkpoint** returns to one.
+   - **Discard Sandbox** empties the Sandbox and its history after you confirm in the page; the A/B snapshots stay.
+   - **Duplicate**, in Sessions, copies a saved session.
+5. Select **Export JSON** to download `archwise-sandbox.json`. It contains the history: each step's operations on proposed node IDs, names, types, approximate canvas positions, proposed-to-proposed connections and simulation parameters. It also holds the current step, the checkpoints and the saved A/B snapshots.
+6. Select **Import JSON** to choose the file. Files exported before Phase 7 (`archwise-sandbox` version 1) are still accepted; they become a one-step history. The import validates format, version, project signature, IDs, bounds, numeric values and simulated topology *before replacing the current Sandbox*. If validation fails, nothing is replaced.
+7. **Clear canvas** clears current hypothetical components and simulation inputs but intentionally retains saved A/B snapshots for later comparison. Use **Clear snapshots** in the Simulation panel to clear those too.
 
 ## Safety and limitations
 
 - Everything stays local. No cloud account, remote API or source modification is involved.
-- The file format is `{ format: "archwise-sandbox", version: 1, projectSignature, nodes, connections, draft }`.
+- **The format (version 2)** is `{ format: "archwise-sandbox", version: 2, projectSignature, edits: [{ operations }], cursor, checkpoints, scenarios }`.
+  - The operations are the closed list of the `@archwise/domain` operation log: proposed nodes and links, simulation assumptions, and (from Phase 7b) discovered elements marked removed or renamed and annotations.
+  - The Sandbox is always the replay of `edits` up to `cursor`. Every operation is validated before anything is replaced.
+  - At most 2,000 operations.
+- **Version 1** (`{ format, version: 1, projectSignature, nodes, connections, draft }`) is read and migrated, never written.
 - The project signature is a deterministic, non-cryptographic identifier from the evidence-backed package graph. It is not a source-code hash. An imported file from a different discovered graph is rejected.
 - If two projects have identical discovered package graphs, a Sandbox file exported from one can be imported into the other. Empty-discovery projects share a generic scratchpad signature. Saved sessions are kept per project root, so they never mix.
 - The imported file must be 256 KiB or less. Maximums: 100 proposed nodes and 300 proposed connections.
