@@ -1,4 +1,5 @@
 import type {
+  Attestation,
   SessionChanges,
   Store,
   StoredRevision,
@@ -17,6 +18,9 @@ export function createMemoryStore(): Store {
   const revisions = new Map<string, StoredRevision>();
   const sessions = new Map<string, StoredSession>();
   const scans = new Map<string, StoredScan>();
+  const attestations = new Map<string, Attestation>();
+  const subjectKey = (workspaceId: string, kind: string, id: string): string =>
+    JSON.stringify([workspaceId, kind, id]);
   const inWorkspace = <T extends { workspaceId: string }>(value: T | undefined, ws: string) =>
     value && value.workspaceId === ws ? value : null;
 
@@ -91,5 +95,31 @@ export function createMemoryStore(): Store {
       },
     },
     analysisCache: createMemoryAnalysisCache(),
+    attestations: {
+      list: (workspaceId) =>
+        [...attestations.values()]
+          .filter((item) => item.workspaceId === workspaceId)
+          .sort(
+            (a, b) =>
+              (a.subjectKind < b.subjectKind ? -1 : a.subjectKind > b.subjectKind ? 1 : 0) ||
+              (a.subjectId < b.subjectId ? -1 : a.subjectId > b.subjectId ? 1 : 0),
+          ),
+      put(attestation) {
+        const key = subjectKey(
+          attestation.workspaceId,
+          attestation.subjectKind,
+          attestation.subjectId,
+        );
+        const existing = attestations.get(key);
+        attestations.set(
+          key,
+          Object.freeze({
+            ...attestation,
+            createdAt: existing?.createdAt ?? attestation.createdAt,
+          }),
+        );
+      },
+      delete: (workspaceId, kind, id) => attestations.delete(subjectKey(workspaceId, kind, id)),
+    },
   };
 }

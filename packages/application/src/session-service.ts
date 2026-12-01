@@ -7,6 +7,7 @@ import {
 } from '@archwise/domain';
 import { serializeGraphRevision } from '@archwise/schemas';
 import type {
+  Attestation,
   Clock,
   Digest,
   IdGenerator,
@@ -32,7 +33,19 @@ export interface SessionDetail extends SessionSummary {
   readonly view: string;
 }
 
-export type ServiceError = 'not-found' | 'too-large' | 'invalid-sandbox' | 'invalid-label';
+export type ServiceError =
+  | 'not-found'
+  | 'too-large'
+  | 'invalid-sandbox'
+  | 'invalid-label'
+  | 'invalid-attestation';
+
+/** Limits of an attestation (spec 2026-11-30 §9). */
+export const MAX_ATTESTATION_SUBJECT_BYTES = 512;
+export const MAX_ATTESTATION_NOTE_LENGTH = 500;
+
+/** An attestation as the API returns it. */
+export type AttestationView = Omit<Attestation, 'workspaceId'>;
 export type ServiceResult<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ServiceError };
 
@@ -75,6 +88,15 @@ export class RevisionInvalidError extends Error {
 const fail = (error: ServiceError): { readonly ok: false; readonly error: ServiceError } => ({
   ok: false,
   error,
+});
+
+const viewOf = (attestation: Attestation): AttestationView => ({
+  subjectKind: attestation.subjectKind,
+  subjectId: attestation.subjectId,
+  verdict: attestation.verdict,
+  note: attestation.note,
+  createdAt: attestation.createdAt,
+  updatedAt: attestation.updatedAt,
 });
 
 const defaultLabel = (count: number): string =>
@@ -150,6 +172,53 @@ export class SessionService {
       });
     }
     return { ok: true, value: new SessionService(deps, workspace.id, revisionId) };
+  }
+
+  /** The user's confirmations and rejections in this workspace, by kind then subject id. */
+  attestations(): readonly AttestationView[] {
+    return this.#deps.store.attestations.list(this.workspaceId).map(viewOf);
+  }
+
+  /** Confirms or rejects one discovered subject; the discovered graph never changes. */
+  attest(
+    subjectKind: 'node' | 'edge',
+    subjectId: string,
+    input: { readonly verdict: unknown; readonly note?: unknown },
+  ): ServiceResult<AttestationView> {
+    const note = input.note ?? null;
+    if (
+      subjectId.length === 0 ||
+      new TextEncoder().encode(subjectId).length > MAX_ATTESTATION_SUBJECT_BYTES ||
+      (input.verdict !== 'confirmed' && input.verdict !== 'rejected') ||
+      (note !== null &&
+        (typeof note !== 'string' ||
+          note.length > MAX_ATTESTATION_NOTE_LENGTH ||
+          // eslint-disable-next-line no-control-regex
+          /[\u0000-\u0008\u000b-\u001f\u007f]/.test(note) ||
+          containsSecretPattern(note)))
+    ) {
+      return fail('invalid-attestation');
+    }
+    const now = this.#deps.clock.now();
+    const existing = this.#deps.store.attestations
+      .list(this.workspaceId)
+      .find((item) => item.subjectKind === subjectKind && item.subjectId === subjectId);
+    const attestation: Attestation = {
+      workspaceId: this.workspaceId,
+      subjectKind,
+      subjectId,
+      verdict: input.verdict,
+      note: note === null || note.trim() === '' ? null : note.trim(),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    this.#deps.store.attestations.put(attestation);
+    return { ok: true, value: viewOf(attestation) };
+  }
+
+  /** Removes an attestation; false when there was none. */
+  unattest(subjectKind: 'node' | 'edge', subjectId: string): boolean {
+    return this.#deps.store.attestations.delete(this.workspaceId, subjectKind, subjectId);
   }
 
   /** The most recent recorded scan of this workspace, or null. */

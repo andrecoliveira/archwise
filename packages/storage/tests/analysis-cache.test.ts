@@ -93,7 +93,7 @@ test('a version 2 store upgrades with an empty cache and keeps its workspaces', 
   v2.close();
   const current = await openStore(d);
   cleanups.push(() => current.close());
-  expect(SCHEMA_VERSION).toBe(3);
+  expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(3);
   expect(current.backupPath).toMatch(/backup-v2-/);
   expect(current.workspaces.resolve('/root/a', 'ws-new', '2026-11-30T00:00:00.000Z').id).toBe(
     'ws-a',

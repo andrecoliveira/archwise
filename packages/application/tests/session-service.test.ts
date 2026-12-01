@@ -259,3 +259,32 @@ test('a new service continues the previous current session, reserved or stored',
     fourth.currentRevisionId,
   );
 });
+
+test('attestations are kept apart from the graph, validated, and survive a rescan', () => {
+  const d = deps();
+  const first = open(d, 1);
+  const edge = 'dependency:package:a->package:b';
+  const confirmed = first.attest('edge', edge, { verdict: 'confirmed', note: '  checked  ' });
+  expect(confirmed).toMatchObject({ ok: true, value: { verdict: 'confirmed', note: 'checked' } });
+  const revisionsBefore = d.store.revisions.latest(first.workspaceId);
+  const second = open(d, 2);
+  expect(second.attestations()).toEqual([confirmed.ok && confirmed.value]);
+  const rejected = second.attest('edge', edge, { verdict: 'rejected' });
+  expect(rejected.ok && rejected.value.createdAt).toBe(confirmed.ok && confirmed.value.createdAt);
+  expect(rejected.ok && rejected.value.note).toBeNull();
+  expect(d.store.revisions.get(first.workspaceId, revisionsBefore!.id)).toEqual(revisionsBefore);
+  for (const input of [
+    { verdict: 'maybe' },
+    { verdict: 'confirmed', note: 'x'.repeat(501) },
+    { verdict: 'confirmed', note: 42 },
+    { verdict: 'confirmed', note: 'bad\u0007bell' },
+    { verdict: 'confirmed', note: `token ghp_${'a'.repeat(36)}` },
+  ]) {
+    expect(second.attest('edge', edge, input)).toEqual({ ok: false, error: 'invalid-attestation' });
+  }
+  expect(second.attest('node', 'x'.repeat(513), { verdict: 'confirmed' }).ok).toBe(false);
+  expect(second.attest('node', '', { verdict: 'confirmed' }).ok).toBe(false);
+  expect(second.unattest('edge', edge)).toBe(true);
+  expect(second.unattest('edge', edge)).toBe(false);
+  expect(second.attestations()).toEqual([]);
+});

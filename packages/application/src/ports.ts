@@ -93,6 +93,29 @@ export interface ScanRepository {
   latest(workspaceId: string): StoredScan | null;
 }
 
+/**
+ * A user's statement about one discovered component or relation (spec 2026-11-30 §9). Kept
+ * apart from the discovered graph and its revisions, which it never changes.
+ */
+export interface Attestation {
+  readonly workspaceId: string;
+  readonly subjectKind: 'node' | 'edge';
+  /** The view id of the component or relation. */
+  readonly subjectId: string;
+  readonly verdict: 'confirmed' | 'rejected';
+  readonly note: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface AttestationRepository {
+  /** By subject kind, then subject id. */
+  list(workspaceId: string): readonly Attestation[];
+  /** Inserts, or replaces the attestation of the same subject. */
+  put(attestation: Attestation): void;
+  delete(workspaceId: string, subjectKind: 'node' | 'edge', subjectId: string): boolean;
+}
+
 export interface Store {
   readonly workspaces: WorkspaceRepository;
   readonly revisions: RevisionRepository;
@@ -100,6 +123,7 @@ export interface Store {
   readonly scans: ScanRepository;
   /** Reusable analyzer outputs (spec 2026-11-30 §4). */
   readonly analysisCache: AnalysisCache;
+  readonly attestations: AttestationRepository;
 }
 
 export interface Clock {

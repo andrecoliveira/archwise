@@ -65,6 +65,22 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    // Attestations (spec 2026-11-30 §9): a user's confirmations and rejections, by view id.
+    version: 4,
+    sql: `
+      CREATE TABLE attestations (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+        subject_kind TEXT NOT NULL CHECK (subject_kind IN ('node', 'edge')),
+        subject_id TEXT NOT NULL,
+        verdict TEXT NOT NULL CHECK (verdict IN ('confirmed', 'rejected')),
+        note TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, subject_kind, subject_id)
+      );
+    `,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

@@ -159,4 +159,53 @@ export function defineStoreContract(
     });
     t.expect(store.scans.latest('ws-b')?.id).toBe('scan-9');
   });
+
+  run('keeps one attestation per subject, per workspace', (store) => {
+    store.workspaces.resolve('/root/a', 'ws-a', '2026-11-16T00:00:00.000Z');
+    store.workspaces.resolve('/root/b', 'ws-b', '2026-11-16T00:00:00.000Z');
+    const base = {
+      workspaceId: 'ws-a',
+      subjectKind: 'edge' as const,
+      subjectId: 'calls:package:a->package:b',
+      verdict: 'confirmed' as const,
+      note: null,
+      createdAt: '2026-11-30T00:00:00.000Z',
+      updatedAt: '2026-11-30T00:00:00.000Z',
+    };
+    store.attestations.put(base);
+    store.attestations.put({
+      ...base,
+      subjectKind: 'node',
+      subjectId: 'package:a',
+      verdict: 'rejected',
+      note: 'generated client, not a dependency',
+    });
+    store.attestations.put({
+      ...base,
+      verdict: 'rejected',
+      note: 'gone',
+      createdAt: '2026-11-30T09:00:00.000Z',
+      updatedAt: '2026-11-30T09:00:00.000Z',
+    });
+    store.attestations.put({ ...base, workspaceId: 'ws-b' });
+    t.expect(store.attestations.list('ws-a')).toEqual([
+      {
+        ...base,
+        verdict: 'rejected',
+        note: 'gone',
+        updatedAt: '2026-11-30T09:00:00.000Z',
+      },
+      {
+        ...base,
+        subjectKind: 'node',
+        subjectId: 'package:a',
+        verdict: 'rejected',
+        note: 'generated client, not a dependency',
+      },
+    ]);
+    t.expect(store.attestations.delete('ws-a', 'edge', base.subjectId)).toBe(true);
+    t.expect(store.attestations.delete('ws-a', 'edge', base.subjectId)).toBe(false);
+    t.expect(store.attestations.list('ws-a').map((a) => a.subjectId)).toEqual(['package:a']);
+    t.expect(store.attestations.list('ws-b').length).toBe(1);
+  });
 }
