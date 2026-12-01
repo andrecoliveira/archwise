@@ -76,8 +76,10 @@
   let crossRepository = $state<CrossRepositorySummary | null>(null);
   let attestations = $state<ReadonlyMap<string, Attestation>>(new Map());
   const rejected = $derived(rejectedIds(attestations));
-  async function loadAttestations(): Promise<void> {
-    attestations = (await fetchAttestations()) ?? new Map();
+  async function loadAttestations(signal?: AbortSignal): Promise<void> {
+    const loaded = (await fetchAttestations()) ?? new Map();
+    // A slower answer for a previous load must not overwrite a newer workspace's verdicts.
+    if (!signal?.aborted) attestations = loaded;
   }
   async function attest(
     kind: 'node' | 'edge',
@@ -359,7 +361,6 @@
       }
       const raw: unknown = await response.json();
       const payload = upgradeGraph(raw);
-      crossRepository = crossRepositoryOf(raw);
       if (payload === null) throw new Error('Unsupported graph format.');
       void loadScan(signal);
       void fetchChanges(signal, live ? loadedNumber : undefined).then((next) => {
@@ -374,6 +375,8 @@
       if (!signal.aborted) {
         const chosen = chooseWorkspaceGraph(detail, payload);
         graphData = chosen.graph;
+        // The panel describes the graph on the canvas: a historical session's own view.
+        crossRepository = crossRepositoryOf(chosen.historical ? detail?.view : raw);
         expandedGroups = new Set();
         latestGraph = payload;
         // Any load fetches the newest graph, so nothing waits any more.
@@ -388,7 +391,7 @@
         sessionId = current.ok ? current.value.id : null;
         storeEnabled = current.ok && current.value.storeEnabled;
         // Attestations live in the store; without it there are none to ask for.
-        if (storeEnabled) void loadAttestations();
+        if (storeEnabled) void loadAttestations(signal);
         else attestations = new Map();
         setupAutosave(sessionId, storeEnabled);
         workspaceKey += 1;

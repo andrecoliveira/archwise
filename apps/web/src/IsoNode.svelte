@@ -20,7 +20,7 @@
     data,
     selected = false,
   }: {
-    data: { node?: GraphNode; proposed?: Proposed; animated?: boolean; dimmed?: boolean; changed?: boolean };
+    data: { node?: GraphNode; proposed?: Proposed; animated?: boolean; dimmed?: boolean; changed?: boolean; rejected?: boolean };
     selected?: boolean;
   } = $props();
 
@@ -49,7 +49,7 @@
 </script>
 
 <!-- A component as an isometric piece on its plinth; the pill below names it. -->
-<div class="iso-node" class:dimmed={data.dimmed} class:proposed={!!proposed}
+<div class="iso-node" class:dimmed={data.dimmed} class:rejected={data.rejected} class:proposed={!!proposed}
   data-kind={node?.type ?? 'proposed'} data-confidence={node?.confidence ?? 'proposed'}>
   {#if proposed}
     <Handle type="target" position={Position.Left} class="archwise-handle archwise-handle-in"

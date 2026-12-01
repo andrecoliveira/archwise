@@ -94,3 +94,8 @@ test('a component the last rescan changed carries a text tag', () => {
   cleanup();
   expect(card(node).querySelector('.changed-tag')).toBeNull();
 });
+test('a component the user rejected is drawn faded', () => {
+  const node = discoveredNode('package:apps/api/package.json', { label: '@shop/api' });
+  const { container } = render(DiscoveredNode, { data: { node, rejected: true } });
+  expect(container.querySelector('.discovered-node')?.classList.contains('rejected')).toBe(true);
+});

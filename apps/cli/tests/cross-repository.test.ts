@@ -134,9 +134,66 @@ describe('cross-repository relations', () => {
       ]),
     );
     expect(graph.edges.filter((edge) => edge.type === 'calls')).toEqual([]);
-    expect(graph.crossRepository!.unresolved).toEqual([
-      { sourceId: pkg(WEB), kind: 'call', target: '/orders', code: 'no-matching-service' },
+    // A relative call could never cross repositories, so the summary does not list it.
+    expect(graph.crossRepository!.unresolved).toEqual([]);
+  });
+
+  test('a host literal resolves into another repository through a Compose alias', () => {
+    const graph = buildArchitectureGraph(
+      scan([
+        manifest(SHOP, 'package.json', '@shop/orders'),
+        manifest(WEB, 'package.json', '@shop/web'),
+      ]),
+      facts([
+        {
+          repositoryId: SHOP,
+          fact: {
+            type: 'compose-service',
+            file: 'compose.yaml',
+            service: 'orders-svc',
+            package: 'package.json',
+            image: null,
+            evidence: [
+              { path: 'compose.yaml', lines: { start: 2, end: 3 }, ruleId: 'compose-build' },
+            ],
+          },
+        },
+        { repositoryId: WEB, fact: call(null, 'orders-svc') },
+        { repositoryId: WEB, fact: call(null, 'nowhere.example') },
+      ]),
+    );
+    expect(graph.edges.filter((edge) => edge.type === 'calls')).toMatchObject([
+      { source: pkg(WEB), target: pkg(SHOP), reasons: ['http-host:orders-svc'] },
     ]);
+    expect(graph.crossRepository!.unresolved).toEqual([
+      {
+        sourceId: pkg(WEB),
+        kind: 'call',
+        target: 'http://nowhere.example/x',
+        code: 'no-matching-service',
+      },
+    ]);
+  });
+
+  test("a root's own nested repository is not another repository", () => {
+    const nested = 'repo-4444444444444444';
+    const inventory: InventoryResult = {
+      ...scan([
+        manifest(SHOP, 'package.json', '@shop/orders', ['@shop/vendor']),
+        { ...manifest(SHOP, 'vendor/package.json', '@shop/vendor'), repositoryId: nested },
+        manifest(WEB, 'package.json', '@shop/web'),
+      ]),
+    };
+    const withNested: InventoryResult = {
+      ...inventory,
+      repositories: [
+        ...inventory.repositories,
+        repository({ id: nested, rootId: SHOP, label: 'vendor', path: 'vendor', nested: true }),
+      ],
+    };
+    const graph = buildArchitectureGraph(withNested, EMPTY_ANALYSIS);
+    expect(graph.edges.filter((edge) => edge.type === 'depends-on')).toHaveLength(1);
+    expect(graph.crossRepository!.relations).toEqual([]);
   });
 
   test('several candidates in other repositories are ambiguous and draw nothing', () => {
@@ -146,7 +203,11 @@ describe('cross-repository relations', () => {
         manifest(BILLING, 'package.json', '@billing/api'),
         manifest(WEB, 'package.json', '@shop/web'),
       ]),
-      facts([{ repositoryId: WEB, fact: call('API_URL', null) }]),
+      // The same reference twice is listed once.
+      facts([
+        { repositoryId: WEB, fact: call('API_URL', null) },
+        { repositoryId: WEB, fact: call('API_URL', null) },
+      ]),
     );
     expect(graph.edges.filter((edge) => edge.type === 'calls')).toEqual([]);
     expect(graph.crossRepository!.ambiguous).toEqual([

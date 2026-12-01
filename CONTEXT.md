@@ -107,11 +107,11 @@ Something Archwise found but could not classify.
 _Avoid_: Unrecognized, other
 
 **Attestation**:
-A user's statement about one discovered component or relation: **confirmed** or **rejected**, with an optional note. It is stored apart from the evidence and the revisions, and never rewrites them. A rejected relation is drawn faded, not removed.
+A user's statement about one discovered component or relation: **confirmed** or **rejected**, with an optional note. It is stored apart from the evidence and the revisions, and never rewrites them. A rejected component or relation is drawn faded, not removed.
 _Avoid_: Approval, verification, override
 
 **Cross-repository relation**:
-A relation whose two ends are in different repositories of a multi-root workspace. It is **confirmed** when evidence names both ends, and **inferred** when a rule matched declared names.
+A relation whose two ends are in different user roots of a multi-root workspace (a root and its own nested repository count as one). It is **confirmed** when evidence names both ends, and **inferred** when a rule matched declared names.
 _Avoid_: External link, cross-link
 
 **Analysis**:

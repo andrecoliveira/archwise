@@ -353,6 +353,8 @@ export function resolveArchitecture(
   }
   const ambiguous = new Set<string>();
   const ambiguities: CrossRepositorySummary['ambiguous'][number][] = [];
+  /** Unresolved calls with a declared target: the ones another repository could have served. */
+  const unresolvedDeclared: CrossRepositorySummary['unresolved'][number][] = [];
   for (const [name, candidates] of names) {
     if (candidates.length > 1) {
       ambiguous.add(name);
@@ -945,6 +947,14 @@ export function resolveArchitecture(
         code: 'ambiguous-call',
       });
     } else if (result.kind === 'unresolved') {
+      if (declared) {
+        unresolvedDeclared.push({
+          sourceId: node.id,
+          kind: 'call',
+          target: maskUrlText(fact.text),
+          code: 'no-matching-service',
+        });
+      }
       (node.outboundCalls ??= []).push({
         method: fact.method,
         target: maskUrlText(fact.text),
@@ -1252,7 +1262,7 @@ export function resolveArchitecture(
         compareCodeUnits(a.reason, b.reason),
     );
   const crossRepository = multiRoot
-    ? crossRepositorySummary(nodes, [...edges.values()], ambiguities)
+    ? crossRepositorySummary(nodes, [...edges.values()], ambiguities, unresolvedDeclared)
     : undefined;
   return {
     version: 2,
@@ -1330,8 +1340,11 @@ function crossRepositorySummary(
   nodes: ReadonlyMap<string, NodeDraft>,
   edges: readonly EdgeDraft[],
   ambiguities: readonly CrossRepositorySummary['ambiguous'][number][],
+  unresolvedCalls: readonly CrossRepositorySummary['unresolved'][number][],
 ): CrossRepositorySummary {
-  const repositoryOf = (id: string): string | undefined => nodes.get(id)?.repository?.id;
+  // User roots, not owning repositories: a root and its own nested repository (a submodule)
+  // are one project, as in a single-root workspace.
+  const repositoryOf = (id: string): string | undefined => nodes.get(id)?.rootId ?? undefined;
   const relations = edges
     .filter((edge) => {
       const source = repositoryOf(edge.source);
@@ -1344,21 +1357,29 @@ function crossRepositorySummary(
       reasons: [...edge.reasons].sort(compareCodeUnits),
     }))
     .sort((a, b) => compareCodeUnits(a.edgeId, b.edgeId));
-  const ambiguous = [...ambiguities].sort(
-    (a, b) =>
-      compareCodeUnits(a.code, b.code) ||
-      compareCodeUnits(a.sourceId ?? '', b.sourceId ?? '') ||
-      compareCodeUnits(a.reference, b.reference),
-  );
-  const unresolved = [...nodes.values()]
-    .flatMap((node) =>
-      (node.outboundCalls ?? []).map((call) => ({
-        sourceId: node.id,
-        kind: 'call' as const,
-        target: call.target,
-        code: 'no-matching-service' as const,
-      })),
-    )
+  const seen = new Set<string>();
+  const ambiguous = ambiguities
+    .filter((item) => {
+      // One entry per reference, however many call sites repeat it.
+      const key = JSON.stringify([item.code, item.sourceId, item.reference]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        compareCodeUnits(a.code, b.code) ||
+        compareCodeUnits(a.sourceId ?? '', b.sourceId ?? '') ||
+        compareCodeUnits(a.reference, b.reference),
+    );
+  const unresolvedSeen = new Set<string>();
+  const unresolved = unresolvedCalls
+    .filter((item) => {
+      const key = JSON.stringify([item.sourceId, item.target]);
+      if (unresolvedSeen.has(key)) return false;
+      unresolvedSeen.add(key);
+      return true;
+    })
     .sort(
       (a, b) => compareCodeUnits(a.sourceId, b.sourceId) || compareCodeUnits(a.target, b.target),
     );
@@ -1367,13 +1388,13 @@ function crossRepositorySummary(
     { technology: string; name: string; ids: string[]; repos: Set<string> }
   >();
   for (const node of nodes.values()) {
-    if (node.type !== 'topic' || !node.repository) continue;
+    if (node.type !== 'topic' || node.rootId === null) continue;
     // Ids are `topic:<root>/<technology>:<name>`; a name may contain '/' or ':'.
     const technology = node.id.slice(`topic:${node.rootId}/`.length).split(':')[0] ?? '';
     const key = `${technology}\u0000${node.label}`;
     const entry = topics.get(key) ?? { technology, name: node.label, ids: [], repos: new Set() };
     entry.ids.push(node.id);
-    entry.repos.add(node.repository.id);
+    entry.repos.add(node.rootId);
     topics.set(key, entry);
   }
   const sharedTopics = [...topics.values()]

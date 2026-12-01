@@ -1823,7 +1823,11 @@ aside {
   cursor: pointer;
 }
 
-/* Relations the user rejected (Phase 6c): faded and dashed, never removed from the graph. */
+/* What the user rejected (Phase 6c): faded, never removed from the graph. */
+.discovered-node.rejected,
+.iso-node.rejected {
+  opacity: 0.45;
+}
 .relation-group.rejected .relation {
   opacity: 0.35;
   stroke-dasharray: 2 6;

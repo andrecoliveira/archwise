@@ -173,7 +173,7 @@ The interface has a memory adapter and a SQLite adapter (migration 3, table `ana
 
 ## 8. Cross-repository relations (PR 6c)
 
-**Which relations.** A relation is cross-repository when its two ends belong to different repositories of a multi-root workspace.
+**Which relations.** A relation is cross-repository when its two ends belong to different user roots of a multi-root workspace. A root and its own nested repository count as one, as they would in a single-root workspace (decided in the 6c review).
 
 **What resolves across roots.** Before 6c, only package names resolved across roots; calls and topics stayed within their own root. 6c adds:
 
@@ -191,7 +191,7 @@ The user's own verdict (§9) is shown beside the status and never replaces it.
 **Ambiguous and unresolved references.**
 
 - `ambiguous` lists ambiguous calls (`ambiguous-call`, with the masked target and the candidate labels) and ambiguous package names (`ambiguous-package-name`). They are listed, not drawn.
-- `unresolved` lists outbound calls that match no service (`no-matching-service`).
+- `unresolved` lists outbound calls with a declared target (host or env name) that match no service (`no-matching-service`), once per source and target. Relative calls could never cross, so they stay only in the component's Details. Ambiguous entries are also listed once per reference.
 - A dependency on a name no root declares stays an external, such as `express`, and is not listed.
 
 **The data.** `ArchitectureGraph` gains `crossRepository`, present only for multi-root workspaces:
@@ -208,7 +208,7 @@ The user's own verdict (§9) is shown beside the status and never replaces it.
 
 Lists are capped at 500 each, with exact totals. The view document version stays at 2, because the field is additive and optional. A multi-root workspace records one new revision after the upgrade, because its view changes.
 
-**Studio.** An **Across repositories** panel opens above the canvas in Explore. It lists:
+**Studio.** An **Across repositories** panel opens above the canvas in Explore. It describes the graph on the canvas, which is a resumed historical session's own view when there is one. It lists:
 - relations, with their status, reasons and verdict;
 - ambiguous and unresolved references, saying why nothing is drawn;
 - shared topics;

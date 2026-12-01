@@ -275,13 +275,15 @@ The view graph's `crossRepository` summary, shown in the Studio's **Across repos
 - **confirmed:** evidence names both ends;
 - **inferred:** a rule matched declared names, and the panel gives its reasons;
 - **ambiguous:** several candidates match, so nothing is drawn;
-- **unresolved:** the reference matches no service.
+- **unresolved:** a call with a declared target (host or env name) matches no service. Relative calls, which could never cross, are not listed.
+
+Repositories here mean user roots: a root and its own nested repository, such as a submodule, count as one, as in a single-root workspace.
 
 Each list is capped at 500 items, with exact totals.
 
 Users can **Confirm** or **Reject** a relation, or a component in the inspector. These attestations live in the local store, apart from the discovered graph and its revisions. They are keyed by view id, so they survive rescans. One whose subject disappears is listed under "No longer found", never dropped silently.
 
-Repository-specific configuration lives in the Archwise application store by default. `--print-workspace` prints a reviewed `archwise.workspace` file for the given roots, with paths relative to the current directory. It never writes a file: save it yourself in that directory, after reviewing it.
+Repository-specific configuration lives in the Archwise application store by default. `--print-workspace` prints a reviewed `archwise.workspace` file for the given roots, with paths relative to the current directory. It never writes a file: save it yourself in that directory, after reviewing it. Repositories are listed in the order the scan uses (by repository id), not necessarily the order you gave.
 
 ## Incremental rescans
 
