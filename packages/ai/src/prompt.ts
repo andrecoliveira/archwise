@@ -21,7 +21,7 @@ export const MAX_MESSAGE_LENGTH = 4000;
 export function buildRequest(
   context: string,
   message: string,
-  maxTokens = 1024,
+  maxTokens = 16_000,
 ): CompletionRequest {
   return {
     system: SYSTEM_PROMPT,

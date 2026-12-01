@@ -78,7 +78,7 @@ Pattern matching is defense in depth. It does not prove that text is free of sen
 
 ## Secret handling
 
-Archwise inventories the existence of sensitive configuration only when useful; it does not read `.env` values, private keys, credential directories, or known secret files by default. Provider credentials come from the process environment only (Phase 9); the OS credential store is deferred. The browser never receives a credential. Diagnostic bundles require preview and explicit export, with a second redaction pass.
+Archwise inventories the existence of sensitive configuration only when useful; it does not read `.env` values, private keys, credential directories, or known secret files by default. Provider credentials come from the process environment only (Phase 9): `ANTHROPIC_API_KEY`, or `ARCHWISE_AI_API_KEY` for an OpenAI-compatible endpoint. The OS credential store is deferred. The browser never receives a credential, and terminal notices name settings, never values. Diagnostic bundles require preview and explicit export, with a second redaction pass.
 
 ## Remote providers
 
@@ -87,7 +87,7 @@ Remote transmission is deny-by-default. Enabling a provider does not enable sour
 Implemented (Phase 9b): `/api/v1/ai/*` on the loopback server, behind the session capability, a same `Origin`, JSON and a 64 KiB body limit.
 - **Nothing is sent before all four checks pass.** `ask` refuses unless:
   - a provider is configured;
-  - AI is not disabled (`disable` in the Studio; the CLI's `--no-ai` arrives with the adapters in 9c);
+  - AI is not disabled (`disable` in the Studio, or `--no-ai` on the command line);
   - the request names a preview made in the last 10 minutes;
   - this process holds the user's consent for that provider and every data category in the preview.
 

@@ -172,4 +172,9 @@ Every endpoint requires the session and a same origin. Bodies are at most 64 KiB
 - **Code excerpts are never sent (decided in 9b).** The "code excerpts" opt-in is not offered at all, which is stricter than the spec's opt-in. Evidence *paths* are their own category.
 - **The server builds the graph and evidence paths itself.** The browser adds only the Sandbox, scenario results and the interview. The server bounds and redacts all of it.
 - **A model's proposals are shown one by one, and each is applied with its own Accept** as one Sandbox history step, so a single undo reverts it. A proposal that no longer applies to the current Sandbox is shown as "Does not apply".
+- **The Claude adapter uses the official `@anthropic-ai/sdk` (decided in 9c), not raw `fetch`.** The spec had said "no SDK". The SDK gives typed errors and stream events, and the coach doc already says provider packages own their SDKs. It lives only in its adapter package and is pinned to 1.9.0, the newest release at least two weeks old. Its dependencies are `standardwebhooks`, `json-schema-to-ts` and `@opentelemetry/api`, all permissive licences.
+- **Policy declines use server-side fallback** (`fallbacks: "default"`). A chain that still declines shows the fixed `declined` message.
+- **Answers request up to 16,000 tokens.** The server still caps what reaches the Studio at 65,536 characters.
+- **An unknown provider or malformed setting leaves AI unconfigured and starts the Studio anyway,** with a terminal notice that names the setting.
+- **There is no browser smoke with a live provider.** The panel, the routes and the adapters are covered by tests with fake providers and fake `fetch`.
 - **Three PRs:** 9a (the offline interviewer), 9b (contracts, server and Studio) and 9c (adapters and evaluation).
