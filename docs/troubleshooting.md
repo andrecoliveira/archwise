@@ -25,8 +25,8 @@ Each entry gives what you see, why it happens, and what to do. Archwise never pr
 
 | You see | Why | Do |
 |---|---|---|
-| Exit code 2: the store is from a newer Archwise | You ran an older version after a newer one | Upgrade, or use `--no-store`. Downgrading is covered in [operations](operations.md#upgrade-and-downgrade). |
-| Exit code 2: the data directory is not writable | Permissions, or the path is a file | Fix the permissions, or set `ARCHWISE_DATA_DIR` |
+| Exit code 2: the store is from a newer Archwise | You ran an older version after a newer one | Upgrade, or use `--no-store`. Downgrading is covered in [operations](operations.md#upgrade-and-downgrade). With `--watch`, the Studio starts without the store and prints the same message. |
+| Exit code 2: the data directory is not writable | Permissions, or the path is a file | Fix the permissions, or set `ARCHWISE_DATA_DIR`. With `--watch`, the Studio starts without the store and prints the same message. |
 | "The local store directory is inside the analyzed project; sessions are not saved in this run." | The data directory is inside the analyzed project | Set `ARCHWISE_DATA_DIR` outside the project |
 | "Not saved — the local store could not write…" | The disk is full, or another program holds the store | Free space, or close the other program. Your changes stay in the page and save on the next change. |
 | "This session was deleted elsewhere" | Another window deleted it | Reload |
@@ -40,7 +40,8 @@ Each entry gives what you see, why it happens, and what to do. Archwise never pr
 | No **AI assistant** in the Sandbox | No provider is configured | Set `ARCHWISE_AI_PROVIDER` and its variables ([AI coach](ai-coach.md#configuring-optional-ai)) |
 | `AI not configured: …` at start | A setting is missing or invalid; the message names which | Fix that setting and restart |
 | "The AI provider could not be reached" | The endpoint is down, or a proxy blocks it | Check the endpoint. Behind a proxy, set `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`. |
-| "Preview the context again" | The preview is more than 10 minutes old, or AI was turned off | Preview again |
+| "Preview the context again" | The preview is missing or more than 10 minutes old | Preview again |
+| "AI is turned off for this session." | **Turn off AI for this session** was used, or Archwise started with `--no-ai` | Restart `archwise --serve` without `--no-ai` |
 | "Nothing was sent: this request needs your consent…" | Consent does not cover every kind of data in the preview | Tick the consent box for this preview |
 
 ## Still stuck

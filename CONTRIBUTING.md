@@ -1,6 +1,6 @@
 # Contributing to Archwise
 
-Archwise is preparing its open-source foundation under [Apache-2.0](LICENSE). The repository is public and contains specifications, governance, core graph contracts and a local Alpha Studio that runs from source (see the [Alpha testing guide](docs/alpha-testing.md)); no installable release is available yet. Contributions use the Developer Certificate of Origin (DCO). Report vulnerabilities through the [private security process](SECURITY.md). Everyone participating follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Archwise is preparing its open-source foundation under [Apache-2.0](LICENSE). The repository is public and holds the complete 1.0 release candidate: a CLI, a local Studio and the signed release pipeline (see the [contributor quick start](docs/development/quick-start.md) and [governance](GOVERNANCE.md)). The npm package is published once the owner completes the [release steps](docs/releasing.md). Contributions use the Developer Certificate of Origin (DCO). Report vulnerabilities through the [private security process](SECURITY.md). Everyone participating follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Contribution certification
 

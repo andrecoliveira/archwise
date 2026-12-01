@@ -17,7 +17,7 @@ The Studio opens in your browser through a one-time local link. Stop it with Ctr
 |---|---|
 | `archwise --serve --path DIR` | Open the Studio for one repository |
 | `archwise --serve --repo A --repo B` | Several repositories as one workspace |
-| `archwise --serve --workspace FILE` | Repositories listed in a reviewed `archwise.workspace` file (`--print-workspace` writes one) |
+| `archwise --serve --workspace FILE` | Repositories listed in a reviewed `archwise.workspace` file (`--print-workspace` prints one for you to review and save) |
 | `archwise --serve --watch` | Keep the Studio current while you edit: it rescans on file and branch changes |
 | `archwise --serve --resume latest` | Continue your newest saved session |
 | `archwise --sessions` | List the saved sessions for this project |
@@ -55,7 +55,7 @@ Mark each input as measured, estimated or assumed. Every result says what it res
 
 ## Practise: the offline interviewer
 
-**Interview practice** asks one system-design question at a time:
+**Interview practice** asks one system-design question at a time (the reviewer mode only reviews):
 - **Mode.** Interviewer, coach or reviewer, at three difficulties.
 - **Hints.** Up to three per question.
 - **Questions about your project.** Many cite what prompted them, such as "single point of failure Orders API".

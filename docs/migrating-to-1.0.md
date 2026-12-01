@@ -9,7 +9,7 @@ For anyone who ran Archwise from a repository build during the alpha and release
 ## Your data
 
 - **The local store** upgrades on first open, after a backup: schema 1–3 to 4, adding attestations. Nothing you saved is lost. The backup sits beside the store as `archwise.db.backup-v<old>-<time>`, and the three newest are kept. Details: [operations](operations.md#upgrade-and-downgrade).
-- **Sessions.** Earlier sessions resume. A project whose analyzers find more than before records one new revision, and a resumed session says "architecture changed" once.
+- **Sessions.** Earlier sessions resume. A project whose analyzers find more than before records one new revision, and a resumed session shows the "Architecture changed" notice until you rebase it or start a new session.
 - **Sandbox exports.**
   - Version 1 files (before the Phase 7 history) still import, as a one-step history.
   - Version 2 files carry a checksum. A file edited after export is refused.

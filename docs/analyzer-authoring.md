@@ -23,7 +23,7 @@ export interface Analyzer {
 
 - **`descriptor`:**
   - `id` (kebab-case, unique) and `version` (semver, recorded in evidence and the analysis cache);
-  - `inputs`: the file names, where one `*` matches one or more characters, and the extensions it reads. Optionally, `source: true` for code, which is charged to the separate source budget; `exclude` names or directories; and `contentMarkers` that every input must start a line with, such as `apiVersion:`;
+  - `inputs`: the file names, where one `*` matches one or more characters, and the extensions it reads. Optionally, `source: true` for code, which is charged to the separate source budget; `exclude` names or directories; and `contentMarkers`: a matched file is an input only when each marker starts one of its lines, such as `apiVersion:` and `kind:`;
   - `budget`: `{ timeMs, maxFiles }`.
 - **`input`:**
   - the repository id and label;

@@ -8,7 +8,7 @@ Do not post vulnerability details or secrets in issues or pull requests. Include
 
 ## Supported versions
 
-No application release exists yet. Maintainers assess reports against the current main branch and active development PRs. A supported-release matrix will be published before the first release.
+Security fixes go to the newest minor release, and to the previous minor for three months after the next one ships ([governance](GOVERNANCE.md#support-windows)). Until the first release, reports are assessed against the `main` branch.
 
 ## Handling reports
 

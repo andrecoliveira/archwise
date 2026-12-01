@@ -2,7 +2,7 @@
 
 From a clean machine to a merged pull request.
 
-1. **Tools.** Node.js 26 (or 24), plus pnpm 10.34.9, through `corepack enable` or `npm i -g pnpm@10.34.9`.
+1. **Tools.** Node.js 26 (or 24), plus pnpm 10.34.9: `npm i -g pnpm@10.34.9`. Corepack also works, but Node 26 no longer bundles it; install it first with `npm i -g corepack`.
 2. **Get the code.** Clone it, then `pnpm install --frozen-lockfile --ignore-scripts`.
 3. **Check everything.** `pnpm check` runs format, build, lint, typecheck, the boundary rules, the unit tests and the integration tests. It must pass before you change anything.
 4. **Run it.** `pnpm build`, then `node apps/cli/dist/bin.js --serve --path <a project>`.

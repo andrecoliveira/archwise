@@ -7,7 +7,7 @@ Archwise is an Apache-2.0 open-source project. This document says how it is run 
 - **Maintainers** review and merge pull requests, cut releases, triage issues and handle security reports. The current maintainer is the repository owner.
 - **Contributors** are anyone who opens an issue or a pull request. Contributions follow [CONTRIBUTING](CONTRIBUTING.md), including the DCO sign-off, and the [Code of Conduct](CODE_OF_CONDUCT.md).
 - **Becoming a maintainer.** After a sustained record of reviewed contributions, a maintainer may invite a contributor. Maintainers who step back keep their credit and lose merge rights.
-- **Rotation.** With more than one maintainer, a weekly "first responder" rota triages new issues and pull requests. Any maintainer can cut a release; one other maintainer approves the `release` environment.
+- **Rotation.** With more than one maintainer, a weekly "first responder" rota triages new issues and pull requests. Any maintainer can cut a release.
 
 ## Triage
 
@@ -23,7 +23,7 @@ Archwise is an Apache-2.0 open-source project. This document says how it is run 
 ## Releases
 
 - **Cadence.** A **minor release about every six weeks**, when there is user-visible change. **Patch releases** go out as needed, and security fixes as soon as they are ready.
-- **Procedure.** Releases come only from the signed release workflow ([releasing](docs/releasing.md)), on a `v*` tag, after the owner approves the `release` environment.
+- **Procedure.** Releases come only from the signed release workflow ([releasing](docs/releasing.md)), on a `v*` tag. The owner approves the `release` environment; once there are several maintainers, a maintainer other than the one who tagged may approve.
 - **Versions.** Semantic versioning. Breaking changes to the [frozen contracts](docs/compatibility.md) need a major version, under the deprecation policy there.
 
 ## Support windows
