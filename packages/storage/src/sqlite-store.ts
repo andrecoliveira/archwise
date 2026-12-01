@@ -238,7 +238,11 @@ export async function openStore(
       pruneBackups(dataDir);
     }
     migrate(db, migrations, now());
-    retryBusy(() => db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON'));
+    // A store already in WAL needs no switch, so a second handle never asks for that lock.
+    const mode = (db.prepare('PRAGMA journal_mode').get() as { journal_mode?: string } | undefined)
+      ?.journal_mode;
+    if (mode !== 'wal') retryBusy(() => db.exec('PRAGMA journal_mode = WAL'));
+    db.exec('PRAGMA foreign_keys = ON');
   } catch (error) {
     db.close();
     if (errcodeOf(error) === READONLY_CODE) throw new StoreUnavailableError('unwritable');
