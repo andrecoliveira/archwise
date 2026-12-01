@@ -620,9 +620,7 @@ try {
   await scanPanel.getByText('web: 1 manifest').waitFor();
   await multiPage.locator('.revision-chip > summary').click();
   // Phase 6c: the dependency between the two repositories is listed, with why it is held.
-  await multiPage
-    .getByText('Across repositories · 1 relation, 0 ambiguous, 0 unresolved')
-    .click();
+  await multiPage.getByText('Across repositories · 1 relation, 0 ambiguous, 0 unresolved').click();
   const crossPanel = multiPage.getByRole('region', { name: 'Relations across repositories' });
   await crossPanel.getByText('@smoke/web → @smoke/api').waitFor();
   await crossPanel.getByText('Confirmed: evidence names both ends').waitFor();
