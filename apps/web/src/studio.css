@@ -1856,3 +1856,82 @@ aside {
   gap: 6px;
   align-items: center;
 }
+
+/* Sandbox proposal states (Phase 7b): a text tag first, then a line style; never colour alone. */
+.sandbox-tag {
+  align-self: flex-start;
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid var(--ink-2);
+  border-radius: 6px;
+  padding: 0 6px;
+  color: var(--ink);
+}
+.discovered-node.sandbox-removed,
+.iso-node.sandbox-removed {
+  opacity: 0.5;
+}
+.discovered-node.sandbox-removed .discovered-label,
+.iso-node.sandbox-removed .iso-pill strong {
+  text-decoration: line-through;
+}
+.relation-group.sandbox-removed .relation {
+  opacity: 0.4;
+  stroke-dasharray: 1 7;
+}
+.proposal-panel,
+.notes-panel,
+.sandbox-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 16px 8px;
+}
+.notes-panel,
+.sandbox-legend {
+  display: block;
+}
+.notes-panel ul,
+.sandbox-legend ul {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+.notes-panel li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+.note-kind,
+.legend-tag {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid var(--ink-2);
+  border-radius: 6px;
+  padding: 0 6px;
+}
+.legend-swatch {
+  display: inline-block;
+  width: 22px;
+  height: 0;
+  border-top: 2px solid var(--ink);
+  vertical-align: middle;
+}
+.legend-swatch.dashed {
+  border-top-style: dashed;
+}
+.legend-swatch.dotted,
+.legend-swatch.removed {
+  border-top-style: dotted;
+}
+.legend-swatch.removed {
+  opacity: 0.4;
+}
+/* Proposed in this Sandbox: a dotted outline beside the "Proposed" tag. */
+.archwise-node.proposed-card {
+  border-style: dotted;
+}

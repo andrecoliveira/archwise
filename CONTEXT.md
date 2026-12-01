@@ -130,6 +130,10 @@ _Avoid_: Deep scan, full rebuild
 The Sandbox's ordered list of validated operations, grouped into steps. The Sandbox shown is always its replay up to the current step, so undo and redo move that step and never edit the past. The discovered graph is never touched.
 _Avoid_: Changelog, journal
 
+**Proposal state**:
+How the Sandbox shows an element: discovered, inferred, confirmed by you, proposed, renamed in Sandbox, or removed in Sandbox. Each state has a text tag or a line style, never colour alone. Only the Sandbox shows renamed and removed; the real graph never has them.
+_Avoid_: Status, diff state
+
 **Checkpoint**:
 A named step of the operation log that the user can return to.
 _Avoid_: Snapshot (an A/B **snapshot** stores simulation results), save point

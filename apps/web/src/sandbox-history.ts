@@ -142,7 +142,8 @@ export type RecordOutcome =
   | { readonly ok: false; readonly message: string };
 
 const REFUSALS: Readonly<Record<string, string>> = {
-  'invalid-label': 'A name needs 1 to 80 characters, without control characters.',
+  'invalid-label':
+    'Use 1 to 80 characters for a proposed name (256 when renaming a discovered component, 1,000 for a note), without control characters.',
   'secret-pattern': 'That text looks like a credential, so it was not saved.',
   limit: 'The Sandbox is at its size limit (100 components, 300 connections).',
 };
@@ -170,7 +171,27 @@ export function record(
         note.target === null || !note.target.startsWith('sandbox-') || kept.has(note.target),
     ),
   };
-  const operations = diffStates(current, next);
+  return appendEdit(history, base, current, diffStates(current, next));
+}
+
+/**
+ * Applies operations the user chose directly (mark removed, rename, annotate: Phase 7b) as one
+ * edit, with the same validation and compaction as a canvas change.
+ */
+export function applyOperations(
+  history: SandboxHistory,
+  base: SandboxBase,
+  operations: readonly SandboxOperation[],
+): RecordOutcome {
+  return appendEdit(history, base, currentState(history, base), operations);
+}
+
+function appendEdit(
+  history: SandboxHistory,
+  base: SandboxBase,
+  current: SandboxState,
+  operations: readonly SandboxOperation[],
+): RecordOutcome {
   if (operations.length === 0) return { ok: true, history, compacted: false };
   let probe = current;
   for (const operation of operations) {

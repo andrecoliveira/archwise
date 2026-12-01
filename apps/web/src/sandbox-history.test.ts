@@ -147,7 +147,7 @@ test('a change the log refuses is reported and never stored', () => {
   const history = step(emptyHistory(SIG), ['Api']);
   const outcome = record(history, base, stateFromDocument(doc([''])));
   expect(outcome.ok).toBe(false);
-  expect(!outcome.ok && outcome.message).toMatch(/1 to 80 characters/);
+  expect(!outcome.ok && outcome.message).toMatch(/1 to 80 characters for a proposed name/);
   const secret = record(history, base, stateFromDocument(doc([`ghp_${'a'.repeat(36)}`])));
   expect(secret.ok).toBe(false);
   expect(labels(history)).toEqual(['Api']);
@@ -215,4 +215,21 @@ test('a preset-less node never records a spurious preset change', () => {
     stateFromDocument({ ...withEmpty, nodes: [{ ...withEmpty.nodes[0]!, preset: '' }] }),
   );
   expect(outcome.ok && outcome.history).toBe(history);
+});
+
+test('operations chosen directly are one validated step, undone like any other', async () => {
+  const { applyOperations } = await import('./sandbox-history.js');
+  const start = step(emptyHistory(SIG), ['Api']);
+  const outcome = applyOperations(start, base, [
+    { op: 'mark-removed', subject: 'node', id: 'package:api' },
+    { op: 'annotate', id: 'note-1', target: 'package:api', kind: 'risk', text: 'Owned by billing' },
+  ]);
+  if (!outcome.ok) throw new Error(outcome.message);
+  expect(outcome.history.edits).toHaveLength(2);
+  expect(currentState(outcome.history, base).removed.nodes).toEqual(['package:api']);
+  expect(currentState(undo(outcome.history), base).removed.nodes).toEqual([]);
+  const refused = applyOperations(start, base, [
+    { op: 'mark-removed', subject: 'node', id: 'package:gone' },
+  ]);
+  expect(refused.ok).toBe(false);
 });
