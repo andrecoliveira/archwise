@@ -30,10 +30,11 @@ The local SQLite store ([ADR 0006](decisions/0006-local-store-node-sqlite.md)) l
 - the closed list of Compose configuration values, masked (see below);
 - what source files state, with file and line: routes, environment variable **names**, outbound call targets, queue topic names and job schedules, masked (see below);
 - deployments: Dockerfile base images and exposed ports, and Kubernetes workload names, images, replicas, ports and CronJob schedules, with images masked;
+- attestations: view ids, a verdict and the user's optional note (at most 500 characters, refused when it matches a secret pattern);
 - the analyzer cache: each analysis's last complete output, which holds the same facts as above (paths, names, masked values) and one sha256 digest of its inputs, never file text;
 - Sandbox documents.
 
-It never contains source file contents, environment variable values or commands. It is not synchronized or exported, and the API never returns root paths. Session routes require the local session capability. Mutations also require a same-origin `Origin` header, a JSON content type and a body under 300,000 bytes. The watch-mode controls (`/api/v1/watch`, `/api/v1/rescan`) take the same checks with a 1 KiB limit. They can pause watching or start a scan of the roots given on the command line; they never accept a path. File watching only triggers rescans: the watcher reads no file. Branch detection reads `.git/HEAD` (under 1 KiB, never through a symlink) and never runs `git`. Users can delete the directory to remove all stored data.
+It never contains source file contents, environment variable values or commands. It is not synchronized or exported, and the API never returns root paths. Session routes require the local session capability. Mutations also require a same-origin `Origin` header, a JSON content type and a body under 300,000 bytes. The watch-mode controls (`/api/v1/watch`, `/api/v1/rescan`) take the same checks with a 1 KiB limit. Attestation changes (`PUT`/`DELETE /api/v1/attestations/{node|edge}/{id}`) need the same origin, and `PUT` a JSON body of at most 4 KiB. They can pause watching or start a scan of the roots given on the command line; they never accept a path. File watching only triggers rescans: the watcher reads no file. Branch detection reads `.git/HEAD` (under 1 KiB, never through a symlink) and never runs `git`. Users can delete the directory to remove all stored data.
 
 ## Safe scanning
 

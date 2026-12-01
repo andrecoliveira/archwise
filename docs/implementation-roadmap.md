@@ -34,9 +34,9 @@ Finalization does not mean development stops. It establishes a reliable open-sou
 
 ## Current state
 
-Snapshot as of 2026-11-30, after PRs #5 to #26: Phases 0 to 5 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
+Snapshot as of 2026-11-30, after PRs #5 to #29: Phases 0 to 6 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
 
-**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 is in progress ([spec](superpowers/specs/2026-11-30-incremental-multi-repo-design.md)). PR 6a added the analyzer cache (store schema 3) and child revisions with change summaries. PR 6b added `--watch`: a debounced watcher, recovery from lost events and branch switches through consistency scans, and pause, resume and clean rescans in the Studio.
+**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 completed with incremental rescans, watch mode and relations across repositories with user attestations (PRs #27–#29). Phase 7 is next.
 
 | Phase | State on `main` | What is missing for the exit gate |
 |---|---|---|
@@ -46,7 +46,7 @@ Snapshot as of 2026-11-30, after PRs #5 to #26: Phases 0 to 5 and the three Stud
 | 3 | Complete (2026-11-22) | — |
 | 4 | Complete (2026-11-30) | — |
 | 5 | Complete (2026-11-30) | — |
-| 6 | In progress: analyzer cache, child revisions (6a), watch mode and branch recovery (6b) | Cross-repository statuses, attestations and workspace export (6c) |
+| 6 | Complete (2026-11-30) | — |
 | 7 | Alpha only: Sandbox JSON v1 snapshots autosaved per session | Revision-based operation log, undo/redo, rebase, checksummed exports |
 | 8 | Alpha only: deterministic capacity simulation with replicas and A/B | Latency, availability, retries, queues, cost, seeds, scenario templates |
 | 9 | Alpha only: offline coach questions | Question packs and rubric, provider interface, consent flow |
@@ -215,7 +215,7 @@ Exit-gate evidence:
 
 | Exit criterion | Evidence |
 |---|---|
-| Default scan performs no project execution, network access, or writes inside roots | `@archwise/discovery` imports only `node:fs`, `node:path` and `node:crypto` among Node built-ins, and the boundary rule `discovery-inward-only` keeps app code out of it; `scripts/tests/session-store-integration.test.mjs` proves fixtures byte-identical, including file modification times: a single root after `--serve`, `--sessions`, `--json` and `--graph`, and two roots after `--sessions`, `--json` and `--graph` |
+| Default scan performs no project execution, network access, or writes inside roots | `@archwise/discovery` imports only `node:fs`, `node:path`, `node:crypto` and `node:buffer` among Node built-ins (Phase 6 adds read-only `fs.watch` and a `.git/HEAD` read), and the boundary rule `discovery-inward-only` keeps app code out of it; `scripts/tests/session-store-integration.test.mjs` proves fixtures byte-identical, including file modification times: a single root after `--serve`, `--sessions`, `--json` and `--graph`, and two roots after `--sessions`, `--json` and `--graph` |
 | Every skipped path has a reason category | `packages/discovery/tests/walker.test.ts` asserts the reason of each skipped fixture path, including budgets, nested repositories, overlapping roots and repositories a budget left unscanned |
 | Inventory results are deterministic for unchanged files and analyzer versions | The determinism test in `walker.test.ts`, and `apps/cli/tests/compat.test.ts`, which pins single-root view, revision and evidence IDs to the pre-Phase-3 baseline, also with a submodule |
 | CLI errors are actionable and stable enough for documentation | Every root and workspace-file message is listed in [Discovery](discovery.md#safe-inventory) and asserted in `apps/cli/tests/` and `scripts/tests/cli-smoke.test.mjs` |
@@ -385,6 +385,28 @@ Open the discovered architecture automatically in a safe, accessible local brows
 ---
 
 ## Phase 6 — Incremental rescans and multi-repository resolution
+
+Status: complete (2026-11-30, PRs #27, #28 and #29; [spec](superpowers/specs/2026-11-30-incremental-multi-repo-design.md), [plan](superpowers/plans/2026-11-30-phase6.md)).
+- **PR 6a.** The analyzer cache (store schema 3), with child revisions that record which analyses reran and what changed. The Studio tags changed components.
+- **PR 6b.** `--watch`:
+  - debounced rescans that never overlap;
+  - lost-event and branch-switch recovery through consistency scans;
+  - pause, resume and clean rescans in the Studio;
+  - branches read from `.git/HEAD`.
+- **PR 6c.** Relations across repositories:
+  - calls with a declared host or env name resolve across roots;
+  - the "Across repositories" panel gives each relation's status and reasons, plus ambiguous and unresolved references and shared topic names;
+  - user attestations live apart from the graph (store schema 4), with Confirm, Reject and orphan listing;
+  - `--print-workspace`.
+
+Exit-gate evidence:
+
+| Exit criterion | Evidence |
+|---|---|
+| A one-file change reruns only affected analyzers and produces a traceable child revision | `apps/cli/tests/incremental.test.ts`: a real scan with the store; editing one `.ts` file reruns only `repo-root:ts-source`; the new revision's parent is the first one and `changes` names the changed component; an unchanged rescan reuses the revision |
+| Watch overflow and branch switches recover through a consistency scan | `apps/cli/tests/rescan-scheduler.test.ts` (an overflow or a HEAD event rescans at once), `apps/cli/tests/watch-mode.test.ts` (a watcher error restarts and rescans, a second one stops watching with rescans left; a branch switch stays stale until its own rescan), `packages/discovery/tests/watch.test.ts`, and the browser smoke's live edit, pause and resume. Every rescan walks the roots in full with content-keyed reuse |
+| Multi-repo relations expose why they are confirmed, inferred, ambiguous, or unresolved | `apps/cli/tests/cross-repository.test.ts` (each status with its reasons, ambiguous candidates, unresolved calls, shared topics, caps), the attestation tests in `packages/application/tests/session-service.test.ts`, the store contract and `apps/cli/tests/session-api.test.ts`, and the panel test `apps/web/src/CrossRepositoryPanel.test.ts` |
+| Cache invalidation tests cover analyzer and schema upgrades | `apps/cli/tests/incremental.test.ts` (a bumped analyzer version reruns only that analyzer; a bumped cache format reruns everything) and `packages/application/tests/analysis-cache.test.ts` (version, format, descriptor, packages, repository label) |
 
 ### Goal
 

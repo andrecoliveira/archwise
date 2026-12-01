@@ -618,6 +618,19 @@ try {
   const scanPanel = multiPage.getByRole('group', { name: 'Scan details' });
   await scanPanel.getByText('api: 1 manifest').waitFor();
   await scanPanel.getByText('web: 1 manifest').waitFor();
+  await multiPage.locator('.revision-chip > summary').click();
+  // Phase 6c: the dependency between the two repositories is listed, with why it is held.
+  await multiPage
+    .getByText('Across repositories · 1 relation, 0 ambiguous, 0 unresolved')
+    .click();
+  const crossPanel = multiPage.getByRole('region', { name: 'Relations across repositories' });
+  await crossPanel.getByText('@smoke/web → @smoke/api').waitFor();
+  await crossPanel.getByText('Confirmed: evidence names both ends').waitFor();
+  assert.equal(
+    await crossPanel.getByRole('button', { name: 'Confirm' }).count(),
+    0,
+    'Without the store, attestations cannot be made',
+  );
   // Libraries only: the Studio says so and opens on All packages.
   await multiPage.getByText('No frontends, services or infrastructure were recognized').waitFor();
 
@@ -1364,7 +1377,7 @@ try {
 
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');
   console.log(
-    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, watch mode (live edit, pause, resume) and no remote requests.',
+    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
   );
 } finally {
   await browser?.close();

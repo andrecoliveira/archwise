@@ -173,68 +173,73 @@ The interface has a memory adapter and a SQLite adapter (migration 3, table `ana
 
 ## 8. Cross-repository relations (PR 6c)
 
-**Which relations.** A relation is cross-repository when its two ends belong to different repositories of a multi-root workspace. Resolution already spans roots:
+**Which relations.** A relation is cross-repository when its two ends belong to different repositories of a multi-root workspace.
 
-- package names to manifests;
-- calls by host, env name and route;
-- topics by name;
-- images to packages and Compose services.
+**What resolves across roots.** Before 6c, only package names resolved across roots; calls and topics stayed within their own root. 6c adds:
 
-Phase 6 makes that visible.
+- **Calls with a declared target.** A call with a host literal or an env name that has no candidate in its own root is resolved against the other roots. One match draws an `inferred` `calls` edge, and several are ambiguous. A relative URL is same-origin, so it never resolves into another repository, and a match in the caller's own root always wins.
+- **Topics.** A topic stays one node per root, because each root's evidence and excerpts belong to its own node. A name used in several repositories is listed in `sharedTopics`.
+- **Images.** Images are not linked across roots in Phase 6.
 
-**Status of each cross-repository edge.** Each one gets a `resolution`:
+**Status of each cross-repository edge.**
 
-- `confirmed` when the user confirmed it (§9), or when its confidence is observed (the evidence names both ends);
-- `inferred` when its confidence is inferred, with the edge's reason codes as the why;
-- `ambiguous` for the candidates of an ambiguity diagnostic (`ambiguous-call`, `ambiguous-package-name`, `ambiguous-k8s-workload`). These are listed, not drawn.
+- `confirmed` when its confidence is observed (the evidence names both ends);
+- `inferred` when its confidence is inferred, with the edge's reason codes as the why.
 
-**Unresolved references.** These are outbound calls whose host or env name matches no service, dependencies on names that no root's manifest declares, and images with no package. They list as `unresolved`, by repository, with a reason code:
+The user's own verdict (§9) is shown beside the status and never replaces it.
 
-- `no-matching-service`;
-- `not-in-workspace`;
-- `no-matching-package`.
+**Ambiguous and unresolved references.**
 
-Externals stay externals: a dependency on `express` is not unresolved.
+- `ambiguous` lists ambiguous calls (`ambiguous-call`, with the masked target and the candidate labels) and ambiguous package names (`ambiguous-package-name`). They are listed, not drawn.
+- `unresolved` lists outbound calls that match no service (`no-matching-service`).
+- A dependency on a name no root declares stays an external, such as `express`, and is not listed.
 
 **The data.** `ArchitectureGraph` gains `crossRepository`, present only for multi-root workspaces:
 
 ```ts
 {
   relations: { edgeId; status: 'confirmed' | 'inferred'; reasons }[];
-  ambiguous: { sourceId; candidates: string[]; code }[];
-  unresolved: { sourceId; kind: 'call' | 'dependency' | 'image'; target: string; code }[];
+  ambiguous: { sourceId: string | null; reference; candidates: string[]; code }[];
+  unresolved: { sourceId; kind: 'call'; target; code: 'no-matching-service' }[];
+  sharedTopics: { technology; name; topicIds: string[] }[];
+  totals: { relations; ambiguous; unresolved; sharedTopics };
 }
 ```
 
-Lists are capped at 500 each, with totals. The view document version stays at 2, because the field is additive and optional.
+Lists are capped at 500 each, with exact totals. The view document version stays at 2, because the field is additive and optional. A multi-root workspace records one new revision after the upgrade, because its view changes.
 
-**Studio.** A "Across repositories" panel opens from the counter bar. It groups relations by status and explains each with the reason sentences of the reason catalog. In the inspector, a cross-repository relation reads "shop → billing (across repositories)".
+**Studio.** An **Across repositories** panel opens above the canvas in Explore. It lists:
+- relations, with their status, reasons and verdict;
+- ambiguous and unresolved references, saying why nothing is drawn;
+- shared topics;
+- attestations whose subject is no longer found.
 
 ## 9. Attestations (PR 6c)
 
-**What an attestation is.** A user statement about one discovered subject: `confirmed` or `rejected`, with an optional note of at most 500 characters. A note that matches a secret pattern is refused (422). Attestations never change the discovered graph or its revisions.
+**What an attestation is.** A user statement about one discovered subject: `confirmed` or `rejected`, with an optional note. A note has at most 500 characters and no control characters; one that matches a secret pattern is refused (422). Attestations never change the discovered graph or its revisions.
 
 **Storage.** Migration 4 adds the table `attestations`:
 
-- columns `id`, `workspace_id`, `subject_kind` (`edge` or `node`), `subject_id` (the view id), `verdict`, `note`, `created_at` and `updated_at`;
-- the pair `(workspace_id, subject_kind, subject_id)` is unique.
+- columns `workspace_id`, `subject_kind` (`edge` or `node`), `subject_id` (the view id), `verdict`, `note`, `created_at` and `updated_at`;
+- the key is `(workspace_id, subject_kind, subject_id)`.
 
 View ids derive from evidence-stable node ids, so attestations survive rescans.
 
-**API.** All endpoints need the session and a same origin:
+**API.** All endpoints need the session:
 
 - `GET /api/v1/attestations`;
-- `PUT /api/v1/attestations/{kind}/{id}` with `{verdict, note?}`, returning 200 with the attestation;
-- `DELETE` of the same path, returning 204;
+- `PUT /api/v1/attestations/{kind}/{id}` with `{verdict, note?}`, returning 200 with the attestation (same origin, JSON, at most 4 KiB);
+- `DELETE` of the same path (same origin), returning 204, or 404 when there was none;
 - a subject id is at most 512 bytes, URL-encoded.
 
 With `--no-store`, the endpoints return 503 and the Studio hides the controls.
 
 **Studio.**
 
-- The inspector shows "Confirm" and "Reject" for edges and nodes, and "Confirmed by you" or "Rejected by you".
-- A rejected edge draws dimmed and dashed, and is excluded from simulation inputs.
-- The "Across repositories" panel lists attestations whose subject is no longer found, with a remove action.
+- **Components:** the inspector shows Confirm, Reject and Clear, and "Confirmed by you" or "Rejected by you".
+- **Cross-repository relations:** the panel offers the same controls.
+- A rejected component or relation is drawn faded; a relation is also dashed. Simulation inputs are unchanged in Phase 6.
+- Attestations whose subject is no longer found are listed with a Remove action.
 
 ## 10. Workspace file export (PR 6c)
 
@@ -337,4 +342,8 @@ Docs move with each PR: `architecture.md`, `security.md` (cache contents, new en
   - A stored one is resumed, and keeps its base. So after a saved Sandbox, Explore shows that base with the existing "Architecture changed since this session started" notice and its "Start a new session on the current graph" action, until Phase 7 adds rebasing.
 - **`--fresh --watch` reanalyzes everything on the first scan only;** Clean rescan asks for it again.
 - **A rescan that cannot be recorded keeps serving the previous session service.**
+- **Cross-root calls use only declared targets (host, env name).** Relative URLs stay same-origin (decided during 6c, when it turned out calls had resolved per root only).
+- **Topics are listed as shared, not merged across roots,** because evidence and excerpts are per repository. Images are not linked across roots in Phase 6.
+- **Unresolved references are calls only;** unknown dependency names stay externals.
+- **Attestations mark the graph and leave simulation inputs unchanged.** Relations are attested in the Across repositories panel, and components in the inspector.
 - **Three PRs.**

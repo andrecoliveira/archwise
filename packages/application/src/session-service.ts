@@ -34,11 +34,7 @@ export interface SessionDetail extends SessionSummary {
 }
 
 export type ServiceError =
-  | 'not-found'
-  | 'too-large'
-  | 'invalid-sandbox'
-  | 'invalid-label'
-  | 'invalid-attestation';
+  'not-found' | 'too-large' | 'invalid-sandbox' | 'invalid-label' | 'invalid-attestation';
 
 /** Limits of an attestation (spec 2026-11-30 §9). */
 export const MAX_ATTESTATION_SUBJECT_BYTES = 512;

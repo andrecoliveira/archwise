@@ -263,9 +263,25 @@ No stage runs package-manager scripts, imports application modules, starts conta
 
 ## Cross-repository resolution
 
-Relations use declared identifiers first: package coordinates, service names, image names, API schemas, event topics, Terraform outputs, and workspace-manifest hints. Heuristics may correlate endpoints or names only when labeled inferred and assigned lower confidence. Unresolved candidates remain visible so users can confirm or reject them in local metadata.
+**Implemented (Phase 6c).** In a multi-root workspace, relations use declared identifiers across roots:
 
-Repository-specific configuration lives in the Archwise application store by default. A shareable `archwise.workspace.json` may be exported deliberately, but Archwise never creates it inside a repository during inspection.
+- **Package names.** A dependency resolves to the manifest that declares the name, in any root.
+- **Calls with a declared target.** A call with a host literal or an env name that matches nothing in its own repository is resolved against the other repositories (`inferred`). A relative URL is same-origin, so it never resolves into another repository. A match in the caller's own repository always wins.
+- **Topics.** Topic names stay one node per repository, because each repository's evidence belongs to its own node. The same name in several repositories is listed as a shared topic.
+
+API schemas and Terraform outputs need analyzers that do not exist yet; they are planned for a post-1.0 analyzer pack.
+
+The view graph's `crossRepository` summary, shown in the Studio's **Across repositories** panel, explains each relation:
+- **confirmed:** evidence names both ends;
+- **inferred:** a rule matched declared names, and the panel gives its reasons;
+- **ambiguous:** several candidates match, so nothing is drawn;
+- **unresolved:** the reference matches no service.
+
+Each list is capped at 500 items, with exact totals.
+
+Users can **Confirm** or **Reject** a relation, or a component in the inspector. These attestations live in the local store, apart from the discovered graph and its revisions. They are keyed by view id, so they survive rescans. One whose subject disappears is listed under "No longer found", never dropped silently.
+
+Repository-specific configuration lives in the Archwise application store by default. `--print-workspace` prints a reviewed `archwise.workspace` file for the given roots, with paths relative to the current directory. It never writes a file: save it yourself in that directory, after reviewing it.
 
 ## Incremental rescans
 

@@ -360,7 +360,6 @@
       const raw: unknown = await response.json();
       const payload = upgradeGraph(raw);
       crossRepository = crossRepositoryOf(raw);
-      void loadAttestations();
       if (payload === null) throw new Error('Unsupported graph format.');
       void loadScan(signal);
       void fetchChanges(signal, live ? loadedNumber : undefined).then((next) => {
@@ -388,6 +387,9 @@
         initialDocument = detail?.sandbox ?? null;
         sessionId = current.ok ? current.value.id : null;
         storeEnabled = current.ok && current.value.storeEnabled;
+        // Attestations live in the store; without it there are none to ask for.
+        if (storeEnabled) void loadAttestations();
+        else attestations = new Map();
         setupAutosave(sessionId, storeEnabled);
         workspaceKey += 1;
         loading = false;

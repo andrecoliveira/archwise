@@ -32,8 +32,10 @@
   const label = (id: string | null): string => (id === null ? 'A package name' : (labels.get(id) ?? id));
   const more = (shown: number, total: number): string | null =>
     total > shown ? `and ${(total - shown).toLocaleString('en-US')} more` : null;
+  const count = (n: number, one: string, many: string): string =>
+    `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
   const heading = $derived(
-    `Across repositories · ${summary.totals.relations} relations, ${summary.totals.ambiguous} ambiguous, ${summary.totals.unresolved} unresolved`,
+    `Across repositories · ${count(summary.totals.relations, 'relation', 'relations')}, ${summary.totals.ambiguous} ambiguous, ${summary.totals.unresolved} unresolved`,
   );
 </script>
 
