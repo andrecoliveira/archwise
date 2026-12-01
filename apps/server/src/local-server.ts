@@ -69,6 +69,31 @@ function equalSecret(value: string | undefined, secret: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * A store that cannot write (a full disk, a lock held too long, a failing device) answers 503
+ * with a stable code, never a generic 500. Nothing is lost: the Studio keeps the change and
+ * saves it on the next one (Phase 10b). No error text is sent: it can name paths.
+ */
+export async function storeGuarded(res: ServerResponse, run: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch (error) {
+    // Only the store's own failures; a programming error still surfaces as a 500.
+    if (!isStoreError(error)) throw error;
+    const code = (error as { errcode?: unknown }).errcode;
+    process.stderr.write(
+      `Local store write failed (SQLite code ${typeof code === 'number' ? code : 'unknown'}).\n`,
+    );
+    if (!res.headersSent) json(res, 503, { error: 'store-unavailable' });
+    else res.end();
+  }
+}
+
+/** node:sqlite reports every database failure (full, busy, locked, I/O) with this code. */
+function isStoreError(error: unknown): boolean {
+  return error instanceof Error && (error as { code?: unknown }).code === 'ERR_SQLITE_ERROR';
+}
+
 function securityHeaders(res: ServerResponse): void {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -340,10 +365,12 @@ export async function startStudioServer(
         return;
       }
       if (attestationRoute) {
-        await handleAttestationRoute(req, res, url.pathname, {
-          sessions: feed.state().sessions,
-          origin: `http://${address}`,
-        });
+        await storeGuarded(res, () =>
+          handleAttestationRoute(req, res, url.pathname, {
+            sessions: feed.state().sessions,
+            origin: `http://${address}`,
+          }),
+        );
         return;
       }
       if (controlRoute) {
@@ -354,10 +381,12 @@ export async function startStudioServer(
         return;
       }
       if (sessionRoute) {
-        await handleSessionRoute(req, res, url.pathname, {
-          sessions: feed.state().sessions,
-          origin: `http://${address}`,
-        });
+        await storeGuarded(res, () =>
+          handleSessionRoute(req, res, url.pathname, {
+            sessions: feed.state().sessions,
+            origin: `http://${address}`,
+          }),
+        );
         return;
       }
       if (url.pathname === '/api/v1/events' && !head) {

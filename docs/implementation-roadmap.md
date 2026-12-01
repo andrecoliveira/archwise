@@ -50,7 +50,7 @@ Snapshot as of 2026-12-01, after PRs #5 to #39: Phases 0 to 9 and the three Stud
 | 7 | Complete (2026-12-01) | — |
 | 8 | Complete (2026-12-01) | — |
 | 9 | Complete (2026-12-01) | — |
-| 10 | In progress: threat-model review and fuzzing (10a) | Reliability and performance budgets (10b); accessibility, platforms, freeze and operations docs (10c) |
+| 10 | In progress: threat-model review and fuzzing (10a); performance budgets and reliability (10b) | Accessibility, platforms, freeze and operations docs (10c) |
 | 11 | Not started | — |
 
 Alpha slices were delivered ahead of the phase order. Their placement in apps is accepted debt ([ADR 0005](decisions/0005-svelte-flow-browser-workspace.md)). Each later phase must move that logic behind package contracts.
@@ -571,6 +571,11 @@ Status: in progress ([spec](superpowers/specs/2026-12-01-product-hardening-desig
 - the seeded fuzz harness (`@archwise/fuzz`);
 - fuzzing of every analyzer, the schemas, the operation log, Sandbox imports, the small parsers and the local API's write routes;
 - the fixes the fuzzing found.
+
+PR 10b delivered:
+- [performance budgets](performance.md) checked in CI (beyond 2× fails);
+- a 503 with an actionable message when the store cannot write, which keeps the last good save;
+- the reliability table.
 
 ### Goal
 

@@ -185,7 +185,7 @@ The design decisions are in the [Studio redesign spec](superpowers/specs/2026-11
 
 ## Failure behavior
 
-Analyzer failures are isolated and become diagnostics; they do not invalidate facts produced by other analyzers. Cancellation leaves the last complete graph revision available. Corrupt local state is quarantined and reported, not silently overwritten. Unsupported files appear as coverage gaps. Remote-provider failures never prevent local inspection or deterministic simulation.
+Analyzer failures are isolated and become diagnostics; they do not invalidate facts produced by other analyzers. Cancellation leaves the last complete graph revision available. Corrupt local state is quarantined and reported, not silently overwritten. Unsupported files appear as coverage gaps. Remote-provider failures never prevent local inspection or deterministic simulation. The store's failure modes, and the budgets CI enforces, are in [Performance and reliability](performance.md).
 
 ## Versioned contracts
 

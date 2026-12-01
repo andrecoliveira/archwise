@@ -28,6 +28,11 @@ export interface AutosaveOptions {
 const SAVED: AutosaveStatus = { state: 'saved', message: 'All changes saved' };
 const SAVING: AutosaveStatus = { state: 'saving', message: 'Saving…' };
 const FAILED: AutosaveStatus = { state: 'unsaved', message: 'Not saved — retrying on next change' };
+const STORE_FAILED: AutosaveStatus = {
+  state: 'unsaved',
+  message:
+    'Not saved — the local store could not write (is the disk full, or another program holding it?). Your changes stay here; retrying on next change.',
+};
 const CONFLICT: AutosaveStatus = {
   state: 'unsaved',
   message: 'This session was deleted elsewhere. Reload to continue.',
@@ -69,6 +74,8 @@ export function createAutosave(options: AutosaveOptions): Autosave {
     if (result.status === 404) {
       blocked = true;
       options.onStatus(CONFLICT);
+    } else if (result.status === 503) {
+      options.onStatus(STORE_FAILED);
     } else {
       options.onStatus(FAILED);
     }

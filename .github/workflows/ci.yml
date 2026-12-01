@@ -30,3 +30,5 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm check
+      # Performance budgets (Phase 10b): fails only beyond 2× a budget, for noisy runners.
+      - run: node scripts/bench-budgets.mjs --ci

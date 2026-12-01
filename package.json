@@ -19,7 +19,8 @@
     "bench:inventory": "node scripts/bench-inventory.mjs",
     "format": "prettier --write package.json pnpm-workspace.yaml turbo.json tsconfig*.json *.config.* .dependency-cruiser.mjs packages apps scripts .changeset .github/workflows",
     "format:check": "prettier --check package.json pnpm-workspace.yaml turbo.json tsconfig*.json *.config.* .dependency-cruiser.mjs packages apps scripts .changeset .github/workflows",
-    "check": "pnpm format:check && pnpm build && pnpm lint && pnpm typecheck && pnpm boundaries && pnpm test"
+    "check": "pnpm format:check && pnpm build && pnpm lint && pnpm typecheck && pnpm boundaries && pnpm test",
+    "bench:budgets": "node scripts/bench-budgets.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3",

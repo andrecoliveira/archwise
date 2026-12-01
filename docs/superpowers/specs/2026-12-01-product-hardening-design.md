@@ -113,3 +113,5 @@ The PRs ship the checklists and record each such item as **owner action** in the
 - **Benchmarks fail only beyond 2× their threshold** in CI, so shared runners do not flake. The local `bench:*` output shows the 1× budget.
 - **`axe-core` is vendored, pinned and dev-only** for the smoke; it is never shipped to users.
 - **Items needing the owner's machines or assistive technology are tracked as owner actions,** never marked done.
+- **The benchmark workspace is synthetic (decided in 10b),** not the precision-review fixtures. It is release-sized (300 packages with sources, Compose, Dockerfiles and Prisma) and reproducible without vendored trees.
+- **A store failure is a SQLite error (`ERR_SQLITE_ERROR`), mapped to 503 `store-unavailable`.** Every other error stays a 500, so bugs are not disguised as a full disk.
