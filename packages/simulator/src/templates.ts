@@ -1,8 +1,9 @@
-import type { Scenario, ScenarioComponent } from './scenario.js';
+import { SCENARIO_LIMITS, type Input, type Scenario, type ScenarioComponent } from './scenario.js';
 
 /*
  * Scenario templates (Phase 8, spec 2026-12-01 §2): each one is a pure change to a scenario, so
- * applying it is explicit and repeatable. Values a template sets are marked `assumed`.
+ * applying it is explicit and repeatable. A value a template sets is `assumed`; one it scales
+ * stays `unknown` when it was, so a figure built on a default never looks stated.
  */
 
 export const TEMPLATE_IDS = [
@@ -35,7 +36,12 @@ export const TEMPLATE_LABELS: Readonly<Record<TemplateId, string>> = {
   'retry-storm': 'Retry storm',
 };
 
-const assumed = (value: number) => ({ value, provenance: 'assumed' as const });
+const assumed = (value: number): Input => ({ value, provenance: 'assumed' });
+/** A scaled input: within `max`, and still `unknown` when the original was. */
+const scaled = (input: Input, value: number, max: number): Input => ({
+  value: Math.min(max, value),
+  provenance: input.provenance === 'unknown' ? 'unknown' : 'assumed',
+});
 
 const mapComponents = (
   scenario: Scenario,
@@ -59,13 +65,27 @@ export function applyTemplate(
     case 'baseline':
       return scenario;
     case 'growth-10x':
-      return { ...scenario, incomingRps: assumed(scenario.incomingRps.value * 10) };
+      return {
+        ...scenario,
+        incomingRps: scaled(
+          scenario.incomingRps,
+          scenario.incomingRps.value * 10,
+          SCENARIO_LIMITS.rps,
+        ),
+      };
     case 'dependency-latency': {
       const target = needTarget();
       const added = options.addedLatencyMs ?? 200;
       return mapComponents(scenario, (component) =>
         component.id === target
-          ? { ...component, baseLatencyMs: assumed(component.baseLatencyMs.value + added) }
+          ? {
+              ...component,
+              baseLatencyMs: scaled(
+                component.baseLatencyMs,
+                component.baseLatencyMs.value + added,
+                SCENARIO_LIMITS.latencyMs,
+              ),
+            }
           : component,
       );
     }
@@ -80,8 +100,16 @@ export function applyTemplate(
         component.kind === 'database'
           ? {
               ...component,
-              capacityRps: assumed(component.capacityRps.value / 2),
-              baseLatencyMs: assumed(component.baseLatencyMs.value * 3),
+              capacityRps: scaled(
+                component.capacityRps,
+                component.capacityRps.value / 2,
+                SCENARIO_LIMITS.rps,
+              ),
+              baseLatencyMs: scaled(
+                component.baseLatencyMs,
+                component.baseLatencyMs.value * 3,
+                SCENARIO_LIMITS.latencyMs,
+              ),
             }
           : component,
       );

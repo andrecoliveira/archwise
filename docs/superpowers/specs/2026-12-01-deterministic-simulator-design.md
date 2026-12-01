@@ -161,7 +161,11 @@ Every input carries its **provenance**: `measured`, `estimated`, `assumed` or `u
 
 - **The model is analytic, with seeded log-normal sampling only for latency percentiles,** not discrete-event simulation.
 - **A critical path ends at an async edge;** queues are reported separately.
-- **Retries use a two-pass fixed point,** not iteration to convergence.
+- **Retries are end to end:** clients resend a request that failed anywhere. The amplification `A = Σ f^k`, with `f = max(failure rate, dropped ÷ (incoming × A))`, is iterated to its fixed point and bounded by the attempts (decided in the 8a review; per-hop compounding broke the bound).
+- **Availability is the product over every sync dependency** of the entry, not only the critical path (8a review: this is what makes it monotonic in replicas).
+- **Latency percentiles take the slowest sync chain within each sample,** with a cache hit ending the chain. This makes them monotonic in every component's latency (8a review).
+- **Templates keep `unknown` inputs `unknown` when they scale them,** and clamp to the limits.
+- **Async connections must lead to a queue.**
 - **Cost has no currency:** it is a relative unit the user supplies.
 - **v1 snapshots stay readable** with the v1 model, labelled.
 - **Sensitivity uses the analytic median latency,** not the sampled p95, so that 800 perturbations stay fast (decided during 8a).

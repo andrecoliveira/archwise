@@ -106,6 +106,9 @@ const RANGES: Readonly<Record<string, readonly [number, number]>> = {
 
 export type ScenarioIssue = { readonly path: string; readonly problem: string };
 
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -156,6 +159,7 @@ export function validateScenario(input: unknown): ScenarioIssue[] {
   checkInput(retry.attempts, 'attempts', 'retry.attempts', issues);
   checkInput(retry.failureRate, 'failureRate', 'retry.failureRate', issues);
   const ids = new Set<string>();
+  const kinds = new Map<string, unknown>();
   for (const [index, component] of (components ?? []).entries()) {
     const at = `components[${index}]`;
     if (!isRecord(component)) {
@@ -166,9 +170,14 @@ export function validateScenario(input: unknown): ScenarioIssue[] {
       issues.push({ path: `${at}.id`, problem: 'must be a unique, non-empty string' });
     } else {
       ids.add(component.id);
+      kinds.set(component.id, component.kind);
     }
-    if (typeof component.label !== 'string' || component.label.length > 80) {
-      issues.push({ path: `${at}.label`, problem: 'must be a string of at most 80 characters' });
+    if (
+      typeof component.label !== 'string' ||
+      component.label.length > 80 ||
+      CONTROL.test(component.label)
+    ) {
+      issues.push({ path: `${at}.label`, problem: 'must be text of at most 80 characters' });
     }
     if (!(COMPONENT_KINDS as readonly string[]).includes(String(component.kind))) {
       issues.push({ path: `${at}.kind`, problem: 'is not a known kind' });
@@ -185,8 +194,12 @@ export function validateScenario(input: unknown): ScenarioIssue[] {
     ]) {
       checkInput(component[name], name, `${at}.${name}`, issues);
     }
-    if (typeof component.region !== 'string' || component.region.length > 40) {
-      issues.push({ path: `${at}.region`, problem: 'must be a string of at most 40 characters' });
+    if (
+      typeof component.region !== 'string' ||
+      component.region.length > 40 ||
+      CONTROL.test(component.region)
+    ) {
+      issues.push({ path: `${at}.region`, problem: 'must be text of at most 40 characters' });
     }
     if (typeof component.failed !== 'boolean')
       issues.push({ path: `${at}.failed`, problem: 'must be true or false' });
@@ -208,8 +221,11 @@ export function validateScenario(input: unknown): ScenarioIssue[] {
       issues.push({ path: at, problem: 'must link two different components' });
       continue;
     }
-    if (link.mode !== 'sync' && link.mode !== 'async')
+    if (link.mode !== 'sync' && link.mode !== 'async') {
       issues.push({ path: `${at}.mode`, problem: 'must be sync or async' });
+    } else if (link.mode === 'async' && kinds.get(link.target) !== 'queue') {
+      issues.push({ path: `${at}.mode`, problem: 'async connections must lead to a queue' });
+    }
     const key = JSON.stringify([link.source, link.target]);
     if (seen.has(key)) issues.push({ path: at, problem: 'duplicates another connection' });
     seen.add(key);

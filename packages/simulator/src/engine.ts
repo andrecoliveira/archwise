@@ -37,8 +37,6 @@ export interface NodeResult {
   /** null when the component cannot answer (failed, or no capacity under load). */
   readonly latencyMs: number | null;
   readonly availability: number;
-  /** Load multiplier from callers' retries (1 = none). */
-  readonly retryAmplification: number;
 }
 
 export interface QueueResult {
@@ -58,7 +56,7 @@ export interface SensitivityDriver {
 export interface SimulationEnvelope {
   readonly model: typeof MODEL_VERSION;
   readonly seed: number;
-  /** FNV-1a of the canonical scenario: the same digest means the same inputs. */
+  /** FNV-1a (32-bit) of the normalized scenario: a quick equality check, not a proof. */
   readonly inputDigest: string;
   readonly results: {
     readonly incomingRps: number;
@@ -91,11 +89,11 @@ export interface SimulationEnvelope {
 
 export const FORMULAS: readonly string[] = [
   'served = min(arrivals × retry amplification, capacity per replica × replicas); dropped = the rest',
-  'retry amplification = Σ_{k=0}^{attempts−1} f^k, f = max(failure rate, drop share)',
+  'client retry amplification A = Σ_{k=0}^{attempts−1} f^k, f = max(failure rate, dropped ÷ (incoming × A)), solved as a fixed point',
   'node latency = base × (1 + 2 × utilization²)',
-  'critical path = the slowest chain of sync connections from the entry',
-  'latency percentiles = 2,000 seeded log-normal samples (median = node latency, σ = spread) of the critical path',
-  'availability = Π over the critical path of 1 − (1 − a)^replicas',
+  'critical path = the slowest chain of sync connections from the entry; after a cache only its miss share continues',
+  'latency percentiles = 2,000 seeded samples; each draws every sync-reached component (log-normal, median = node latency, σ = spread) and takes its slowest sync chain',
+  'availability = Π over every component the entry reaches by sync connections of 1 − (1 − a)^replicas',
   'queue backlog per minute = 60 × max(0, arrivals − drain rate)',
   'cost = Σ replicas × unit cost (a relative unit)',
 ];
@@ -204,106 +202,150 @@ interface Analysis {
   readonly path: string[];
   readonly medianLatency: number | null;
   readonly availability: number;
+  readonly amplification: number;
 }
 
-/** The analytic part: load (two passes for retries), latency medians, path and availability. */
+/** One load propagation with the entry's arrivals multiplied by the retry amplification. */
+function propagate(scenario: Scenario, topo: Topology, amplification: number) {
+  const arrivals = new Map(topo.order.map((id) => [id, 0]));
+  arrivals.set(scenario.entryId, scenario.incomingRps.value * amplification);
+  const nodes = new Map<string, NodeResult>();
+  const queues: QueueResult[] = [];
+  let exitRps = 0;
+  let dropped = 0;
+  for (const id of topo.order) {
+    const node = topo.byId.get(id)!;
+    const offered = arrivals.get(id)!;
+    const capacity = node.failed ? 0 : node.capacityRps.value * node.replicas.value;
+    const served = Math.min(offered, capacity);
+    dropped += offered - served;
+    const utilization = capacity > 0 ? served / capacity : offered > 0 ? 1 : 0;
+    const hit = node.kind === 'cache' ? node.cacheHitRate.value : 0;
+    let forwarded = served * (1 - hit);
+    if (node.kind === 'queue') {
+      const drain = node.drainRps.value;
+      const spare = drain - served;
+      queues.push({
+        id,
+        backlogPerMinute: round(Math.max(0, served - drain) * 60),
+        // A one-minute burst of arrivals drains at the spare rate; with no spare it never does.
+        drainSeconds: spare > 0 ? round((served * 60) / spare) : null,
+      });
+      // Consumers take at most the drain rate; the rest waits in the backlog.
+      forwarded = Math.min(served, drain);
+    }
+    const destinations = topo.outgoing.get(id)!;
+    exitRps += served * hit;
+    if (destinations.length === 0) exitRps += forwarded;
+    else {
+      for (const { target } of destinations) {
+        arrivals.set(target, arrivals.get(target)! + forwarded / destinations.length);
+      }
+    }
+    nodes.set(id, {
+      id,
+      label: node.label,
+      arrivalsRps: round(offered),
+      servedRps: round(served),
+      droppedRps: round(offered - served),
+      utilization: round(utilization),
+      latencyMs:
+        node.failed || (offered > 0 && capacity === 0)
+          ? null
+          : round(node.baseLatencyMs.value * (1 + 2 * utilization * utilization)),
+      availability: node.failed ? 0 : 1 - (1 - node.availability.value) ** node.replicas.value,
+    });
+  }
+  const offeredTotal = scenario.incomingRps.value * amplification;
+  return {
+    nodes,
+    queues,
+    exitRps,
+    dropShare: offeredTotal > 0 ? Math.min(1, dropped / offeredTotal) : 0,
+  };
+}
+
+/**
+ * The analytic part. Clients retry end to end: a request that fails anywhere (the configured
+ * failure rate, or a drop) is sent again, up to `attempts` times. The amplification is solved
+ * as a fixed point (it rises with drops, and is bounded by `attempts`).
+ */
 function analyze(scenario: Scenario, topo: Topology): Analysis {
   const attempts = scenario.retry.attempts.value;
   const baseFailure = scenario.retry.failureRate.value;
-  const amplification = (share: number): number => {
+  const amplificationFor = (share: number): number => {
     const f = Math.min(1, Math.max(baseFailure, share));
     let total = 0;
     for (let k = 0; k < attempts; k++) total += f ** k;
     return total;
   };
-  let dropShare = new Map<string, number>();
-  let nodes = new Map<string, NodeResult>();
-  let exitRps = 0;
-  const queues: QueueResult[] = [];
-  // Pass 1 uses the configured failure rate; pass 2 adds the drop shares pass 1 found.
-  for (let pass = 0; pass < 2; pass++) {
-    const arrivals = new Map(topo.order.map((id) => [id, 0]));
-    arrivals.set(scenario.entryId, scenario.incomingRps.value);
-    nodes = new Map();
-    exitRps = 0;
-    queues.length = 0;
-    const nextShares = new Map<string, number>();
-    for (const id of topo.order) {
-      const node = topo.byId.get(id)!;
-      const amp = amplification(dropShare.get(id) ?? 0);
-      const offered = arrivals.get(id)! * amp;
-      const capacity = node.failed ? 0 : node.capacityRps.value * node.replicas.value;
-      const served = Math.min(offered, capacity);
-      const dropped = offered - served;
-      nextShares.set(id, offered > 0 ? dropped / offered : 0);
-      const utilization = capacity > 0 ? served / capacity : offered > 0 ? 1 : 0;
-      const hit = node.kind === 'cache' ? node.cacheHitRate.value : 0;
-      let forwarded = served * (1 - hit);
-      if (node.kind === 'queue') {
-        const drain = node.drainRps.value;
-        const backlog = Math.max(0, served - drain) * 60;
-        const spare = drain - served;
-        queues.push({
-          id,
-          backlogPerMinute: round(backlog),
-          // A one-minute burst of arrivals drains at the spare rate; with no spare it never does.
-          drainSeconds: spare > 0 ? round((served * 60) / spare) : null,
-        });
-        forwarded = Math.min(served, drain);
-      }
-      const destinations = topo.outgoing.get(id)!;
-      if (destinations.length === 0) exitRps += served;
-      else {
-        for (const { target } of destinations) {
-          arrivals.set(target, arrivals.get(target)! + forwarded / destinations.length);
-        }
-        exitRps += served * hit;
-      }
-      const replicaUp = node.failed ? 0 : 1 - (1 - node.availability.value) ** node.replicas.value;
-      nodes.set(id, {
-        id,
-        label: node.label,
-        arrivalsRps: round(offered),
-        servedRps: round(served),
-        droppedRps: round(dropped),
-        utilization: round(utilization),
-        latencyMs:
-          node.failed || (offered > 0 && capacity === 0)
-            ? null
-            : round(node.baseLatencyMs.value * (1 + 2 * utilization * utilization)),
-        availability: round(replicaUp),
-        retryAmplification: round(amp),
-      });
-    }
-    dropShare = nextShares;
+  let amplification = amplificationFor(0);
+  let pass = propagate(scenario, topo, amplification);
+  for (let iteration = 0; iteration < 100; iteration++) {
+    const next = amplificationFor(pass.dropShare);
+    if (Math.abs(next - amplification) < 1e-12) break;
+    amplification = next;
+    pass = propagate(scenario, topo, amplification);
   }
-  // Critical path: the slowest chain of sync connections from the entry (medians).
+  const { nodes } = pass;
+  // Critical path: the slowest chain of sync connections; a cache's misses alone continue.
   const best = new Map<string, { latency: number | null; next: string | null }>();
   for (const id of [...topo.order].reverse()) {
     const own = nodes.get(id)!.latencyMs;
+    const component = topo.byId.get(id)!;
+    const missShare = component.kind === 'cache' ? 1 - component.cacheHitRate.value : 1;
     let worst: { latency: number | null; next: string | null } = { latency: 0, next: null };
     for (const { target, mode } of topo.outgoing.get(id)!) {
       if (mode !== 'sync') continue;
       const after = best.get(target)!;
-      if (after.latency === null || (worst.latency !== null && after.latency > worst.latency)) {
-        worst = { latency: after.latency, next: target };
-        if (after.latency === null) break;
+      if (after.latency === null) {
+        worst = { latency: null, next: target };
+        break;
       }
+      if (worst.latency !== null && after.latency > worst.latency)
+        worst = { latency: after.latency, next: target };
     }
     best.set(id, {
-      latency: own === null || worst.latency === null ? null : own + worst.latency,
+      latency: own === null || worst.latency === null ? null : own + missShare * worst.latency,
       next: worst.next,
     });
   }
   const path: string[] = [];
   for (let at: string | null = scenario.entryId; at !== null; at = best.get(at)!.next)
     path.push(at);
-  const medianLatency = best.get(scenario.entryId)!.latency;
-  const availability = path.reduce((product, id) => product * nodes.get(id)!.availability, 1);
-  return { nodes, exitRps, queues, path, medianLatency, availability };
+  // A request depends in series on every component its sync connections reach.
+  const reached = new Set<string>([scenario.entryId]);
+  const stack = [scenario.entryId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    for (const { target, mode } of topo.outgoing.get(id)!) {
+      if (mode === 'sync' && !reached.has(target)) {
+        reached.add(target);
+        stack.push(target);
+      }
+    }
+  }
+  const availability = [...reached].reduce(
+    (product, id) => product * nodes.get(id)!.availability,
+    1,
+  );
+  return {
+    nodes,
+    exitRps: pass.exitRps,
+    queues: pass.queues,
+    path,
+    medianLatency: best.get(scenario.entryId)!.latency,
+    availability,
+    amplification,
+  };
 }
 
-/** Percentiles of the critical path from seeded log-normal samples (Box–Muller). */
+/**
+ * Latency percentiles from seeded samples. Each sample draws every component the entry reaches
+ * by sync connections (log-normal around its latency) and takes the slowest sync chain for that
+ * sample; a cache answers a sample with its hit rate, ending the chain there. Draws are made in a
+ * fixed order whatever the values, so a slower component can never make a sample faster.
+ */
 function percentiles(
   scenario: Scenario,
   analysis: Analysis,
@@ -316,15 +358,44 @@ function percentiles(
     const v = random();
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   };
-  const steps = analysis.path.map((id) => ({
-    median: analysis.nodes.get(id)!.latencyMs!,
-    sigma: topo.byId.get(id)!.latencySpread.value,
-  }));
+  const reached = new Set<string>([scenario.entryId]);
+  for (const id of topo.order) {
+    if (!reached.has(id)) continue;
+    for (const { target, mode } of topo.outgoing.get(id)!) if (mode === 'sync') reached.add(target);
+  }
+  const order = topo.order.filter((id) => reached.has(id));
+  const steps = order.map((id) => {
+    const component = topo.byId.get(id)!;
+    return {
+      id,
+      median: analysis.nodes.get(id)!.latencyMs ?? 0,
+      sigma: component.latencySpread.value,
+      hit: component.kind === 'cache' ? component.cacheHitRate.value : 0,
+      next: topo.outgoing
+        .get(id)!
+        .filter((link) => link.mode === 'sync')
+        .map((link) => link.target),
+    };
+  });
+  const position = new Map(order.map((id, index) => [id, index]));
+  const own = new Float64Array(order.length);
+  const stops = new Uint8Array(order.length);
+  const longest = new Float64Array(order.length);
   const samples = new Float64Array(LATENCY_SAMPLES);
   for (let index = 0; index < LATENCY_SAMPLES; index++) {
-    let total = 0;
-    for (const step of steps) total += step.median * Math.exp(step.sigma * normal());
-    samples[index] = total;
+    steps.forEach((step, at) => {
+      own[at] = step.median * Math.exp(step.sigma * normal());
+      stops[at] = random() < step.hit ? 1 : 0;
+    });
+    for (let at = steps.length - 1; at >= 0; at--) {
+      let after = 0;
+      if (stops[at] === 0) {
+        for (const target of steps[at]!.next)
+          after = Math.max(after, longest[position.get(target)!]!);
+      }
+      longest[at] = own[at]! + after;
+    }
+    samples[index] = longest[position.get(scenario.entryId)!]!;
   }
   samples.sort();
   const at = (q: number): number =>
@@ -340,10 +411,11 @@ function withComponent(scenario: Scenario, id: string, field: Perturbable): Scen
     components: scenario.components.map((component) => {
       if (component.id !== id) return component;
       const input = component[field];
-      // Availability: +10 % downtime; the others: +10 % of the value.
+      // Every perturbation is a 10 % improvement or increase: availability gets 10 % less
+      // downtime; a hit rate is capped at 1; the others grow by 10 %.
       const value =
         field === 'availability'
-          ? 1 - (1 - input.value) * 1.1
+          ? 1 - (1 - input.value) * 0.9
           : field === 'cacheHitRate'
             ? Math.min(1, input.value * 1.1)
             : input.value * 1.1;
@@ -355,8 +427,9 @@ function withComponent(scenario: Scenario, id: string, field: Perturbable): Scen
 function sensitivity(scenario: Scenario, base: Analysis): SensitivityDriver[] {
   const served = (analysis: Analysis): number =>
     [...analysis.nodes.values()].reduce((sum, node) => sum + node.servedRps, 0);
+  // A metric at zero has no relative change: it is left out rather than reported as ±100 %.
   const change = (before: number, after: number): number =>
-    before === 0 ? (after === 0 ? 0 : 100) : ((after - before) / before) * 100;
+    before === 0 ? 0 : ((after - before) / before) * 100;
   const candidates: { input: string; scenario: Scenario }[] = [
     {
       input: 'incomingRps',
@@ -440,6 +513,40 @@ function missingInputs(scenario: Scenario): string[] {
   return missing;
 }
 
+/** Only the fields the model reads, so extra properties never change the digest. */
+function normalized(scenario: Scenario): unknown {
+  const input = ({ value, provenance }: Input) => ({ value, provenance });
+  return {
+    entryId: scenario.entryId,
+    incomingRps: input(scenario.incomingRps),
+    retry: {
+      attempts: input(scenario.retry.attempts),
+      failureRate: input(scenario.retry.failureRate),
+    },
+    seed: scenario.seed,
+    components: [...scenario.components]
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((c) => ({
+        id: c.id,
+        label: c.label,
+        kind: c.kind,
+        region: c.region,
+        failed: c.failed,
+        capacityRps: input(c.capacityRps),
+        replicas: input(c.replicas),
+        baseLatencyMs: input(c.baseLatencyMs),
+        latencySpread: input(c.latencySpread),
+        availability: input(c.availability),
+        cacheHitRate: input(c.cacheHitRate),
+        drainRps: input(c.drainRps),
+        unitCost: input(c.unitCost),
+      })),
+    connections: [...scenario.connections]
+      .map(({ source, target, mode }) => ({ source, target, mode }))
+      .sort((a, b) => (a.source + a.target < b.source + b.target ? -1 : 1)),
+  };
+}
+
 /** Simulates a validated scenario. Throws `SimulationError` with every problem otherwise. */
 export function simulate(input: Scenario): SimulationEnvelope {
   const issues = validateScenario(input);
@@ -447,7 +554,10 @@ export function simulate(input: Scenario): SimulationEnvelope {
   const scenario = input;
   const topo = topology(scenario);
   const analysis = analyze(scenario, topo);
-  const nodes = topo.order.map((id) => analysis.nodes.get(id)!);
+  const nodes = topo.order.map((id) => {
+    const node = analysis.nodes.get(id)!;
+    return { ...node, availability: Math.round(node.availability * 1e9) / 1e9 };
+  });
   const served = nodes.reduce((sum, node) => sum + node.servedRps, 0);
   const dropped = nodes.reduce((sum, node) => sum + node.droppedRps, 0);
   const pathComponents = analysis.path.map((id) => topo.byId.get(id)!);
@@ -460,9 +570,6 @@ export function simulate(input: Scenario): SimulationEnvelope {
       warnings.push(`${node.label} drops ${round(node.droppedRps)} requests/s: it is saturated.`);
     } else if (node.utilization >= 0.8) {
       warnings.push(`${node.label} runs at ${Math.round(node.utilization * 100)} % of capacity.`);
-    }
-    if (node.retryAmplification >= 1.5) {
-      warnings.push(`Retries multiply the load on ${node.label} by ${node.retryAmplification}.`);
     }
   }
   for (const queue of analysis.queues) {
@@ -478,11 +585,13 @@ export function simulate(input: Scenario): SimulationEnvelope {
       `${missing.length} inputs are unknown and use defaults; results built on them are rough.`,
     );
   }
-  const entry = analysis.nodes.get(scenario.entryId)!;
+  if (analysis.amplification >= 1.5) {
+    warnings.push(`Client retries multiply the incoming load by ${round(analysis.amplification)}.`);
+  }
   return {
     model: MODEL_VERSION,
     seed: scenario.seed,
-    inputDigest: fnv1a(canonical(scenario)),
+    inputDigest: fnv1a(canonical(normalized(scenario))),
     results: {
       incomingRps: round(scenario.incomingRps.value),
       servedRps: round(served),
@@ -490,8 +599,9 @@ export function simulate(input: Scenario): SimulationEnvelope {
       exitRps: round(analysis.exitRps),
       latencyMs: percentiles(scenario, analysis, topo),
       criticalPath: analysis.path,
-      availability: round(analysis.availability),
-      retryAmplification: entry.retryAmplification,
+      // Availability keeps 9 decimals: 0.999 with three replicas is not 1.
+      availability: Math.round(analysis.availability * 1e9) / 1e9,
+      retryAmplification: round(analysis.amplification),
       queues: analysis.queues,
       cost: round(
         all.reduce(
@@ -501,27 +611,28 @@ export function simulate(input: Scenario): SimulationEnvelope {
       ),
       nodes,
     },
-    basis: {
-      throughput: weakest([
+    basis: (() => {
+      const retry = [scenario.retry.attempts, scenario.retry.failureRate];
+      const caches = all.filter((c) => c.kind === 'cache').map((c) => c.cacheHitRate);
+      const drains = all.filter((c) => c.kind === 'queue').map((c) => c.drainRps);
+      const load = [
         scenario.incomingRps,
+        ...retry,
         ...all.flatMap((c) => [c.capacityRps, c.replicas]),
-      ]),
-      latency: weakest([
-        scenario.incomingRps,
-        ...pathComponents.flatMap((c) => [
-          c.baseLatencyMs,
-          c.latencySpread,
-          c.capacityRps,
-          c.replicas,
+        ...caches,
+        ...drains,
+      ];
+      return {
+        throughput: weakest(load),
+        latency: weakest([
+          ...load,
+          ...pathComponents.flatMap((c) => [c.baseLatencyMs, c.latencySpread]),
         ]),
-      ]),
-      availability: weakest(pathComponents.flatMap((c) => [c.availability, c.replicas])),
-      queues: weakest([
-        scenario.incomingRps,
-        ...all.filter((c) => c.kind === 'queue').map((c) => c.drainRps),
-      ]),
-      cost: weakest(all.flatMap((c) => [c.replicas, c.unitCost])),
-    },
+        availability: weakest(all.flatMap((c) => [c.availability, c.replicas])),
+        queues: weakest(load),
+        cost: weakest(all.flatMap((c) => [c.replicas, c.unitCost])),
+      };
+    })(),
     formulas: FORMULAS,
     assumptions: ASSUMPTIONS,
     missingInputs: missing,

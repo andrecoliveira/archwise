@@ -149,7 +149,8 @@ describe('conservation and monotonicity (properties)', () => {
           connections.push({
             source: `c${i}`,
             target: `c${j}`,
-            mode: next(4) === 0 ? 'async' : 'sync',
+            // Async only into queues, as the scenario rules require.
+            mode: components[j]!.kind === 'queue' && next(2) === 0 ? 'async' : 'sync',
           });
         }
       }
@@ -220,10 +221,11 @@ describe('conservation and monotonicity (properties)', () => {
     for (let seed = 1; seed <= 150; seed++) {
       const scenario = generated(seed);
       const before = simulate(scenario).results;
-      const target = scenario.components[seed % scenario.components.length]!.id;
-      expect(
-        simulate(tweak(scenario, target, 'replicas', 1)).results.availability,
-      ).toBeGreaterThanOrEqual(before.availability - 1e-9);
+      for (const target of scenario.components.map((c) => c.id)) {
+        expect(
+          simulate(tweak(scenario, target, 'replicas', 1)).results.availability,
+        ).toBeGreaterThanOrEqual(before.availability - 1e-9);
+      }
       const retrying = simulate({
         ...scenario,
         retry: {
@@ -231,9 +233,9 @@ describe('conservation and monotonicity (properties)', () => {
           attempts: measured(Math.min(5, scenario.retry.attempts.value + 1)),
         },
       }).results;
-      expect(retrying.nodes[0]!.arrivalsRps).toBeGreaterThanOrEqual(
-        before.nodes[0]!.arrivalsRps - 1e-6,
-      );
+      retrying.nodes.forEach((node, index) => {
+        expect(node.arrivalsRps).toBeGreaterThanOrEqual(before.nodes[index]!.arrivalsRps - 1e-6);
+      });
     }
   });
 });
@@ -297,8 +299,9 @@ describe('templates', () => {
     ).results;
     const calm = simulate(applyTemplate(shop(), 'growth-10x')).results;
     expect(storm.retryAmplification).toBeGreaterThan(1);
-    expect(storm.nodes.find((n) => n.id === 'api')!.arrivalsRps).toBeGreaterThan(
-      calm.nodes.find((n) => n.id === 'api')!.arrivalsRps,
+    // Clients retry end to end: the entry takes the extra load.
+    expect(storm.nodes.find((n) => n.id === 'gateway')!.arrivalsRps).toBeGreaterThan(
+      calm.nodes.find((n) => n.id === 'gateway')!.arrivalsRps,
     );
   });
 });
@@ -329,5 +332,113 @@ describe('validation', () => {
       connections: [...shop().connections, { source: 'db', target: 'gateway', mode: 'sync' }],
     });
     expect(() => simulate(cyclic)).toThrow(/cycle/);
+  });
+});
+
+describe('review cases', () => {
+  const two = (a: number, b: number): Scenario => ({
+    ...shop(),
+    entryId: 'entry',
+    components: [
+      component('entry', 'service', { capacityRps: 1000, availability: 1 }),
+      component('x', 'service', { capacityRps: 1000, availability: a, baseLatencyMs: 50 }),
+      component('y', 'service', { capacityRps: 1000, availability: b, baseLatencyMs: 10 }),
+    ],
+    connections: [
+      { source: 'entry', target: 'x', mode: 'sync' },
+      { source: 'entry', target: 'y', mode: 'sync' },
+    ],
+  });
+
+  test('availability depends on every sync dependency, not only the slowest branch', () => {
+    expect(simulate(two(0.9999, 0.9)).results.availability).toBeCloseTo(0.9999 * 0.9, 9);
+  });
+
+  test('a cache answers its hits: the path after it counts only for misses', () => {
+    const cached: Scenario = {
+      ...shop(),
+      entryId: 'cache',
+      components: [
+        component('cache', 'cache', {
+          capacityRps: 1000,
+          baseLatencyMs: 1,
+          cacheHitRate: 0.9,
+          latencySpread: 0,
+        }),
+        component('db', 'database', { capacityRps: 1000, baseLatencyMs: 100, latencySpread: 0 }),
+      ],
+      connections: [{ source: 'cache', target: 'db', mode: 'sync' }],
+    };
+    const latency = simulate(cached).results.latencyMs!;
+    expect(latency.p50).toBeLessThan(10);
+    expect(latency.p99).toBeGreaterThan(50);
+  });
+
+  test('retries are solved to a fixed point, bounded by the attempts', () => {
+    const saturated: Scenario = {
+      ...shop(),
+      entryId: 'only',
+      incomingRps: measured(100),
+      components: [component('only', 'service', { capacityRps: 50 })],
+      connections: [],
+      retry: { attempts: measured(5), failureRate: measured(0) },
+    };
+    const { results } = simulate(saturated);
+    expect(results.retryAmplification).toBeGreaterThan(3.5);
+    expect(results.retryAmplification).toBeLessThanOrEqual(5);
+  });
+
+  test('sensitivity never reports a meaningless ±100 % from a zero', () => {
+    const envelope = simulate(two(0, 0.9));
+    for (const driver of envelope.sensitivity)
+      expect(Number.isFinite(driver.changePercent)).toBe(true);
+    expect(envelope.sensitivity.every((driver) => Math.abs(driver.changePercent) !== 100)).toBe(
+      true,
+    );
+  });
+
+  test('templates keep unknown inputs unknown; scaled values stay within limits', () => {
+    const unknownTraffic: Scenario = {
+      ...shop(),
+      incomingRps: { value: 200_000, provenance: 'unknown' },
+    };
+    const grown = applyTemplate(unknownTraffic, 'growth-10x');
+    expect(grown.incomingRps).toEqual({ value: 1_000_000, provenance: 'unknown' });
+    expect(simulate(grown).missingInputs).toContain('incomingRps');
+    expect(simulate(grown).basis.throughput).toBe('unknown');
+  });
+
+  test('the digest ignores fields the model does not read; async must lead to a queue', () => {
+    const extra = { ...shop(), ui: { open: true } } as Scenario;
+    expect(simulate(extra).inputDigest).toBe(simulate(shop()).inputDigest);
+    const bad = shop({ connections: [{ source: 'gateway', target: 'api', mode: 'async' }] });
+    expect(validateScenario(bad).map((issue) => issue.problem)).toContain(
+      'async connections must lead to a queue',
+    );
+  });
+
+  test('the basis is never better than the retry inputs it depends on', () => {
+    const fields = [
+      'capacityRps',
+      'replicas',
+      'baseLatencyMs',
+      'latencySpread',
+      'availability',
+      'cacheHitRate',
+      'drainRps',
+      'unitCost',
+    ] as const;
+    const known = shop().components.map((c) => ({
+      ...c,
+      ...Object.fromEntries(fields.map((field) => [field, measured(c[field].value)])),
+    }));
+    const envelope = simulate(
+      shop({
+        components: known,
+        retry: { attempts: { value: 1, provenance: 'unknown' }, failureRate: measured(0) },
+      }),
+    );
+    expect(envelope.basis.throughput).toBe('unknown');
+    expect(envelope.basis.cost).toBe('measured');
   });
 });
