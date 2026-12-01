@@ -14,7 +14,7 @@ Reviewed for the release candidate (Phase 10a, 2026-12-01). [Security and privac
 | **Local store** | Disclosure of stored metadata, corruption, concurrent opens | Application-data directory, mode `0700`. No file contents, environment values or commands. WAL mode with busy handling. | Storage tests; failure tests arrive in 10b |
 | **AI prompts and provider output** | Leaking source, secrets or paths; prompt injection; model output changing the graph | AI is off by default. Nothing is sent before configuration, a fresh preview and consent per category. Context is redacted, neutralized and budgeted, never source. Model text is untrusted and there are no tools. Each proposal applies only on Accept. | `apps/server/tests/ai-routes.test.ts`, `ai-evaluation.test.ts` (leakage and injection), `AiPanel.test.ts`, and the fuzzing of `parseProposals` and `buildContext` |
 | **Credentials** | Keys reaching the browser, logs, exports or child processes | Provider keys come from the process environment only. Notices name settings, never values. The Claude endpoint is pinned, with SDK logging off. The local adapter refuses redirects. The browser launcher gets an environment without provider keys. | `apps/cli/tests/ai-config.test.ts`, adapter tests |
-| **Update and install path** | Tampered packages, dependency confusion | Lockfile committed. Actions pinned to SHAs. Dependency vulnerability review and `pnpm audit`, secret (gitleaks) and CodeQL scans. Licences are reviewed by hand per added dependency. Exact pins for new dependencies. There is no auto-update. | CI workflow. Signed releases and provenance are Phase 11. |
+| **Update and install path** | Tampered packages, dependency confusion | Lockfile committed. Actions pinned to SHAs. Dependency vulnerability review and `pnpm audit`, secret (gitleaks) and CodeQL scans. Licences are reviewed by hand per added dependency. Exact pins for new dependencies. There is no auto-update. | CI workflow. Releases are signed (Sigstore attestation, npm provenance) by `release.yml` ([releasing](releasing.md)); the release smoke runs a licence gate. |
 
 ## Findings
 
@@ -28,8 +28,8 @@ Reviewed for the release candidate (Phase 10a, 2026-12-01). [Security and privac
 | F-6 | The Claude SDK adds any headers set in `ANTHROPIC_CUSTOM_HEADERS` | Low | Maintainer | **Accepted.** It is documented in the adapter README; setting it is a deliberate act in the user's own environment. |
 | F-7 | The Sandbox export checksum detects accidental edits, not forgery | Low | Maintainer | **Accepted.** It is documented as such. An imported file is validated in full, whatever its checksum says. |
 | F-8 | Redaction is pattern-based | Low | Maintainer | **Accepted.** It is defense in depth, and the docs say it is not proof. Nothing is sent remotely without a preview of the exact text. |
-| F-10 | No automated licence gate: `dependency-review-action` checks vulnerabilities only | Low | Maintainer | **Open, scheduled** for Phase 11. Every dependency so far was added by a reviewed PR that states its licence. |
-| F-9 | Releases are not yet signed and carry no provenance | Medium | Maintainer | **Open, scheduled** for Phase 11 (packaging). There is no release yet, so nothing is exposed. |
+| F-10 | No automated licence gate: `dependency-review-action` checks vulnerabilities only | Low | Maintainer | **Fixed** in Phase 11a, against one policy (`scripts/licenses.mjs`). `pack-release.mjs` checks the Studio's bundled packages and ships their notices (`web/THIRD-PARTY-NOTICES.txt`). The release smoke checks every package npm installs. Both run in CI on every PR. |
+| F-9 | Releases are not yet signed and carry no provenance | Medium | Maintainer | **Mitigated in Phase 11a.** `release.yml` signs a Sigstore build-provenance attestation and publishes with npm provenance over OIDC, with no stored token. Closed when the owner's first release runs ([releasing](releasing.md)). |
 
 ## Method
 

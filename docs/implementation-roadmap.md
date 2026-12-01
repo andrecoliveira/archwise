@@ -51,7 +51,7 @@ Snapshot as of 2026-12-01, after PRs #5 to #42: Phases 0 to 10 (Phase 10 with op
 | 8 | Complete (2026-12-01) | — |
 | 9 | Complete (2026-12-01) | — |
 | 10 | Complete for automated gates (2026-12-01) | Owner actions: assistive-technology and browser passes, desktop launch, onboarding rehearsal |
-| 11 | Not started | — |
+| 11 | In progress: package, release smoke and signed release workflow (11a) | Guides and governance (11b); owner actions (accounts, public repository, the first release, the announcement) |
 
 Alpha slices were delivered ahead of the phase order. Their placement in apps is accepted debt ([ADR 0005](decisions/0005-svelte-flow-browser-workspace.md)). Each later phase must move that logic behind package contracts.
 
@@ -628,6 +628,12 @@ Turn the complete feature set into a dependable release candidate across platfor
 ---
 
 ## Phase 11 — Packaging, community launch, and 1.0
+
+Status: in progress ([spec](superpowers/specs/2026-12-01-packaging-and-1-0-design.md)). PR 11a delivered:
+- the `archwise` npm package: the bundled CLI, the Studio and its licences;
+- the clean-install release smoke on all three systems in CI, with the licence gate;
+- the signed release workflow: SBOM, Sigstore provenance, npm trusted publishing and a GitHub Release;
+- [Releasing](releasing.md).
 
 ### Goal
 

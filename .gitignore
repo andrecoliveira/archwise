@@ -3,3 +3,6 @@ dist/
 .turbo/
 coverage/
 *.tsbuildinfo
+
+# Packaged releases (scripts/pack-release.mjs)
+/release/

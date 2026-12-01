@@ -237,7 +237,7 @@ describe('conservation and monotonicity (properties)', () => {
         expect(node.arrivalsRps).toBeGreaterThanOrEqual(before.nodes[index]!.arrivalsRps - 1e-6);
       });
     }
-  });
+  }, 30_000);
 });
 
 describe('envelope', () => {

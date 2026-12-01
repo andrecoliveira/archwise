@@ -50,6 +50,8 @@ Use semantic versioning with a changeset per user-visible change. Release candid
 
 Release publication should use GitHub OIDC/trusted publishing rather than stored registry tokens. A failed platform build blocks the release; artifacts are never rebuilt manually outside the declared workflow.
 
+**Implemented (Phase 11a).** `ci.yml` packs the `archwise` package and runs the release smoke on every pull request, on all three systems. `release.yml` publishes a `v*` tag. See [Releasing](releasing.md).
+
 ## Compatibility policy
 
 Snapshot and sandbox schemas declare supported read/write versions. Minor releases preserve read compatibility; migrations are tested with fixtures from every supported version. Breaking CLI or schema changes require a major version or a documented pre-1.0 migration path.

@@ -46,7 +46,7 @@ The product starts from code already on a developer's machine. From a selected w
 - [MVP scope and delivery phases](docs/mvp.md)
 - [End-to-end implementation roadmap](docs/implementation-roadmap.md)
 - [Code organization: current and target](docs/code-organization.md)
-- [CI/CD and release strategy](docs/ci-cd.md)
+- [CI/CD and release strategy](docs/ci-cd.md) and [releasing](docs/releasing.md)
 - [Optional open-core business strategies](docs/business.md)
 - [Architecture decision](docs/decisions/0001-local-first-open-source.md)
 - [Browser workspace decision: Svelte Flow](docs/decisions/0005-svelte-flow-browser-workspace.md)
