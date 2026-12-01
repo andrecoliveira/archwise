@@ -29,7 +29,7 @@ import {
   scanSummary,
 } from './inventory-output.js';
 import { parseCli } from './index.js';
-import { WorkspaceFileError, loadWorkspaceFile } from './workspace-file.js';
+import { WorkspaceFileError, formatWorkspaceFile, loadWorkspaceFile } from './workspace-file.js';
 import { StudioFeed, startLocalGraphServer, startStudioServer } from '@archwise/server';
 import { runLiveScan, type LiveScanOutcome } from './serve.js';
 import { createWatchMode } from './watch-mode.js';
@@ -107,6 +107,12 @@ if (command.kind === 'output') {
       );
       const labels = new Set(roots.map(({ path }) => resolved.get(path) ?? ''));
       process.stderr.write(`Workspace: ${[...labels].join(', ')}\n`);
+    }
+    if (command.printWorkspace) {
+      // Printed, never written: the user reviews it and redirects it to a file.
+      const resolved = await resolveRoots(roots, knownHomes);
+      process.stdout.write(formatWorkspaceFile(resolved, process.cwd()));
+      process.exit(0);
     }
     const startedAt = new Date().toISOString();
     const controller = new AbortController();

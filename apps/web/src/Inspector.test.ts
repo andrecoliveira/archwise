@@ -392,3 +392,29 @@ test('Details lists deployments with their source', () => {
   ]);
   expect(panel.textContent).not.toContain('No configuration values recorded');
 });
+
+test('a component can be confirmed or rejected, and says so', async () => {
+  const onAttest = vi.fn();
+  render(Inspector, { props: props({ onAttest }) });
+  await fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+  expect(onAttest).toHaveBeenCalledWith('rejected');
+  cleanup();
+  render(Inspector, {
+    props: props({
+      onAttest,
+      attestation: {
+        subjectKind: 'node',
+        subjectId: 'x',
+        verdict: 'confirmed',
+        note: null,
+        createdAt: 'x',
+        updatedAt: 'x',
+      },
+    }),
+  });
+  expect(screen.getByText('Confirmed by you')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+  cleanup();
+  render(Inspector, { props: props() });
+  expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+});

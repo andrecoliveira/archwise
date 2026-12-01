@@ -36,6 +36,8 @@ export type CliCommand =
       readonly fresh: boolean;
       /** Rescan when files change (`--watch`, with `--serve`). */
       readonly watch: boolean;
+      /** Print a reviewed `archwise.workspace` file for the roots, and exit. */
+      readonly printWorkspace: boolean;
     };
 
 /** Parse arguments without touching the filesystem or executing project code. */
@@ -49,7 +51,7 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
       result: {
         exitCode: 0,
         stdout:
-          'Usage: archwise [--path DIRECTORY | --repo DIRECTORY... | --workspace FILE] [--json | --graph | --sessions | --serve [--no-open] [--watch] [--no-store | --resume latest|SESSION_ID]] [--fresh] [--help | --version]\n' +
+          'Usage: archwise [--path DIRECTORY | --repo DIRECTORY... | --workspace FILE] [--json | --graph | --sessions | --print-workspace | --serve [--no-open] [--watch] [--no-store | --resume latest|SESSION_ID]] [--fresh] [--help | --version]\n' +
           'Read-only architecture discovery: package manifests, workspaces, Docker Compose and Prisma. --graph emits a deterministic evidence-backed graph.\n' +
           '--repo may repeat to compose several repositories into one workspace (--path is an alias).\n' +
           '--workspace reads a reviewed archwise.workspace JSON file that lists the repositories.\n' +
@@ -57,7 +59,8 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
           'the discovered graph in the local store outside the project; --no-store disables the store.\n' +
           '--resume continues the newest (latest) or a specific saved session instead of a fresh one.\n' +
           'With the store, unchanged analyses reuse cached results; --fresh reanalyzes everything once.\n' +
-          '--watch keeps the Studio current: it rescans when files change or the branch switches.\n',
+          '--watch keeps the Studio current: it rescans when files change or the branch switches.\n' +
+          '--print-workspace prints an archwise.workspace file for the given roots to review and save.\n',
         stderr: '',
       },
     };
@@ -73,6 +76,7 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
   let resume: string | null = null;
   let fresh = false;
   let watch = false;
+  let printWorkspace = false;
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (flag === '--path' || flag === '--repo' || flag === '--workspace') {
@@ -101,6 +105,8 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
       fresh = true;
     } else if (args[i] === '--watch') {
       watch = true;
+    } else if (args[i] === '--print-workspace') {
+      printWorkspace = true;
     } else if (args[i] === '--resume') {
       const value = args[i + 1];
       if (!value || !(value === 'latest' || /^ses-[0-9a-f]{24}$/.test(value))) {
@@ -129,13 +135,17 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
   if (workspace !== null && roots.length > 0) {
     return usageError('--workspace cannot be combined with --repo or --path.\n');
   }
-  if (Number(json) + Number(graph) + Number(serve) + Number(sessions) > 1) {
+  if (
+    Number(json) + Number(graph) + Number(serve) + Number(sessions) + Number(printWorkspace) >
+    1
+  ) {
     return {
       kind: 'output',
       result: {
         exitCode: 2,
         stdout: '',
-        stderr: '--json, --graph, --sessions and --serve are mutually exclusive.\n',
+        stderr:
+          '--json, --graph, --sessions, --serve and --print-workspace are mutually exclusive.\n',
       },
     };
   }
@@ -181,6 +191,7 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
     resume,
     fresh,
     watch,
+    printWorkspace,
   };
 }
 

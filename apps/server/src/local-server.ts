@@ -9,6 +9,7 @@ import type { ExcerptSource } from './excerpt-source.js';
 import { StudioFeed, type FeedEvent } from './feed.js';
 import { handleSessionRoute, isSessionRoute } from './session-routes.js';
 import { handleControlRoute, isControlRoute, type WatchControl } from './control-routes.js';
+import { handleAttestationRoute, isAttestationRoute } from './attestation-routes.js';
 
 const HOST = '127.0.0.1';
 const MAX_PATH_LENGTH = 2048;
@@ -280,7 +281,8 @@ export async function startStudioServer(
       }
       const sessionRoute = isSessionRoute(url.pathname);
       const controlRoute = isControlRoute(url.pathname);
-      if (req.method !== 'GET' && !head && !sessionRoute && !controlRoute) {
+      const attestationRoute = isAttestationRoute(url.pathname);
+      if (req.method !== 'GET' && !head && !sessionRoute && !controlRoute && !attestationRoute) {
         json(res, 405, { error: 'Method not allowed' });
         return;
       }
@@ -311,6 +313,13 @@ export async function startStudioServer(
       }
       if (url.search) {
         json(res, 400, { error: 'Query parameters not supported' }, head);
+        return;
+      }
+      if (attestationRoute) {
+        await handleAttestationRoute(req, res, url.pathname, {
+          sessions: feed.state().sessions,
+          origin: `http://${address}`,
+        });
         return;
       }
       if (controlRoute) {

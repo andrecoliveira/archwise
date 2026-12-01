@@ -11,6 +11,7 @@ const ERROR_STATUS: Readonly<Record<ServiceError, number>> = {
   'too-large': 413,
   'invalid-sandbox': 422,
   'invalid-label': 422,
+  'invalid-attestation': 422,
 };
 
 export function isSessionRoute(pathname: string): boolean {

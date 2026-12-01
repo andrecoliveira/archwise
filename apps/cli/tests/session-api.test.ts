@@ -223,3 +223,69 @@ test('POST /new reserves a fresh current session for same-origin callers', async
   expect(body).toMatchObject({ persisted: false, storeEnabled: true });
   expect(body.id).not.toBe(before.id);
 });
+
+test('attestations: put, list, replace and delete by view id, behind the session', async () => {
+  const { call, address } = await start();
+  const id = encodeURIComponent('calls:package:repo-a/package.json->package:repo-b/package.json');
+  const path = `/api/v1/attestations/edge/${id}`;
+  expect((await fetch(`${address}/api/v1/attestations`)).status).toBe(401);
+  const put = await call(path, {
+    method: 'PUT',
+    body: JSON.stringify({ verdict: 'confirmed', note: 'we call billing here' }),
+  });
+  expect(put.status).toBe(200);
+  expect(await put.json()).toMatchObject({
+    subjectKind: 'edge',
+    subjectId: 'calls:package:repo-a/package.json->package:repo-b/package.json',
+    verdict: 'confirmed',
+    note: 'we call billing here',
+  });
+  await call(path, { method: 'PUT', body: JSON.stringify({ verdict: 'rejected' }) });
+  const listed = (await (await call('/api/v1/attestations')).json()) as {
+    attestations: { verdict: string; note: unknown }[];
+  };
+  expect(listed.attestations).toMatchObject([{ verdict: 'rejected', note: null }]);
+  expect(JSON.stringify(listed)).not.toContain('/secret/absolute/root');
+  expect((await call(path, { method: 'DELETE' })).status).toBe(204);
+  expect((await call(path, { method: 'DELETE' })).status).toBe(404);
+});
+
+test('attestation mutations need a same origin, JSON and a valid body', async () => {
+  const { call } = await start();
+  const path = '/api/v1/attestations/node/package%3Aa';
+  const status = async (init: RequestInit) => (await call(path, init)).status;
+  expect(
+    await status({
+      method: 'PUT',
+      body: '{"verdict":"confirmed"}',
+      headers: { origin: 'http://evil.test' },
+    }),
+  ).toBe(403);
+  expect(
+    await status({
+      method: 'PUT',
+      body: '{"verdict":"confirmed"}',
+      headers: { 'content-type': 'text/plain' },
+    }),
+  ).toBe(415);
+  expect(await status({ method: 'PUT', body: '{"verdict":"maybe"}' })).toBe(422);
+  expect(await status({ method: 'PUT', body: 'nope' })).toBe(400);
+  expect(
+    await status({
+      method: 'PUT',
+      body: JSON.stringify({ verdict: 'confirmed', note: 'x'.repeat(5000) }),
+    }),
+  ).toBe(413);
+  expect(await status({ method: 'POST', body: '{}' })).toBe(405);
+  expect((await call('/api/v1/attestations/thing/x')).status).toBe(404);
+  expect((await call('/api/v1/attestations/node/%E0%A4%A')).status).not.toBe(200);
+});
+
+test('without the store, attestations are unavailable', async () => {
+  const { call } = await start(null);
+  expect((await call('/api/v1/attestations')).status).toBe(503);
+  expect(
+    (await call('/api/v1/attestations/node/x', { method: 'PUT', body: '{"verdict":"confirmed"}' }))
+      .status,
+  ).toBe(503);
+});

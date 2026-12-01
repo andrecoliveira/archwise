@@ -74,6 +74,8 @@ The server lives in `@archwise/server` (`apps/server`). It depends only on the a
 - The Studio refetches the graph on each newer `graph` event. It picks its opening mode for good only on the complete graph.
 - Sessions and revisions are recorded only for the complete graph.
 
+**Cross-repository relations** (Phase 6c). `resolveArchitecture` resolves a call with a declared host or env name against the other roots when its own root has no match. It also adds `crossRepository` to multi-root view graphs: relations with status and reasons, ambiguous references, unresolved calls and shared topic names. **Attestations** are a separate store table, served behind the session at `/api/v1/attestations`; the Studio overlays them on the graph and never sends them back into a revision.
+
 **Watch mode** (Phase 6b, `--serve --watch`) runs every scan, the first included, through one `RescanScheduler`. A rescan is driven by four parts:
 - **`watchRoots`** in `@archwise/discovery` triggers it.
 - **`StudioFeed.begin()`** starts it: the previous complete graph stays served, and no packages-only graph is published.

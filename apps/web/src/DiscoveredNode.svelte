@@ -3,7 +3,7 @@
   import { kindLabel, type GraphNode } from './graph-types.js';
   import { confidenceLevel, lineStyle, nodeReasonLine, secondLine } from './claims.js';
 
-  let { data, selected = false }: { data: { node: GraphNode; dimmed?: boolean; changed?: boolean }; selected?: boolean } = $props();
+  let { data, selected = false }: { data: { node: GraphNode; dimmed?: boolean; changed?: boolean; rejected?: boolean }; selected?: boolean } = $props();
 
   const node = $derived(data.node);
   /** Second line: technology, folder and, in multi-root workspaces, the repository. */
@@ -14,7 +14,7 @@
 
 <!-- The fill says what the component is; the outline style says how sure Archwise is (solid,
      dashed, dotted), and the first reason says why. Only selection uses the accent colour. -->
-<div class={`archwise-node discovered-node ${style}`} class:chosen={selected} class:dimmed={data.dimmed} class:inferred={node.confidence === 'inferred'}
+<div class={`archwise-node discovered-node ${style}`} class:chosen={selected} class:dimmed={data.dimmed} class:rejected={data.rejected} class:inferred={node.confidence === 'inferred'}
   data-kind={node.type} data-confidence={node.confidence}>
   <Handle type="target" position={Position.Left} class="archwise-handle archwise-handle-in" isConnectable={false} />
   <div class="discovered-kind">{kindLabel(node.type)}</div>

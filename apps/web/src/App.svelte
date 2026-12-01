@@ -50,6 +50,17 @@
   } from './live-scan.js';
   import { changesLine, fetchChanges, markedComponents, type GraphChanges } from './changes-client.js';
   import WatchBar from './WatchBar.svelte';
+  import CrossRepositoryPanel from './CrossRepositoryPanel.svelte';
+  import {
+    attestationKey,
+    crossRepositoryOf,
+    fetchAttestations,
+    orphanAttestations,
+    rejectedIds,
+    sendAttestation,
+    type Attestation,
+    type CrossRepositorySummary,
+  } from './cross-repository.js';
   import './studio.css';
 
   let graphData = $state<Graph | null>(null);
@@ -61,6 +72,22 @@
   /** What the last rescan changed against the previous revision (Phase 6a). */
   let changes = $state<GraphChanges | null>(null);
   const changedIds = $derived(markedComponents(changes));
+  // Relations across repositories and the user's verdicts (Phase 6c).
+  let crossRepository = $state<CrossRepositorySummary | null>(null);
+  let attestations = $state<ReadonlyMap<string, Attestation>>(new Map());
+  const rejected = $derived(rejectedIds(attestations));
+  async function loadAttestations(signal?: AbortSignal): Promise<void> {
+    const loaded = (await fetchAttestations()) ?? new Map();
+    // A slower answer for a previous load must not overwrite a newer workspace's verdicts.
+    if (!signal?.aborted) attestations = loaded;
+  }
+  async function attest(
+    kind: 'node' | 'edge',
+    id: string,
+    verdict: 'confirmed' | 'rejected' | null,
+  ): Promise<void> {
+    if (await sendAttestation(kind, id, verdict)) await loadAttestations();
+  }
   let loading = $state(true);
   let loadError = $state<string | null>(null);
   let selectedId: string | null = $state(null);
@@ -332,7 +359,8 @@
             : `Local API returned HTTP ${response.status}.`,
         );
       }
-      const payload = upgradeGraph(await response.json());
+      const raw: unknown = await response.json();
+      const payload = upgradeGraph(raw);
       if (payload === null) throw new Error('Unsupported graph format.');
       void loadScan(signal);
       void fetchChanges(signal, live ? loadedNumber : undefined).then((next) => {
@@ -347,6 +375,8 @@
       if (!signal.aborted) {
         const chosen = chooseWorkspaceGraph(detail, payload);
         graphData = chosen.graph;
+        // The panel describes the graph on the canvas: a historical session's own view.
+        crossRepository = crossRepositoryOf(chosen.historical ? detail?.view : raw);
         expandedGroups = new Set();
         latestGraph = payload;
         // Any load fetches the newest graph, so nothing waits any more.
@@ -360,6 +390,9 @@
         initialDocument = detail?.sandbox ?? null;
         sessionId = current.ok ? current.value.id : null;
         storeEnabled = current.ok && current.value.storeEnabled;
+        // Attestations live in the store; without it there are none to ask for.
+        if (storeEnabled) void loadAttestations(signal);
+        else attestations = new Map();
         setupAutosave(sessionId, storeEnabled);
         workspaceKey += 1;
         loading = false;
@@ -542,6 +575,11 @@
       {/if}
       {#if studioMode === 'explore'}
         <LibraryNote connections={libraryNotes} onShowAll={() => (graphView = 'all')} />
+        {#if crossRepository && graph}
+          <CrossRepositoryPanel summary={crossRepository} {graph} {attestations}
+            orphans={orphanAttestations(attestations, graph)} canAttest={storeEnabled}
+            onAttest={(kind, id, verdict) => void attest(kind, id, verdict)} />
+        {/if}
       {/if}
       {#if live?.watch && live.watch.state !== 'off'}
         <WatchBar watch={live.watch} rescanning={isRescanning(live)} />
@@ -588,7 +626,7 @@
           </div>
         {:else}
         {#key workspaceKey}
-          <ArchitectureCanvas {graph} view={canvasGraph} visibleIds={canvasVisibleIds} bind:selectedId bind:mode={studioMode} {addRequest} {nodeStyle} filter={countFilter} changed={changedIds}
+          <ArchitectureCanvas {graph} view={canvasGraph} visibleIds={canvasVisibleIds} bind:selectedId bind:mode={studioMode} {addRequest} {nodeStyle} filter={countFilter} changed={changedIds} {rejected}
             {initialDocument} onDocumentChange={(text) => autosave?.schedule(text)}
             onRestoreFailed={restoreFailed} />
         {/key}
@@ -620,7 +658,9 @@
       {:else if graph && shownGraph}
         {#if foldedInto?.group}<p class="quiet">Shown on the canvas inside {foldedInto.group.key}/.</p>{/if}
         <Inspector node={selected} view={shownGraph} full={graph} {excerptIds} {historical}
-          bind:tab={inspectorTab} onSelect={(id) => (selectedId = id)} />
+          bind:tab={inspectorTab} onSelect={(id) => (selectedId = id)}
+          attestation={selected ? attestations.get(attestationKey('node', selected.id)) : undefined}
+          onAttest={storeEnabled && selected ? (verdict) => void attest('node', selected!.id, verdict) : undefined} />
       {/if}
       {#if currentQuestion}
         <section aria-label="Architecture Coach">

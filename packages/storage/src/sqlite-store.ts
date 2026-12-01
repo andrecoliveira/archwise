@@ -1,4 +1,5 @@
 import type {
+  Attestation,
   SessionChanges,
   Store,
   StoredRevision,
@@ -266,6 +267,16 @@ function toSession(row: SessionRow | undefined): StoredSession | null {
   };
 }
 
+interface AttestationRow {
+  workspace_id: string;
+  subject_kind: 'node' | 'edge';
+  subject_id: string;
+  verdict: 'confirmed' | 'rejected';
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 interface ScanRow {
   id: string;
   workspace_id: string;
@@ -353,6 +364,27 @@ function createSqliteStore(
       ),
     });
 
+  let attestationStatements: {
+    list: StatementSync;
+    put: StatementSync;
+    remove: StatementSync;
+  } | null = null;
+  const attestationQueries = () =>
+    (attestationStatements ??= {
+      list: db.prepare(
+        'SELECT * FROM attestations WHERE workspace_id = ? ORDER BY subject_kind, subject_id',
+      ),
+      put: db.prepare(
+        `INSERT INTO attestations (workspace_id, subject_kind, subject_id, verdict, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (workspace_id, subject_kind, subject_id) DO UPDATE SET
+           verdict = excluded.verdict, note = excluded.note, updated_at = excluded.updated_at`,
+      ),
+      remove: db.prepare(
+        'DELETE FROM attestations WHERE workspace_id = ? AND subject_kind = ? AND subject_id = ?',
+      ),
+    });
+
   return {
     path,
     quarantinedPath,
@@ -434,6 +466,33 @@ function createSqliteStore(
         );
       },
       latest: (workspaceId) => toScan(scanQueries().latest.get(workspaceId) as ScanRow | undefined),
+    },
+    attestations: {
+      list: (workspaceId) =>
+        (attestationQueries().list.all(workspaceId) as unknown as AttestationRow[]).map(
+          (row): Attestation => ({
+            workspaceId: row.workspace_id,
+            subjectKind: row.subject_kind,
+            subjectId: row.subject_id,
+            verdict: row.verdict,
+            note: row.note,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+          }),
+        ),
+      put(attestation) {
+        attestationQueries().put.run(
+          attestation.workspaceId,
+          attestation.subjectKind,
+          attestation.subjectId,
+          attestation.verdict,
+          attestation.note,
+          attestation.createdAt,
+          attestation.updatedAt,
+        );
+      },
+      delete: (workspaceId, kind, id) =>
+        Number(attestationQueries().remove.run(workspaceId, kind, id).changes) > 0,
     },
     analysisCache: {
       get(key) {

@@ -38,7 +38,9 @@ node apps/cli/dist/bin.js --path /absolute/path/to/your/project --graph
 
 Without a flag, the CLI prints a summary: manifests, entries and repositories, a count per skip reason, and a warning if a budget truncated the scan. Ctrl+C cancels a scan with exit code 130. See [Discovery](discovery.md#safe-inventory) for the skip reasons and budgets.
 
-To see several repositories as one system, pass `--repo` once per repository, for example `--repo /work/api --repo /work/web`, or list them in a workspace file and pass `--workspace <file>` ([Discovery](discovery.md#several-repositories)).
+To see several repositories as one system, pass `--repo` once per repository, for example `--repo /work/api --repo /work/web`, or list them in a workspace file and pass `--workspace <file>` ([Discovery](discovery.md#several-repositories)). `--print-workspace` prints such a file for the repositories you name: review it, then save it with `> archwise.workspace.json` in the current directory.
+
+With several repositories, the **Across repositories** panel above the canvas lists the relations that cross them, each with its status and reasons. It also lists ambiguous references, unresolved calls and topic names shared by several repositories. **Confirm** or **Reject** a relation there, or a component in the inspector. Rejected components and relations are drawn faded. Your verdicts stay in the local store, never in your repositories.
 
 `--graph` prints the architecture graph (version 2): frontends, services, libraries, datastores, queues and external systems, each with its confidence (`observed` or `inferred`), reasons and evidence, plus the list of inputs that were not analyzed. Use `--json` for the inventory instead of the graph, or `--serve --no-open` to avoid automatic browser launch. Both JSON outputs use repository-relative paths and omit the absolute project root. They still contain your package and Compose service names, so review them before sharing.
 

@@ -1,5 +1,5 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { dirname, parse, resolve } from 'node:path';
+import { dirname, isAbsolute, parse, relative, resolve, sep } from 'node:path';
 import type { RootRequest } from '@archwise/application';
 import { parseWorkspaceFile } from '@archwise/schemas';
 
@@ -77,4 +77,21 @@ export async function loadWorkspaceFile(file: string): Promise<readonly RootRequ
     roots.push(entry.label === undefined ? { path } : { path, label: entry.label });
   }
   return roots;
+}
+
+/**
+ * `--print-workspace` (spec 2026-11-30 §10): a workspace file for these roots, paths relative
+ * to `base` with '/' separators. Printed for the user to review and save; never written here.
+ */
+export function formatWorkspaceFile(
+  roots: readonly { readonly absolute: string; readonly label: string }[],
+  base: string,
+): string {
+  const repositories = roots.map((root) => {
+    const rel = relative(base, root.absolute);
+    // Another drive on Windows has no relative path: keep it absolute.
+    const path = rel === '' ? '.' : isAbsolute(rel) ? root.absolute : rel.split(sep).join('/');
+    return { path, label: root.label };
+  });
+  return `${JSON.stringify({ format: 'archwise.workspace', version: 1, repositories }, null, 2)}\n`;
 }

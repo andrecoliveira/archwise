@@ -106,9 +106,13 @@ _Avoid_: Deduced, guessed, probable
 Something Archwise found but could not classify.
 _Avoid_: Unrecognized, other
 
-**Confirmation**:
-A future user attestation that a claim is true. It is stored apart from the evidence and never rewrites it.
-_Avoid_: Approval, verification
+**Attestation**:
+A user's statement about one discovered component or relation: **confirmed** or **rejected**, with an optional note. It is stored apart from the evidence and the revisions, and never rewrites them. A rejected component or relation is drawn faded, not removed.
+_Avoid_: Approval, verification, override
+
+**Cross-repository relation**:
+A relation whose two ends are in different user roots of a multi-root workspace (a root and its own nested repository count as one). It is **confirmed** when evidence names both ends, and **inferred** when a rule matched declared names.
+_Avoid_: External link, cross-link
 
 **Analysis**:
 One analyzer run over one repository; the unit that the analyzer cache reuses when none of its inputs changed.

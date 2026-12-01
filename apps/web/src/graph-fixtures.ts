@@ -1,3 +1,4 @@
+import type { CrossRepositorySummary } from './cross-repository.js';
 import type { Graph, GraphEdge, GraphNode } from './graph-types.js';
 
 /** Test helpers: a discovered v2 node or edge with sensible defaults. */
@@ -54,3 +55,21 @@ export function graphOf(
     ...overrides,
   };
 }
+
+/** A cross-repository summary with one item of each kind (Phase 6c). */
+export const crossRepositorySummary: CrossRepositorySummary = {
+  relations: [{ edgeId: 'calls:a->b', status: 'inferred', reasons: ['http-env:BILLING_URL'] }],
+  ambiguous: [
+    {
+      sourceId: 'a',
+      reference: '${process.env.API_URL}/x',
+      candidates: ['x', 'y'],
+      code: 'ambiguous-call',
+    },
+  ],
+  unresolved: [
+    { sourceId: 'a', kind: 'call', target: 'http://nowhere/x', code: 'no-matching-service' },
+  ],
+  sharedTopics: [{ technology: 'kafka', name: 'orders', topicIds: ['t1', 't2'] }],
+  totals: { relations: 1, ambiguous: 1, unresolved: 1, sharedTopics: 1 },
+};

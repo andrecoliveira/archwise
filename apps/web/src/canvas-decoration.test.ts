@@ -110,3 +110,14 @@ test('components the last rescan added or changed are marked', () => {
   const plain = decorate(NODES, EDGES, { selected: null, focus: true });
   expect(plain.nodes.some((n) => n.data.changed)).toBe(false);
 });
+
+test('components and relations the user rejected are marked, not removed', () => {
+  const { nodes, edges } = decorate(NODES, EDGES, {
+    selected: null,
+    focus: true,
+    rejected: new Set(['worker', 'api->db']),
+  });
+  expect(nodes.filter((n) => n.data.rejected).map((n) => n.id)).toEqual(['worker']);
+  expect(edges.filter((e) => e.data!.rejected).map((e) => e.id)).toEqual(['api->db']);
+  expect(nodes).toHaveLength(NODES.length);
+});
