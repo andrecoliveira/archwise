@@ -10,6 +10,9 @@
   import SimulationPanel from './SimulationPanel.svelte';
   import ScenarioWorkbench from './ScenarioWorkbench.svelte';
   import { DEFAULT_SETTINGS, pruneSettings, type SimulationSettings } from './scenario-adapter.js';
+  import type { InterviewState } from '@archwise/interviewer';
+  import InterviewPanel from './InterviewPanel.svelte';
+  import { interviewFacts } from './interview-facts.js';
   import ArchitectureNode from './ArchitectureNode.svelte';
   import DiscoveredNode from './DiscoveredNode.svelte';
   import IsoNode from './IsoNode.svelte';
@@ -154,10 +157,9 @@
   $effect(() => {
     if (mode !== 'sandbox') untrack(() => (compareOpen = false));
   });
-  const comparison = $derived.by(() => {
-    if (!compareOpen || mode !== 'sandbox') return null;
-    // What the user rejected is not part of the graph being compared (Phase 6c attestations).
-    const base = {
+  /** What the user rejected is not part of the graph being compared (Phase 6c attestations). */
+  function comparisonBase() {
+    return {
       nodes: graph.nodes.filter((item) => !rejected.has(item.id)).map((item) => ({
         id: item.id,
         label: item.label,
@@ -171,9 +173,34 @@
         type: item.type,
       })),
     };
-    const result = compareSandbox(base, proposal);
+  }
+  const comparison = $derived.by(() => {
+    if (!compareOpen || mode !== 'sandbox') return null;
+    const result = compareSandbox(comparisonBase(), proposal);
     return { result, lines: narrative(result, nodeLabel) };
   });
+  /** Interview practice (Phase 9a): its facts are computed only while the panel is open. */
+  let interviewOpen = $state(false);
+  $effect(() => {
+    if (mode !== 'sandbox') untrack(() => (interviewOpen = false));
+  });
+  const facts = $derived.by(() => {
+    if (!interviewOpen || mode !== 'sandbox') return null;
+    return interviewFacts({
+      graph,
+      rejected,
+      document: currentDocument,
+      comparison: compareSandbox(comparisonBase(), proposal),
+      notes: proposal.annotations.length,
+      settings: history.simulation ?? DEFAULT_SETTINGS,
+      label: nodeLabel,
+    });
+  });
+  function updateInterview(next: InterviewState | undefined): void {
+    const { interview: _previous, ...rest } = history;
+    history = next ? { ...rest, interview: next } : rest;
+    onDocumentChange(serializeHistory(history));
+  }
   let renameValue = $state('');
   let noteKind = $state<AnnotationKind>('question');
   let noteText = $state('');
@@ -941,47 +968,56 @@
       {/if}
     </section>
   {/if}
-  <details class="compare-panel" ontoggle={(event) => (compareOpen = (event.currentTarget as HTMLDetailsElement).open)}>
-    <summary>Compare with the discovered graph</summary>
-    {#if comparison}
-      <ul aria-label="What this Sandbox changes">
-        {#each comparison.lines as line, i (i)}<li>{line}</li>{/each}
-      </ul>
-      {#if comparison.result.singlePointsOfFailure.introduced.length > 0}
-        <p>New single points of failure:
-          {#each comparison.result.singlePointsOfFailure.introduced as id, i (id)}{i > 0 ? ', ' : ''}<button type="button" class="link-button" onclick={() => { if (!id.startsWith('sandbox-')) showContext = true; selectedId = id; }}>{nodeLabel(id)}</button>{/each}
-        </p>
+  <!-- One row of closed summaries, so the canvas keeps its height; an open one takes the row. -->
+  <div class="sandbox-tools">
+    <details class="compare-panel" ontoggle={(event) => (compareOpen = (event.currentTarget as HTMLDetailsElement).open)}>
+      <summary>Compare with the discovered graph</summary>
+      {#if comparison}
+        <ul aria-label="What this Sandbox changes">
+          {#each comparison.lines as line, i (i)}<li>{line}</li>{/each}
+        </ul>
+        {#if comparison.result.singlePointsOfFailure.introduced.length > 0}
+          <p>New single points of failure:
+            {#each comparison.result.singlePointsOfFailure.introduced as id, i (id)}{i > 0 ? ', ' : ''}<button type="button" class="link-button" onclick={() => { if (!id.startsWith('sandbox-')) showContext = true; selectedId = id; }}>{nodeLabel(id)}</button>{/each}
+          </p>
+        {/if}
+        <p class="compare-note">Structural rules only: cycles, single points of failure and relations between repositories. Latency and cost come from the simulator.</p>
       {/if}
-      <p class="compare-note">Structural rules only: cycles, single points of failure and relations between repositories. Latency and cost come from the simulator.</p>
-    {/if}
-  </details>
-  <details class="notes-panel">
-    <summary>Notes · {proposal.annotations.length}</summary>
-    {#if proposal.annotations.length === 0}<p>No decisions, questions or risks noted yet.</p>{/if}
-    <ul aria-label="Sandbox notes">
-      {#each proposal.annotations as note (note.id)}
-        <li>
-          <span class="note-kind">{note.kind === 'decision' ? 'Decision' : note.kind === 'question' ? 'Question' : 'Risk'}</span>
-          <span>{note.text}</span>
-          <small>about {nodeLabel(note.target)}</small>
-          <button type="button" onclick={() => propose([{ op: 'remove-annotation', id: note.id }])} aria-label={`Remove note: ${note.text}`}>Remove</button>
-        </li>
-      {/each}
-    </ul>
-    <form onsubmit={(event) => { event.preventDefault(); addNote(); }}>
-      <label for="note-kind">Kind</label>
-      <select id="note-kind" bind:value={noteKind}>
-        <option value="decision">Decision</option>
-        <option value="question">Question</option>
-        <option value="risk">Risk</option>
-      </select>
-      <label for="note-text">Note</label>
-      <input id="note-text" maxlength="1000" bind:value={noteText} />
-      <label><input type="checkbox" bind:checked={noteOnSelection} disabled={!annotatable(noteSubject)} />
-        About {annotatable(noteSubject) ? nodeLabel(noteSubject) : 'the whole Sandbox'}</label>
-      <button type="submit" disabled={noteText.trim() === ''}>Add note</button>
-    </form>
-  </details>
+    </details>
+    <details class="notes-panel">
+      <summary>Notes · {proposal.annotations.length}</summary>
+      {#if proposal.annotations.length === 0}<p>No decisions, questions or risks noted yet.</p>{/if}
+      <ul aria-label="Sandbox notes">
+        {#each proposal.annotations as note (note.id)}
+          <li>
+            <span class="note-kind">{note.kind === 'decision' ? 'Decision' : note.kind === 'question' ? 'Question' : 'Risk'}</span>
+            <span>{note.text}</span>
+            <small>about {nodeLabel(note.target)}</small>
+            <button type="button" onclick={() => propose([{ op: 'remove-annotation', id: note.id }])} aria-label={`Remove note: ${note.text}`}>Remove</button>
+          </li>
+        {/each}
+      </ul>
+      <form onsubmit={(event) => { event.preventDefault(); addNote(); }}>
+        <label for="note-kind">Kind</label>
+        <select id="note-kind" bind:value={noteKind}>
+          <option value="decision">Decision</option>
+          <option value="question">Question</option>
+          <option value="risk">Risk</option>
+        </select>
+        <label for="note-text">Note</label>
+        <input id="note-text" maxlength="1000" bind:value={noteText} />
+        <label><input type="checkbox" bind:checked={noteOnSelection} disabled={!annotatable(noteSubject)} />
+          About {annotatable(noteSubject) ? nodeLabel(noteSubject) : 'the whole Sandbox'}</label>
+        <button type="submit" disabled={noteText.trim() === ''}>Add note</button>
+      </form>
+    </details>
+    <details class="interview-details" ontoggle={(event) => (interviewOpen = (event.currentTarget as HTMLDetailsElement).open)}>
+      <summary>Interview practice{history.interview ? ` · ${Object.keys(history.interview.answers).length} answered` : ''}</summary>
+      {#if facts}
+        <InterviewPanel {facts} interview={history.interview} onInterview={updateInterview} />
+      {/if}
+    </details>
+  </div>
 {/if}
 {#if mode === 'sandbox' && selectedEdge}
   <section class="connection-inspector" aria-label="Connection intent editor">

@@ -293,3 +293,18 @@ test('simulation settings are saved with the history and read back defensively',
   const parsed = parseSandboxText(serializeHistory(history), SIG, base);
   expect(parsed.simulation).toEqual(history.simulation);
 });
+
+test('the interview is saved with the history; one that no longer reads is dropped', async () => {
+  const { answer, ask, newInterview } = await import('@archwise/interviewer');
+  const interview = answer(
+    ask(newInterview('coach', 'core'), 'obs-signals'),
+    'obs-signals',
+    'errors',
+  );
+  const history = { ...step(emptyHistory(SIG), ['Api']), interview };
+  expect(parseSandboxText(serializeHistory(history), SIG, base).interview).toEqual(interview);
+  const broken = { ...history, interview: { ...interview, mode: 'oracle' } };
+  const parsed = parseSandboxText(JSON.stringify(broken), SIG, base);
+  expect(parsed.interview).toBeUndefined();
+  expect(parsed.edits).toHaveLength(history.edits.length);
+});

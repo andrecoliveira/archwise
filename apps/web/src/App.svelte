@@ -16,7 +16,6 @@
   } from './session-client.js';
   import { chooseWorkspaceGraph } from './session-view.js';
   import { CATALOG_GROUPS, searchCatalog } from './component-catalog.js';
-  import { getCoachQuestions } from './architecture-coach.js';
   import { kindLabel, matchesSearch, upgradeGraph, type Graph } from './graph-types.js';
   import {
     graphForView,
@@ -434,9 +433,6 @@
     writeNodeStyle(safeStorage(), styleView, style);
     styleRevision += 1;
   }
-  const coachQuestions = $derived(graph ? getCoachQuestions(graph, selectedId) : []);
-  let questionIndex = $state(0);
-  const currentQuestion = $derived(coachQuestions[questionIndex % Math.max(coachQuestions.length, 1)]);
 
   const UNSAVED_SWITCH =
     'Your latest changes are not saved yet. Retry saving, or export them as JSON, before switching.';
@@ -820,12 +816,11 @@
           attestation={selected ? attestations.get(attestationKey('node', selected.id)) : undefined}
           onAttest={storeEnabled && selected ? (verdict) => void attest('node', selected!.id, verdict) : undefined} />
       {/if}
-      {#if currentQuestion}
-        <section aria-label="Architecture Coach">
-          <h2>Architecture Coach · Offline</h2>
-          <p>{currentQuestion.question}</p>
-          <p>{currentQuestion.explanation}</p>
-          <button type="button" onclick={() => (questionIndex += 1)}>Next question</button>
+      {#if graph && studioMode !== 'sandbox'}
+        <section aria-label="Interview practice">
+          <h2>Interview practice · Offline</h2>
+          <p>Practise system design on this project: questions tied to what Archwise found, hints, and a scored review. It lives in the Sandbox, beside your proposal.</p>
+          <button type="button" onclick={() => (studioMode = 'sandbox')}>Practise in the Sandbox</button>
         </section>
       {/if}
     </aside>

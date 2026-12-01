@@ -68,6 +68,13 @@ export default {
       to: { pathNot: '^packages/simulator/src/' },
     },
     {
+      // The interviewer is pure rules over a summary of the work: no AI, network or app code.
+      name: 'interviewer-inward-only',
+      severity: 'error',
+      from: { path: '^packages/interviewer/src/' },
+      to: { pathNot: '^packages/interviewer/src/' },
+    },
+    {
       name: 'server-inward-only',
       comment: 'The loopback server depends only on contracts; files are read by its caller.',
       severity: 'error',
