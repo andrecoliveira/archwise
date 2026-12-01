@@ -7,7 +7,9 @@ Archwise persists **only hypothetical Sandbox content**, as a versioned JSON doc
 1. Run the [local Alpha](alpha-testing.md), open the Architecture Studio and enter **Sandbox**.
 2. Add proposed components, set their capacities and other simulation values, connect proposed nodes and optionally save scenarios A and B.
 3. Changes are saved automatically to the current session in the local store. A page reload restores them, and later launches can resume the session from **Sessions** or with `--resume`. Browser `localStorage` is no longer used.
-4. Every change is one step of the Sandbox **history** (Phase 7). **Undo** and **Redo**, in the toolbar or with `Ctrl/Cmd+Z` and `Shift+Ctrl/Cmd+Z`, move through it. The toolbar shows "Step N of M".
+4. Every change is one step of the Sandbox **history** (Phase 7). A drag is one step, recorded when you drop the component. **Undo** and **Redo**, in the toolbar or with `Ctrl/Cmd+Z` and `Shift+Ctrl/Cmd+Z` (or `Ctrl+Y`) while the canvas has focus, move through it. The toolbar shows "Step N of M".
+   - **Refused changes.** A change the history refuses is undone at once with a message, so a saved session always opens again. Examples are an empty name and credential-like text.
+   - **Long histories.** A history near its limits (2,000 operations, about 200 KiB) merges its older steps into one and says so. Saving never stops, but checkpoints before the merge are gone.
    - **Save checkpoint** names the current step, and **Go to checkpoint** returns to one.
    - **Discard Sandbox** empties the Sandbox and its history after you confirm in the page; the A/B snapshots stay.
    - **Duplicate**, in Sessions, copies a saved session.

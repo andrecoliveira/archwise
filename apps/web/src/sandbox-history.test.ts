@@ -8,6 +8,7 @@ import {
   emptyHistory,
   jumpTo,
   parseSandboxText,
+  HISTORY_BYTE_BUDGET,
   record,
   redo,
   saveCheckpoint,
@@ -40,8 +41,11 @@ const doc = (
   draft: { ...defaultSimulationDraft(), ...overrides },
 });
 
-const step = (history: ReturnType<typeof emptyHistory>, labels: string[]) =>
-  record(history, base, stateFromDocument(doc(labels)));
+const step = (history: ReturnType<typeof emptyHistory>, labels: string[]) => {
+  const outcome = record(history, base, stateFromDocument(doc(labels)));
+  if (!outcome.ok) throw new Error(outcome.message);
+  return outcome.history;
+};
 const labels = (history: ReturnType<typeof emptyHistory>) =>
   currentState(history, base).nodes.map((node) => node.label);
 
@@ -137,4 +141,78 @@ test('a discovered element in the log needs the same base', () => {
     'package:api',
   ]);
   expect(() => parseSandboxText(text, SIG, baseOf(graphOf([])))).toThrow(/invalid/);
+});
+
+test('a change the log refuses is reported and never stored', () => {
+  const history = step(emptyHistory(SIG), ['Api']);
+  const outcome = record(history, base, stateFromDocument(doc([''])));
+  expect(outcome.ok).toBe(false);
+  expect(!outcome.ok && outcome.message).toMatch(/1 to 80 characters/);
+  const secret = record(history, base, stateFromDocument(doc([`ghp_${'a'.repeat(36)}`])));
+  expect(secret.ok).toBe(false);
+  expect(labels(history)).toEqual(['Api']);
+});
+
+test('a v1 session with a name the log refuses still opens, under a neutral name', () => {
+  const v1 = doc(['', 'Cache']);
+  const history = parseSandboxText(JSON.stringify(v1), SIG, base);
+  expect(labels(history)).toEqual(['Component 1', 'Cache']);
+});
+
+test('proposal parts the canvas does not hold survive a canvas change', () => {
+  const marked = {
+    ...emptyHistory(SIG),
+    edits: [
+      {
+        operations: [
+          { op: 'mark-removed' as const, subject: 'node' as const, id: 'package:api' },
+          {
+            op: 'annotate' as const,
+            id: 'note-1',
+            target: null,
+            kind: 'risk' as const,
+            text: 'Single region',
+          },
+        ],
+      },
+    ],
+    cursor: 1,
+  };
+  const next = step(marked, ['Cache']);
+  const state = currentState(next, base);
+  expect(state.removed.nodes).toEqual(['package:api']);
+  expect(state.annotations.map((note) => note.text)).toEqual(['Single region']);
+  expect(next.edits).toHaveLength(2);
+});
+
+test('a long history merges its older steps instead of refusing to save', () => {
+  let history = emptyHistory(SIG);
+  let compacted = false;
+  for (let i = 0; i < 2500 && !compacted; i++) {
+    const outcome = record(
+      history,
+      base,
+      stateFromDocument({ ...doc(['Api']), nodes: [{ ...doc(['Api']).nodes[0]!, x: i + 1 }] }),
+    );
+    if (!outcome.ok) throw new Error(outcome.message);
+    compacted = outcome.compacted;
+    history = outcome.history;
+  }
+  expect(compacted).toBe(true);
+  expect(history.edits.length).toBeLessThanOrEqual(2);
+  expect(new TextEncoder().encode(serializeHistory(history)).length).toBeLessThan(
+    HISTORY_BYTE_BUDGET,
+  );
+  expect(currentState(history, base).nodes[0]!.x).toBeGreaterThan(1);
+});
+
+test('a preset-less node never records a spurious preset change', () => {
+  const history = step(emptyHistory(SIG), ['Api']);
+  const withEmpty = doc(['Api']);
+  const outcome = record(
+    history,
+    base,
+    stateFromDocument({ ...withEmpty, nodes: [{ ...withEmpty.nodes[0]!, preset: '' }] }),
+  );
+  expect(outcome.ok && outcome.history).toBe(history);
 });

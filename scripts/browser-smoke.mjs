@@ -433,6 +433,17 @@ try {
     movedApp.x !== previousApp.x || movedApp.y !== previousApp.y,
     'Dragging a node should persist its new canvas position.',
   );
+  // Phase 7a: a drag is one step; Undo puts the component back, Redo moves it again.
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await waitForDocument((doc) => {
+    const node = doc.nodes.find((item) => item.id === appId);
+    return node && node.x === previousApp.x && node.y === previousApp.y;
+  }, 'undone drag');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await waitForDocument((doc) => {
+    const node = doc.nodes.find((item) => item.id === appId);
+    return node && node.x === movedApp.x && node.y === movedApp.y;
+  }, 'redone drag');
 
   // The actual browser download and file import must round-trip without a server.
   const downloadPromise = page.waitForEvent('download');

@@ -184,6 +184,20 @@ const sortedInsert = (list: readonly string[], id: string): string[] =>
 const linkKey = (link: { source: string; target: string }): string =>
   JSON.stringify([link.source, link.target]);
 
+/** The base's id sets, built once per base object: a replay applies thousands of operations. */
+const baseIndexes = new WeakMap<SandboxBase, { nodes: Set<string>; edges: Set<string> }>();
+function indexOf(base: SandboxBase): { nodes: Set<string>; edges: Set<string> } {
+  let index = baseIndexes.get(base);
+  if (!index) {
+    index = {
+      nodes: new Set(base.nodes.map((node) => node.id)),
+      edges: new Set(base.edges.map((edge) => edge.id)),
+    };
+    baseIndexes.set(base, index);
+  }
+  return index;
+}
+
 /** `sandbox-12` → 12: ids order by creation, whatever their digit count. */
 const serial = (id: string): number => Number(id.slice(id.lastIndexOf('-') + 1));
 const bySerial = (a: string, b: string): number => serial(a) - serial(b) || compareCodeUnits(a, b);
@@ -272,8 +286,7 @@ export function applyOperation(
   const ok = (next: SandboxState): ApplyResult => ({ ok: true, state: canonical(next) });
   if (!isSandboxOperation(operation)) return fail('invalid-operation');
   const proposed = new Map(state.nodes.map((node) => [node.id, node]));
-  const discoveredNodes = new Set(base.nodes.map((node) => node.id));
-  const discoveredEdges = new Set(base.edges.map((edge) => edge.id));
+  const { nodes: discoveredNodes, edges: discoveredEdges } = indexOf(base);
   const a = state.assumptions;
   switch (operation.op) {
     case 'add-node': {

@@ -1,6 +1,7 @@
 import {
   EMPTY_SANDBOX_STATE,
   SANDBOX_LIMITS,
+  applyOperation,
   diffStates,
   isSandboxOperation,
   replay,
@@ -64,7 +65,7 @@ export function stateFromDocument(document: SandboxDocument): SandboxState {
       id: node.id,
       label: node.label,
       kind: node.kind,
-      ...(node.preset === undefined ? {} : { preset: node.preset }),
+      ...(node.preset === undefined || node.preset === '' ? {} : { preset: node.preset }),
       x: node.x,
       y: node.y,
     })),
@@ -133,24 +134,75 @@ export function currentState(history: SandboxHistory, base: SandboxBase): Sandbo
   return result.state;
 }
 
-/** Records the change to `next` as one edit; drops the redo tail. No change, no edit. */
+/** Histories stay well under the store's 256 KiB Sandbox limit, as compact JSON. */
+export const HISTORY_BYTE_BUDGET = 200 * 1024;
+
+export type RecordOutcome =
+  | { readonly ok: true; readonly history: SandboxHistory; readonly compacted: boolean }
+  | { readonly ok: false; readonly message: string };
+
+const REFUSALS: Readonly<Record<string, string>> = {
+  'invalid-label': 'A name needs 1 to 80 characters, without control characters.',
+  'secret-pattern': 'That text looks like a credential, so it was not saved.',
+  limit: 'The Sandbox is at its size limit (100 components, 300 connections).',
+};
+
+/**
+ * Records the change to the canvas state `canvas` as one edit, and drops the redo tail. The
+ * proposal parts the canvas does not hold (removed and renamed discovered elements, and
+ * annotations) carry over from the current state. Every new operation is validated: a change
+ * the log refuses is reported, never stored. A history over the operation limit or the byte
+ * budget merges its older steps into one, so saving never stops.
+ */
 export function record(
   history: SandboxHistory,
   base: SandboxBase,
-  next: SandboxState,
-): SandboxHistory {
-  const operations = diffStates(currentState(history, base), next);
-  if (operations.length === 0) return history;
-  const kept = history.edits.slice(0, history.cursor);
-  if (flatten(kept).length + operations.length > SANDBOX_LIMITS.operations) {
-    throw new Error('The Sandbox history is full. Save a checkpoint and start a new session.');
-  }
-  return {
-    ...history,
-    edits: [...kept, { operations }],
-    cursor: kept.length + 1,
-    checkpoints: history.checkpoints.filter((checkpoint) => checkpoint.at <= kept.length),
+  canvas: SandboxState,
+): RecordOutcome {
+  const current = currentState(history, base);
+  const kept = new Set(canvas.nodes.map((node) => node.id));
+  const next: SandboxState = {
+    ...canvas,
+    removed: current.removed,
+    relabelled: current.relabelled,
+    annotations: current.annotations.filter(
+      (note) =>
+        note.target === null || !note.target.startsWith('sandbox-') || kept.has(note.target),
+    ),
   };
+  const operations = diffStates(current, next);
+  if (operations.length === 0) return { ok: true, history, compacted: false };
+  let probe = current;
+  for (const operation of operations) {
+    const applied = applyOperation(probe, operation, base);
+    if (!applied.ok) {
+      return {
+        ok: false,
+        message: REFUSALS[applied.issue] ?? 'That change is not valid in the Sandbox.',
+      };
+    }
+    probe = applied.state;
+  }
+  const keptEdits = history.edits.slice(0, history.cursor);
+  let result: SandboxHistory = {
+    ...history,
+    edits: [...keptEdits, { operations }],
+    cursor: keptEdits.length + 1,
+    checkpoints: history.checkpoints.filter((checkpoint) => checkpoint.at <= keptEdits.length),
+  };
+  const tooBig = (candidate: SandboxHistory): boolean =>
+    flatten(candidate.edits).length > SANDBOX_LIMITS.operations ||
+    new TextEncoder().encode(serializeHistory(candidate)).length > HISTORY_BYTE_BUDGET;
+  if (!tooBig(result)) return { ok: true, history: result, compacted: false };
+  // Merge everything before this change into one step; checkpoints inside it are gone.
+  const merged = diffStates(EMPTY_SANDBOX_STATE, current);
+  result = {
+    ...history,
+    edits: [...(merged.length > 0 ? [{ operations: merged }] : []), { operations }],
+    cursor: merged.length > 0 ? 2 : 1,
+    checkpoints: [],
+  };
+  return { ok: true, history: result, compacted: true };
 }
 
 export const canUndo = (history: SandboxHistory): boolean => history.cursor > 0;
@@ -172,13 +224,20 @@ export function saveCheckpoint(history: SandboxHistory, name: string): SandboxHi
   return {
     ...history,
     checkpoints: [...others, { name: trimmed, at: history.cursor }].sort(
-      (a, b) => a.at - b.at || a.name.localeCompare(b.name),
+      (a, b) => a.at - b.at || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
     ),
   };
 }
 
 export const jumpTo = (history: SandboxHistory, at: number): SandboxHistory =>
   at >= 0 && at <= history.edits.length ? { ...history, cursor: at } : history;
+
+function validProposedLabel(label: string): boolean {
+  const probe = replay({ nodes: [], edges: [] }, [
+    { op: 'add-node', id: 'sandbox-1', label, kind: 'service', x: 0, y: 0 },
+  ]);
+  return probe.ok;
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -204,7 +263,17 @@ export function parseSandboxText(
   }
   if (isRecord(input) && input.version === 1) {
     const v1 = parseSandboxDocument(text, signature);
-    const operations = diffStates(EMPTY_SANDBOX_STATE, stateFromDocument(v1));
+    const state = stateFromDocument(v1);
+    // v1 accepted names the log refuses (empty, control characters, credential-like): such a
+    // node keeps its place under a neutral name, so an old session always opens.
+    const operations = diffStates(EMPTY_SANDBOX_STATE, {
+      ...state,
+      nodes: state.nodes.map((node) =>
+        validProposedLabel(node.label) ? node : { ...node, label: `Component ${node.id.slice(8)}` },
+      ),
+    });
+    const migrated = replay(base, operations);
+    if (!migrated.ok) throw new Error('This Sandbox could not be migrated to the history format.');
     return {
       ...emptyHistory(signature),
       edits: operations.length === 0 ? [] : [{ operations }],

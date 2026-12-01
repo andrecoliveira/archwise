@@ -54,8 +54,10 @@ export function inspectSandboxText(text: string): SandboxInspection {
 }
 
 /**
- * A v2 history (Phase 7a): edits of operations and a cursor. Envelope check plus the component
- * count at the cursor; the Studio replays and validates every operation against its base.
+ * A v2 history (Phase 7a): edits of operations and a cursor. An envelope check: the shape of the
+ * edits up to the cursor, and the component count there. The redo edits, checkpoints and
+ * scenarios are only checked by the Studio, which replays and validates everything against its
+ * base before restoring.
  */
 function inspectHistory(parsed: Record<string, unknown>): SandboxInspection {
   const edits = parsed.edits;

@@ -170,6 +170,8 @@
   function renameSelected(value: string): void {
     if (!selectedProposed) return;
     const label = value.slice(0, 80);
+    // Clearing the field to retype keeps the old name until there is a new one.
+    if (label.trim() === '') return;
     proposedNodes = proposedNodes.map((node) => node.id === selectedProposed.id
       ? { ...node, data: { ...node.data, label } } : node);
   }
@@ -200,17 +202,18 @@
       format: 'archwise-sandbox',
       version: 1,
       projectSignature: signature,
-      nodes: proposedNodes.map((node) => {
-        const current = nodes.find((item) => item.id === node.id);
-        return {
-          id: node.id,
-          label: typeof node.data.label === 'string' ? node.data.label : node.id,
-          kind: (node.data.kind ?? 'service') as SimulatedKind,
-          ...(typeof node.data.preset === 'string' ? { preset: node.data.preset } : {}),
-          x: current?.position.x ?? node.position.x,
-          y: current?.position.y ?? node.position.y,
-        };
-      }),
+      // Positions come from the model, which a drag updates once, when it stops: so a drag is
+      // one history step, and reading the canvas nodes here never re-runs this per frame.
+      nodes: proposedNodes.map((node) => ({
+        id: node.id,
+        label: typeof node.data.label === 'string' ? node.data.label : node.id,
+        kind: (node.data.kind ?? 'service') as SimulatedKind,
+        ...(typeof node.data.preset === 'string' && node.data.preset !== ''
+          ? { preset: node.data.preset }
+          : {}),
+        x: node.position.x,
+        y: node.position.y,
+      })),
       connections: proposedEdges
         .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
         .map((edge) => ({
@@ -294,7 +297,8 @@
 
   function exportDocument(): void {
     try {
-      const serialized = JSON.stringify(history, null, 2);
+      // Compact, like the stored history: within the 256 KiB import limit by construction.
+      const serialized = serializeHistory(history);
       const blob = new Blob([serialized], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -355,8 +359,18 @@
     const doc = createDocument();
     untrack(() => {
       try {
-        // Each change becomes one edit of the log; undoing and redoing record nothing.
-        const next = record(history, sandboxBase, stateFromDocument(doc));
+        // Each change becomes one edit of the log; undoing and redoing record nothing. A change
+        // the log refuses (an empty name, say) is reverted, so the history stays valid.
+        const outcome = record(history, sandboxBase, stateFromDocument(doc));
+        if (!outcome.ok) {
+          persistenceStatus = outcome.message;
+          restoreDocument(documentFromState(currentState(history, sandboxBase), signature, history.scenarios));
+          return;
+        }
+        if (outcome.compacted) {
+          persistenceStatus = 'The Sandbox history was long, so its older steps were merged into one.';
+        }
+        const next = outcome.history;
         const scenarios = { savedA: doc.draft.savedA, savedB: doc.draft.savedB };
         history =
           next.scenarios.savedA === scenarios.savedA && next.scenarios.savedB === scenarios.savedB
@@ -466,9 +480,10 @@
         }))
       : discoveredEdges;
     const previous = new Map(untrack(() => nodes).map((item) => [item.id, item.position]));
+    // In Sandbox the model holds positions (undo moves them back); Explore keeps the canvas's.
     const positioned = current.map((item) => ({
       ...item,
-      position: previous.get(item.id) ?? item.position,
+      position: mode === 'sandbox' ? item.position : (previous.get(item.id) ?? item.position),
     }));
     const decorated = decorate(positioned, links, untrack(() => ({ selected: selectedId, focus: mode === 'explore', filter: mode === 'explore' ? filter : null, changed, rejected })));
     nodes = decorated.nodes;
