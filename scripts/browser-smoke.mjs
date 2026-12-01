@@ -569,6 +569,23 @@ try {
   await resumedPage.getByText('Architecture changed since this session started').waitFor();
   const resumed = await savedDocument(resumedPage);
   assert.deepEqual(resumed, previous, 'Resuming restores the saved Sandbox exactly');
+  // Phase 7d: the canvas says it shows a proposal and names its base; a rebase moves the
+  // session onto the current graph (adding a package leaves nothing in conflict).
+  const band = resumedPage
+    .getByRole('note')
+    .filter({ hasText: 'Sandbox proposal · based on revision' });
+  await band.waitFor();
+  const bandBefore = await band.textContent();
+  await resumedPage.getByRole('button', { name: 'Rebase onto the current graph' }).click();
+  await resumedPage
+    .getByText('Architecture changed since this session started')
+    .waitFor({ state: 'detached' });
+  await resumedPage.waitForFunction(
+    () => globalThis.document.querySelectorAll('.svelte-flow__edge').length === 2,
+  );
+  assert.notEqual(await band.textContent(), bandBefore, 'The rebased session names its new base');
+  const rebased = await savedDocument(resumedPage);
+  assert.equal(rebased.nodes.length, previous.nodes.length, 'A rebase keeps the proposal');
 
   // Untrusted labels render as text, never as markup.
   const hostile = '<img src=x onerror=alert(1)>';
@@ -1478,7 +1495,7 @@ try {
 
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');
   console.log(
-    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal, notes and comparison, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
+    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal, notes and comparison, the proposal band and a rebase, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
   );
 } finally {
   await browser?.close();

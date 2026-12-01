@@ -61,7 +61,7 @@ export async function handleSessionRoute(
       res,
       200,
       sessions
-        ? { ...sessions.current(), storeEnabled: true }
+        ? { ...sessions.current(), storeEnabled: true, baseRevisionId: sessions.currentBase() }
         : { id: null, persisted: false, storeEnabled: false },
     );
     return;
@@ -94,7 +94,10 @@ export async function handleSessionRoute(
     json(res, 403, { error: 'Same-origin request required' });
     return;
   }
-  const needsBody = (action === 'sandbox' && method === 'PUT') || (!action && method === 'PATCH');
+  const needsBody =
+    (action === 'sandbox' && method === 'PUT') ||
+    (action === 'rebase' && method === 'POST') ||
+    (!action && method === 'PATCH');
   let body = '';
   if (needsBody) {
     if (!req.headers['content-type']?.toLowerCase().startsWith('application/json')) {
@@ -120,6 +123,9 @@ export async function handleSessionRoute(
 
   if (!action && method === 'GET') return send(res, sessions.get(id), withView);
   if (action === 'resume' && method === 'POST') return send(res, sessions.resume(id), withView);
+  if (action === 'rebase' && method === 'POST') {
+    return send(res, sessions.rebase(id, body), (summary) => summary);
+  }
   if (action === 'duplicate' && method === 'POST') {
     return send(res, sessions.duplicate(id), (summary) => summary);
   }

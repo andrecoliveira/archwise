@@ -1,5 +1,7 @@
 import {
   EMPTY_SANDBOX_STATE,
+  containsHomePath,
+  containsSecretPattern,
   SANDBOX_LIMITS,
   applyOperation,
   diffStates,
@@ -370,3 +372,58 @@ export function parseSandboxText(
 }
 
 export const serializeHistory = (history: SandboxHistory): string => JSON.stringify(history);
+
+/** The operations of the history up to its cursor, in order (what a rebase replays). */
+export const operationsAt = (history: SandboxHistory): SandboxOperation[] =>
+  flatten(history.edits.slice(0, history.cursor));
+
+/** JSON with object keys sorted, so a checksum never depends on property order. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * The export (Phase 7d): the history, marked as a proposal, naming its base revision, with a
+ * sha256 checksum of everything else. Refused when it would carry a home path or a credential.
+ */
+export async function exportSandbox(
+  history: SandboxHistory,
+  baseRevisionId: string | null,
+): Promise<string> {
+  const body = { ...history, status: 'proposal' as const, baseRevisionId };
+  const canonical = canonicalJson(body);
+  if (containsHomePath(canonical) || containsSecretPattern(canonical)) {
+    throw new Error('This Sandbox mentions a home folder or a credential, so it was not exported.');
+  }
+  return JSON.stringify({ ...body, checksum: `sha256:${await sha256Hex(canonical)}` });
+}
+
+/** Checks an imported file's checksum when it has one (exports do; autosaved histories do not). */
+export async function verifySandboxText(text: string): Promise<void> {
+  let input: unknown;
+  try {
+    input = JSON.parse(text) as unknown;
+  } catch {
+    throw new Error('Sandbox file is not valid JSON.');
+  }
+  if (!isRecord(input) || input.checksum === undefined) return;
+  const { checksum, ...rest } = input;
+  if (
+    typeof checksum !== 'string' ||
+    checksum !== `sha256:${await sha256Hex(canonicalJson(rest))}`
+  ) {
+    throw new Error('The Sandbox file was changed after it was exported (checksum mismatch).');
+  }
+}

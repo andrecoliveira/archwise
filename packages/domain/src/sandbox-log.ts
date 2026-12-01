@@ -664,3 +664,116 @@ export function materialize<
     annotations: state.annotations,
   };
 }
+
+export type RebaseReason = 'target-missing' | 'duplicate' | 'invalid';
+
+export interface RebaseConflict {
+  /** Position of the operation in the replayed log. */
+  readonly index: number;
+  readonly operation: SandboxOperation;
+  readonly reason: RebaseReason;
+}
+
+export interface RebasePlan {
+  /** Operations that still apply to the new base, in order. */
+  readonly kept: readonly { readonly index: number; readonly operation: SandboxOperation }[];
+  readonly conflicts: readonly RebaseConflict[];
+}
+
+/**
+ * Replays a proposal over a newer base (Phase 7d). An operation that still applies is kept; one
+ * that does not (its discovered target is gone, its id now clashes) becomes a conflict for the
+ * user to resolve. Nothing is decided here.
+ */
+export function planRebase(base: SandboxBase, operations: readonly SandboxOperation[]): RebasePlan {
+  let state = EMPTY_SANDBOX_STATE;
+  const kept: { index: number; operation: SandboxOperation }[] = [];
+  const conflicts: RebaseConflict[] = [];
+  operations.forEach((operation, index) => {
+    const applied = applyOperation(state, operation, base);
+    if (applied.ok) {
+      state = applied.state;
+      kept.push({ index, operation });
+    } else {
+      const reason: RebaseReason =
+        applied.issue === 'unknown-target' || applied.issue === 'not-discovered'
+          ? 'target-missing'
+          : applied.issue === 'duplicate'
+            ? 'duplicate'
+            : 'invalid';
+      conflicts.push({ index, operation, reason });
+    }
+  });
+  return { kept, conflicts };
+}
+
+export type RebaseResolution = 'keep' | 'accept' | 'discard';
+
+/** One line naming what an operation proposed, for the notes a rebase leaves. */
+export function describeOperation(operation: SandboxOperation): string {
+  switch (operation.op) {
+    case 'mark-removed':
+      return `remove ${operation.subject} ${operation.id}`;
+    case 'restore':
+      return `restore ${operation.subject} ${operation.id}`;
+    case 'relabel':
+      return operation.label === null
+        ? `use the discovered name of ${operation.id}`
+        : `rename ${operation.id} to “${operation.label}”`;
+    case 'annotate':
+      return `note on ${operation.target ?? 'the Sandbox'}: ${operation.text}`;
+    case 'add-node':
+      return `add ${operation.label}`;
+    default:
+      return operation.op;
+  }
+}
+
+export type RebaseOutcome =
+  | { readonly ok: true; readonly operations: readonly SandboxOperation[] }
+  | { readonly ok: false; readonly unresolved: readonly number[] };
+
+/**
+ * Finishes a rebase once every conflict has a resolution (none is chosen silently). Kept
+ * operations stay; "accept" drops a conflicting one in favour of the new reality; "keep" and
+ * "discard" also drop it, and leave a question note recording what it proposed.
+ */
+export function resolveRebase(
+  plan: RebasePlan,
+  resolutions: ReadonlyMap<number, RebaseResolution>,
+  base: SandboxBase,
+): RebaseOutcome {
+  const unresolved = plan.conflicts
+    .filter((conflict) => !resolutions.has(conflict.index))
+    .map((conflict) => conflict.index);
+  if (unresolved.length > 0) return { ok: false, unresolved };
+  const operations: SandboxOperation[] = plan.kept.map((item) => item.operation);
+  let state = EMPTY_SANDBOX_STATE;
+  for (const operation of operations) {
+    const applied = applyOperation(state, operation, base);
+    if (applied.ok) state = applied.state;
+  }
+  let serial = Math.max(0, ...state.annotations.map((note) => Number(note.id.slice(5))));
+  for (const conflict of plan.conflicts) {
+    const choice = resolutions.get(conflict.index)!;
+    if (choice === 'accept') continue;
+    const verb = choice === 'keep' ? 'Kept for review after a rebase' : 'Discarded in a rebase';
+    const text = `${verb}: ${describeOperation(conflict.operation)}`.slice(
+      0,
+      SANDBOX_LIMITS.annotationText,
+    );
+    const note: SandboxOperation = {
+      op: 'annotate',
+      id: `note-${++serial}`,
+      target: null,
+      kind: 'question',
+      text,
+    };
+    const applied = applyOperation(state, note, base);
+    if (applied.ok) {
+      state = applied.state;
+      operations.push(note);
+    }
+  }
+  return { ok: true, operations };
+}

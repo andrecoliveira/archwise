@@ -345,3 +345,20 @@ test('the timeline labels each revision from the scan that produced it', () => {
   ]);
   expect(timeline[0]!.parentRevisionId).toBe(first.currentRevisionId);
 });
+
+test('a rebase stores the new proposal on the current revision and makes it current', () => {
+  const d = deps();
+  const first = open(d, 1);
+  const id = first.current().id;
+  first.saveSandbox(id, sandboxDoc(1));
+  const second = open(d, 2);
+  expect(second.get(id).ok && second.get(id)).toMatchObject({ value: { baseIsCurrent: false } });
+  const rebased = second.rebase(id, sandboxDoc(3));
+  expect(rebased).toMatchObject({ ok: true, value: { componentCount: 3, baseIsCurrent: true } });
+  expect(second.current()).toEqual({ id, persisted: true });
+  expect(second.currentBase()).toBe(second.currentRevisionId);
+  expect(second.rebase(id, '{}')).toEqual({ ok: false, error: 'invalid-sandbox' });
+  expect(second.rebase('ses-missing', sandboxDoc(1))).toEqual({ ok: false, error: 'not-found' });
+  // The stored session moved, so every service of this workspace sees its new base.
+  expect(first.currentBase()).toBe(second.currentRevisionId);
+});

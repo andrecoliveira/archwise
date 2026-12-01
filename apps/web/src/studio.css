@@ -1940,3 +1940,23 @@ aside {
 .archwise-node.proposed-card {
   border-style: dotted;
 }
+
+/* The Sandbox band (Phase 7d): text over the canvas, so screenshots keep the proposal's status. */
+.viewport {
+  position: relative;
+}
+.sandbox-band {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  margin: 0;
+  padding: 2px 10px;
+  border: 1px dashed var(--ink-2);
+  border-radius: 6px;
+  background: var(--surface, var(--bg));
+  color: var(--ink);
+  font-size: 12px;
+  pointer-events: none;
+}

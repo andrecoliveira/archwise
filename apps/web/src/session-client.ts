@@ -4,6 +4,8 @@ export interface CurrentSession {
   readonly id: string | null;
   readonly persisted: boolean;
   readonly storeEnabled: boolean;
+  /** The revision the current session is based on (Phase 7d); absent without the store. */
+  readonly baseRevisionId?: string;
 }
 
 export interface SessionSummary {
@@ -73,6 +75,15 @@ export const getCurrent = (f: Fetch = fetch) =>
 
 export const listSessions = (f: Fetch = fetch) =>
   request(f, BASE, {}, (payload) => (payload as { sessions: SessionSummary[] }).sessions);
+
+/** Stores a rebased proposal and moves the session onto the current revision (Phase 7d). */
+export const rebaseSession = (id: string, sandbox: string, f: Fetch = fetch) =>
+  request(
+    f,
+    `${BASE}/${id}/rebase`,
+    { method: 'POST', jsonBody: sandbox },
+    identity<SessionSummary>,
+  );
 
 export const getSession = (id: string, f: Fetch = fetch) =>
   request(f, `${BASE}/${id}`, {}, identity<SessionDetail>);

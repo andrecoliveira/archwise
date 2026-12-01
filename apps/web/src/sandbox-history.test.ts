@@ -233,3 +233,38 @@ test('operations chosen directly are one validated step, undone like any other',
   ]);
   expect(refused.ok).toBe(false);
 });
+
+test('an export names its status and base, and round-trips byte for byte', async () => {
+  const { exportSandbox, verifySandboxText } = await import('./sandbox-history.js');
+  const history = saveCheckpoint(step(step(emptyHistory(SIG), ['Api']), ['Api', 'Cache']), 'two');
+  const text = await exportSandbox(history, 'rev-000000000000000000000002');
+  const parsed = JSON.parse(text) as Record<string, unknown>;
+  expect(parsed).toMatchObject({
+    status: 'proposal',
+    baseRevisionId: 'rev-000000000000000000000002',
+    checksum: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) as unknown,
+  });
+  await verifySandboxText(text);
+  const imported = parseSandboxText(text, SIG, base);
+  expect(await exportSandbox(imported, 'rev-000000000000000000000002')).toBe(text);
+});
+
+test('a changed export is refused; histories without a checksum still open', async () => {
+  const { exportSandbox, verifySandboxText } = await import('./sandbox-history.js');
+  const text = await exportSandbox(step(emptyHistory(SIG), ['Api']), null);
+  const tampered = text.replace('"Api"', '"Apx"');
+  await expect(verifySandboxText(tampered)).rejects.toThrow(/checksum mismatch/);
+  await expect(
+    verifySandboxText(serializeHistory(step(emptyHistory(SIG), ['Api']))),
+  ).resolves.toBeUndefined();
+});
+
+test('an export never carries a home folder', async () => {
+  const { exportSandbox } = await import('./sandbox-history.js');
+  const history = step(emptyHistory(SIG), ['Api']);
+  const withHome = {
+    ...history,
+    checkpoints: [{ name: '/Users/alex/notes', at: 1 }],
+  };
+  await expect(exportSandbox(withHome, null)).rejects.toThrow(/home folder or a credential/);
+});

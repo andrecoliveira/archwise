@@ -184,7 +184,13 @@ test('--resume latest fails clearly on an empty store and resumes the newest ses
     const resumed = await (
       await fetch(`${origin}/api/v1/sessions/current`, { headers: { cookie } })
     ).json();
-    assert.deepEqual(resumed, { id: current.id, persisted: true, storeEnabled: true });
+    const { baseRevisionId, ...identity } = resumed;
+    assert.deepEqual(identity, { id: current.id, persisted: true, storeEnabled: true });
+    assert.match(
+      baseRevisionId,
+      /^rev-[0-9a-f]{24}$/,
+      'The current session names its base revision',
+    );
   } finally {
     server?.child.kill();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

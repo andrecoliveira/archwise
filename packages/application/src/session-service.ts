@@ -338,6 +338,36 @@ export class SessionService {
   }
 
   /**
+   * Rebases a stored session onto this service's revision (Phase 7d): the Studio replays its
+   * proposal over the newer graph, the user resolves every conflict, and this stores the result
+   * with the new base. The session becomes current.
+   */
+  rebase(id: string, text: string): ServiceResult<SessionSummary> {
+    if (!this.#deps.store.sessions.get(this.workspaceId, id)) return fail('not-found');
+    const inspection = inspectSandboxText(text);
+    if (!inspection.ok) return fail(inspection.code);
+    this.#deps.store.sessions.update(this.workspaceId, id, {
+      sandbox: text,
+      baseRevisionId: this.currentRevisionId,
+      updatedAt: this.#deps.clock.now(),
+    });
+    this.#current = { id, persisted: true };
+    this.#reservedBase = null;
+    return this.#summaryById(id);
+  }
+
+  /** The revision the current session is based on (exports name it). */
+  currentBase(): string {
+    if (this.#current.persisted) {
+      return (
+        this.#deps.store.sessions.get(this.workspaceId, this.#current.id)?.baseRevisionId ??
+        this.currentRevisionId
+      );
+    }
+    return this.#reservedBase ?? this.currentRevisionId;
+  }
+
+  /**
    * Copies a stored session (Phase 7a): same base revision and Sandbox, a new id, the label
    * "<label> (copy)". The copy is not made current; the Studio resumes it if asked.
    */
