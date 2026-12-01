@@ -132,7 +132,9 @@ export async function handleSessionRoute(
   if (action === 'rebase' && method === 'POST') {
     let request: { sandbox?: unknown; plannedOn?: unknown } = {};
     try {
-      request = JSON.parse(body) as typeof request;
+      // `null`, a number or a list parse fine but are not a request (found by fuzzing).
+      const parsed: unknown = JSON.parse(body);
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) request = parsed;
     } catch {
       request = {};
     }
@@ -151,7 +153,11 @@ export async function handleSessionRoute(
   if (!action && method === 'PATCH') {
     let label: unknown;
     try {
-      label = (JSON.parse(body) as { label?: unknown }).label;
+      const parsed: unknown = JSON.parse(body);
+      label =
+        parsed !== null && typeof parsed === 'object'
+          ? (parsed as { label?: unknown }).label
+          : undefined;
     } catch {
       label = undefined;
     }

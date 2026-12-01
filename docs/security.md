@@ -1,5 +1,7 @@
 # Security and privacy
 
+The release-candidate [threat-model review](threat-model.md) lists each trust boundary with its evidence, and every finding with its owner and status.
+
 ## Threat model
 
 Archwise analyzes untrusted repositories that may contain malicious files, oversized inputs, symlink traps, parser exploits, prompt injection, and secrets. It also exposes a local web service and may connect to model providers. These are trust boundaries, even on a single-user machine.
@@ -7,7 +9,7 @@ Archwise analyzes untrusted repositories that may contain malicious files, overs
 ## Default controls
 
 - Static inspection only; do not execute build scripts, project binaries, package hooks, containers, templates, or application imports.
-- Open files with size, type, count, depth, and time budgets; isolate expensive parsers in workers with cancellation and memory limits.
+- Open files with size, type, count, depth, and time budgets. Analyzers run in-process with per-analyzer deadlines and cancellation; worker isolation with memory limits is not implemented (an accepted risk, [threat model](threat-model.md) F-1).
 - Canonicalize roots and reject path traversal. Do not follow symlinks outside registered roots.
 - Bind the API to loopback. Require a high-entropy session capability, validate `Origin`/`Host`, use restrictive CORS, and set a strict Content Security Policy.
 - The live scan stream (`/api/v1/events`) has the same protections. It sends only progress counts, repository labels, graph numbers and stages, and the scan's outcome. A failed scan's message in the browser is generic ("The scan failed; see the terminal for details."), because the detailed text can name paths. It never sends paths or contents. A client that stops reading is disconnected once 1 MiB is buffered for it. A server keeps at most eight streams open (`429` beyond) and ends them when it closes.

@@ -69,3 +69,17 @@ function configured(
       'Nothing is sent until you preview it and consent in the Studio.',
   };
 }
+
+/** Variables that carry provider credentials: never inherited by a process Archwise starts. */
+export const AI_CREDENTIAL_VARIABLES = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ARCHWISE_AI_API_KEY',
+] as const;
+
+/** The environment for a child process (the browser launcher), without provider credentials. */
+export function withoutAiCredentials(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const copy = { ...env };
+  for (const name of AI_CREDENTIAL_VARIABLES) delete copy[name];
+  return copy;
+}

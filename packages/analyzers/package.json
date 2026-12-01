@@ -23,5 +23,8 @@
     "@archwise/domain": "workspace:*",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@archwise/fuzz": "workspace:*"
   }
 }

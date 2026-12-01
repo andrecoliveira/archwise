@@ -33,7 +33,7 @@ import { WorkspaceFileError, formatWorkspaceFile, loadWorkspaceFile } from './wo
 import { StudioFeed, startLocalGraphServer, startStudioServer } from '@archwise/server';
 import { runLiveScan, type LiveScanOutcome } from './serve.js';
 import { createWatchMode } from './watch-mode.js';
-import { configureAi } from './ai-config.js';
+import { configureAi, withoutAiCredentials } from './ai-config.js';
 import { buildExcerptIndex, excerptSource } from './excerpts.js';
 import {
   applyResume,
@@ -79,7 +79,13 @@ function openBrowser(url: string): void {
       : process.platform === 'win32'
         ? 'explorer.exe'
         : 'xdg-open';
-  const child = spawn(executable, [url], { detached: true, stdio: 'ignore', shell: false });
+  // The browser never inherits a provider credential (threat model F-3).
+  const child = spawn(executable, [url], {
+    detached: true,
+    stdio: 'ignore',
+    shell: false,
+    env: withoutAiCredentials(process.env),
+  });
   child.once('error', () => {
     process.stderr.write('Browser launch failed; open the local session URL manually.\n');
   });

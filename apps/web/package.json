@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@archwise/application": "workspace:*",
+    "@archwise/fuzz": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@testing-library/svelte": "5.4.2",
     "jsdom": "31.0.0",

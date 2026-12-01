@@ -23,5 +23,7 @@
     "@archwise/application": "workspace:*",
     "@archwise/domain": "workspace:*"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "@archwise/fuzz": "workspace:*"
+  }
 }
