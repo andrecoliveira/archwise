@@ -76,7 +76,8 @@ describe('the Anthropic adapter', () => {
     const chunks = await collect(
       adapter.complete(buildRequest('## ctx', 'hi'), new AbortController().signal),
     );
-    expect(chunks).toEqual(['Hello', ' there']);
+    // Held until the turn ends (a fallback may discard earlier text), then passed on whole.
+    expect(chunks).toEqual(['Hello there']);
     const [request] = seen;
     expect(request!.url).toMatch(/\/v1\/messages/);
     // SDK 1.x sends the key as a bearer token.
@@ -143,5 +144,54 @@ describe('the Anthropic adapter', () => {
     ).rejects.toMatchObject({
       kind: 'cancelled',
     });
+  });
+});
+
+describe('hardening', () => {
+  test('text from a model that declined before a fallback is never passed on', async () => {
+    const body = stream(['partial from the declining model']).replace(
+      'event: content_block_stop',
+      [
+        `event: content_block_stop\ndata: ${JSON.stringify({ type: 'content_block_stop', index: 0 })}\n\n`,
+        `event: content_block_start\ndata: ${JSON.stringify({
+          type: 'content_block_start',
+          index: 1,
+          content_block: {
+            type: 'fallback',
+            from: { model: 'claude-opus-5-5' },
+            to: { model: 'claude-opus-4-8' },
+          },
+        })}\n\n`,
+        `event: content_block_stop\ndata: ${JSON.stringify({ type: 'content_block_stop', index: 1 })}\n\n`,
+        `event: content_block_start\ndata: ${JSON.stringify({ type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } })}\n\n`,
+        `event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: 'the answer' } })}\n\n`,
+        'event: content_block_stop_IGNORED',
+      ].join(''),
+    );
+    const cleaned = body.replace(
+      /event: content_block_stop_IGNORED\ndata: [^\n]*\n\n/,
+      `event: content_block_stop\ndata: ${JSON.stringify({ type: 'content_block_stop', index: 2 })}\n\n`,
+    );
+    const { doFetch } = fakeFetch(
+      () => new Response(cleaned, { headers: { 'content-type': 'text/event-stream' } }),
+    );
+    const adapter = createAnthropicAdapter({ apiKey: key, fetch: doFetch });
+    expect(
+      await collect(adapter.complete(buildRequest('', 'hi'), new AbortController().signal)),
+    ).toEqual(['the answer']);
+  });
+
+  test('ANTHROPIC_BASE_URL in the environment never redirects the key', async () => {
+    process.env.ANTHROPIC_BASE_URL = 'https://elsewhere.example.com';
+    try {
+      const { doFetch, seen } = fakeFetch(
+        () => new Response(stream(['x']), { headers: { 'content-type': 'text/event-stream' } }),
+      );
+      const adapter = createAnthropicAdapter({ apiKey: key, fetch: doFetch });
+      await collect(adapter.complete(buildRequest('', 'hi'), new AbortController().signal));
+      expect(new URL(seen[0]!.url).host).toBe('api.anthropic.com');
+    } finally {
+      delete process.env.ANTHROPIC_BASE_URL;
+    }
   });
 });

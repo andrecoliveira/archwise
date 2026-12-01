@@ -43,8 +43,11 @@ export function createAnthropicAdapter(options: AnthropicAdapterOptions): Provid
     apiKey: options.apiKey,
     // Retries are the user's call: a failure ends the answer and the offline tools remain.
     maxRetries: 0,
+    // Never the SDK's own logging: at debug it would print raw provider responses.
+    logLevel: 'off',
+    // Pinned, so a leftover ANTHROPIC_BASE_URL can never send the key and context elsewhere.
+    baseURL: options.baseURL ?? 'https://api.anthropic.com',
     ...(options.fetch ? { fetch: options.fetch } : {}),
-    ...(options.baseURL ? { baseURL: options.baseURL } : {}),
   });
   return {
     id: 'anthropic',
@@ -70,13 +73,24 @@ export function createAnthropicAdapter(options: AnthropicAdapterOptions): Provid
           },
           { signal },
         );
+        // A server-side fallback may follow partial text from the model that declined. That text
+        // must never be shown, so the answer is held until the turn ends and only the text after
+        // the last fallback block is passed on (the answer then arrives at once).
+        let kept: string[] = [];
         for await (const event of stream) {
-          if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-            yield event.delta.text;
+          if (
+            event.type === 'content_block_start' &&
+            (event.content_block.type as string) === 'fallback'
+          ) {
+            kept = [];
+          } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+            kept.push(event.delta.text);
           }
         }
         const final = await stream.finalMessage();
         if (final.stop_reason === 'refusal') throw new AiError('declined');
+        const text = kept.join('');
+        if (text.length > 0) yield text;
       } catch (error) {
         throw new AiError(anthropicErrorKind(error));
       }

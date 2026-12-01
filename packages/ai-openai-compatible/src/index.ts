@@ -20,6 +20,7 @@ export interface OpenAiCompatibleOptions {
   readonly fetch?: typeof fetch;
 }
 
+const MAX_LINE_BUFFER = 1024 * 1024;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
 export function isLoopback(url: string): boolean {
@@ -38,10 +39,19 @@ function kindOfStatus(status: number): AiError['kind'] {
 }
 
 export function createOpenAiCompatibleAdapter(options: OpenAiCompatibleOptions): ProviderAdapter {
-  const baseUrl = (options.baseUrl ?? DEFAULT_LOCAL_BASE_URL).replace(/\/+$/, '');
+  let baseUrl = options.baseUrl ?? DEFAULT_LOCAL_BASE_URL;
+  // Trailing slashes trimmed by a loop: linear whatever the setting holds.
+  while (baseUrl.endsWith('/')) baseUrl = baseUrl.slice(0, -1);
   const parsed = new URL(baseUrl); // throws on a malformed URL: configuration fails loudly, at start
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
     throw new Error('The AI base URL must be http or https.');
+  if (parsed.username || parsed.password) {
+    throw new Error('Put the key in ARCHWISE_AI_API_KEY, not in the base URL.');
+  }
+  // A key over plain HTTP to another machine would travel in the clear.
+  if (options.apiKey && parsed.protocol === 'http:' && !isLoopback(baseUrl)) {
+    throw new Error('A key may be sent to a remote endpoint only over https.');
+  }
   const doFetch = options.fetch ?? fetch;
   const kind = isLoopback(baseUrl) ? 'local' : 'remote';
   return {
@@ -60,6 +70,8 @@ export function createOpenAiCompatibleAdapter(options: OpenAiCompatibleOptions):
         response = await doFetch(`${baseUrl}/chat/completions`, {
           method: 'POST',
           signal,
+          // A redirect could carry the context to another host while the adapter says "local".
+          redirect: 'error',
           headers: {
             'content-type': 'application/json',
             ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}),
@@ -85,6 +97,8 @@ export function createOpenAiCompatibleAdapter(options: OpenAiCompatibleOptions):
           const { value, done } = await reader.read();
           if (done) return;
           buffer += value;
+          // A stream that never ends a line must not grow without bound.
+          if (buffer.length > MAX_LINE_BUFFER) throw new AiError('invalid-output');
           let end: number;
           while ((end = buffer.indexOf('\n')) >= 0) {
             const line = buffer.slice(0, end).trim();
@@ -97,6 +111,10 @@ export function createOpenAiCompatibleAdapter(options: OpenAiCompatibleOptions):
               chunk = JSON.parse(data);
             } catch {
               throw new AiError('invalid-output');
+            }
+            // An error reported inside the stream ends the answer with a fixed message.
+            if (chunk !== null && typeof chunk === 'object' && 'error' in chunk) {
+              throw new AiError('unreachable');
             }
             const text = (chunk as { choices?: { delta?: { content?: unknown } }[] }).choices?.[0]
               ?.delta?.content;

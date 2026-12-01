@@ -11,4 +11,6 @@ The **local** AI adapter (Phase 9c): any OpenAI-compatible `/chat/completions` e
 - **Data sent:** only the previewed, consented context and the user's message. There are no tools and no source.
 - **Retention:** whatever the endpoint you configure does.
 
-A malformed or non-HTTP base URL leaves AI unconfigured, and the terminal names the setting to fix.
+- **Redirects are refused.** An endpoint cannot forward the context to another host while it is labelled local.
+- **A base URL that is malformed, not HTTP, or carries credentials leaves AI unconfigured,** and the terminal names the setting to fix. So does a key over plain `http` to another machine.
+- **Limits.** A line longer than 1 MiB, or an error reported inside the stream, ends the answer with a fixed message.

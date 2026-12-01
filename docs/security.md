@@ -78,7 +78,7 @@ Pattern matching is defense in depth. It does not prove that text is free of sen
 
 ## Secret handling
 
-Archwise inventories the existence of sensitive configuration only when useful; it does not read `.env` values, private keys, credential directories, or known secret files by default. Provider credentials come from the process environment only (Phase 9): `ANTHROPIC_API_KEY`, or `ARCHWISE_AI_API_KEY` for an OpenAI-compatible endpoint. The OS credential store is deferred. The browser never receives a credential, and terminal notices name settings, never values. Diagnostic bundles require preview and explicit export, with a second redaction pass.
+Archwise inventories the existence of sensitive configuration only when useful; it does not read `.env` values, private keys, credential directories, or known secret files by default. Provider credentials come from the process environment only (Phase 9): `ANTHROPIC_API_KEY`, or `ARCHWISE_AI_API_KEY` for an OpenAI-compatible endpoint. The Claude adapter pins its endpoint (ignoring `ANTHROPIC_BASE_URL`) and turns the SDK's logging off. The OpenAI-compatible adapter refuses redirects, credentials in the URL, and keys over plain HTTP to another machine. The OS credential store is deferred. The browser never receives a credential, and terminal notices name settings, never values. Diagnostic bundles require preview and explicit export, with a second redaction pass.
 
 ## Remote providers
 

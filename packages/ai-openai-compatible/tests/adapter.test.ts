@@ -85,3 +85,88 @@ describe('the OpenAI-compatible adapter', () => {
     });
   });
 });
+
+describe('hardening', () => {
+  test('a redirect is refused, so the context never follows it to another host', async () => {
+    const { createServer } = await import('node:http');
+    let followed = 0;
+    const target = createServer((_req, res) => {
+      followed += 1;
+      res.end('data: [DONE]\n\n');
+    });
+    await new Promise<void>((resolve) => target.listen(0, '127.0.0.1', resolve));
+    const targetPort = (target.address() as { port: number }).port;
+    const redirector = createServer((_req, res) => {
+      res.statusCode = 307;
+      res.setHeader('location', `http://localhost:${targetPort}/v1/chat/completions`);
+      res.end();
+    });
+    await new Promise<void>((resolve) => redirector.listen(0, '127.0.0.1', resolve));
+    const port = (redirector.address() as { port: number }).port;
+    try {
+      const adapter = createOpenAiCompatibleAdapter({
+        model: 'm',
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+      });
+      await expect(
+        collect(adapter.complete(buildRequest('ctx', 'hi'), new AbortController().signal)),
+      ).rejects.toMatchObject({
+        kind: 'unreachable',
+      });
+      expect(followed).toBe(0);
+    } finally {
+      redirector.close();
+      target.close();
+    }
+  });
+
+  test('credentials in the URL, or a key over plain HTTP to another machine, are refused', () => {
+    expect(() =>
+      createOpenAiCompatibleAdapter({ model: 'm', baseUrl: 'http://user:pass@127.0.0.1:1/v1' }),
+    ).toThrow(/ARCHWISE_AI_API_KEY/);
+    expect(() =>
+      createOpenAiCompatibleAdapter({
+        model: 'm',
+        baseUrl: 'http://models.example.com/v1',
+        apiKey: 'k',
+      }),
+    ).toThrow(/only over https/);
+    expect(
+      createOpenAiCompatibleAdapter({ model: 'm', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'k' })
+        .kind,
+    ).toBe('local');
+  });
+
+  test('an endless line and an in-stream error end the answer with fixed kinds', async () => {
+    const endless = fakeFetch(() => new Response('data: ' + 'x'.repeat(1_100_000)));
+    await expect(
+      collect(
+        createOpenAiCompatibleAdapter({ model: 'm', fetch: endless.doFetch }).complete(
+          buildRequest('', 'hi'),
+          new AbortController().signal,
+        ),
+      ),
+    ).rejects.toMatchObject({ kind: 'invalid-output' });
+    const failing = fakeFetch(
+      () => new Response('data: {"error":{"message":"upstream detail"}}\n\n'),
+    );
+    await expect(
+      collect(
+        createOpenAiCompatibleAdapter({ model: 'm', fetch: failing.doFetch }).complete(
+          buildRequest('', 'hi'),
+          new AbortController().signal,
+        ),
+      ),
+    ).rejects.toMatchObject({ kind: 'unreachable' });
+  });
+});
+
+test('trailing slashes are trimmed in linear time', () => {
+  const started = performance.now();
+  const adapter = createOpenAiCompatibleAdapter({
+    model: 'm',
+    baseUrl: `http://127.0.0.1:1/v1${'/'.repeat(100_000)}`,
+  });
+  expect(adapter.kind).toBe('local');
+  expect(performance.now() - started).toBeLessThan(500);
+});
