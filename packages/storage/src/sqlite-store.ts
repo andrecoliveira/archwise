@@ -67,6 +67,31 @@ function connect(path: string): DatabaseSync {
 
 const stampOf = (date: Date): string => date.toISOString().replace(/:/g, '-');
 
+const BUSY_CODES = new Set([5, 6]); // SQLITE_BUSY, SQLITE_LOCKED
+const isBusy = (error: unknown): boolean =>
+  BUSY_CODES.has(errcodeOf(error) ?? -1) ||
+  (error instanceof Error && /database (table )?is locked/.test(error.message));
+const pause = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+
+/**
+ * Runs a step another Archwise process can briefly block without SQLite waiting for it: the
+ * switch to WAL needs an exclusive lock and fails at once with SQLITE_BUSY while another
+ * connection opens the same new file. Retries for up to the busy timeout.
+ */
+function retryBusy<T>(step: () => T): T {
+  const deadline = Date.now() + BUSY_TIMEOUT_MS;
+  for (;;) {
+    try {
+      return step();
+    } catch (error) {
+      if (!isBusy(error) || Date.now() > deadline) throw error;
+      pause(25);
+    }
+  }
+}
+
 const errcodeOf = (error: unknown): number | null =>
   typeof error === 'object' && error !== null && 'errcode' in error
     ? (error as { errcode: number }).errcode
@@ -205,7 +230,7 @@ export async function openStore(
 
   let backupPath: string | null = null;
   try {
-    const version = schemaVersion(db);
+    const version = retryBusy(() => schemaVersion(db));
     if (version > target) throw new StoreUnavailableError('newer-schema');
     if (version < target && quarantinedPath === null && statSync(path).size > 0) {
       backupPath = `${path}.backup-v${version}-${stampOf(now())}`;
@@ -213,7 +238,7 @@ export async function openStore(
       pruneBackups(dataDir);
     }
     migrate(db, migrations, now());
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON');
+    retryBusy(() => db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON'));
   } catch (error) {
     db.close();
     if (errcodeOf(error) === READONLY_CODE) throw new StoreUnavailableError('unwritable');

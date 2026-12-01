@@ -226,11 +226,11 @@ test('parallel first opens from separate threads all succeed', async () => {
       }
     });
   `;
-  for (let trial = 0; trial < 3; trial++) {
+  for (let trial = 0; trial < 8; trial++) {
     const trialDir = join(d, `trial-${trial}`);
     const results = await Promise.all(
       Array.from(
-        { length: 4 },
+        { length: 6 },
         () =>
           new Promise<string>((accept) => {
             const worker = new Worker(code, { eval: true, workerData: { entry, dir: trialDir } });
@@ -241,7 +241,7 @@ test('parallel first opens from separate threads all succeed', async () => {
           }),
       ),
     );
-    expect(results).toEqual(['ok', 'ok', 'ok', 'ok']);
+    expect(results).toEqual(Array(6).fill('ok'));
     expect(versionOf(join(trialDir, 'archwise.db'))).toBe(SCHEMA_VERSION);
   }
 });
