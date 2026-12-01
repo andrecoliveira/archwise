@@ -118,8 +118,12 @@ export async function aiAsk(
     while ((end = buffer.indexOf('\n\n')) >= 0) {
       const block = buffer.slice(0, end);
       buffer = buffer.slice(end + 2);
-      const event = /^event: (.*)$/m.exec(block)?.[1];
-      const data = JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? '{}') as {
+      // Split on \n only: a regex `.` would stop at U+2028 inside the JSON.
+      const lines = block.split('\n');
+      const event = lines.find((line) => line.startsWith('event: '))?.slice(7);
+      const data = JSON.parse(
+        lines.find((line) => line.startsWith('data: '))?.slice(6) ?? '{}',
+      ) as {
         text?: string;
         kind?: string;
         message?: string;

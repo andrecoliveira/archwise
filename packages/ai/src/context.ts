@@ -64,6 +64,16 @@ export interface BuiltContext {
   readonly omitted: number;
 }
 
+/**
+ * One line of data, never markup: no line breaks (no forged headings) and no angle brackets (no
+ * forged end of the untrusted block).
+ */
+const neutralize = (text: string): string =>
+  text
+    .replace(/[\r\n\u2028\u2029\t\v\f]+/g, ' ')
+    .replace(/</g, '‹')
+    .replace(/>/g, '›');
+
 const clip = (text: string): string =>
   text.length > MAX_LINE ? `${text.slice(0, MAX_LINE)}…` : text;
 
@@ -143,7 +153,7 @@ export function buildContext(
     let count = 0;
     const heading = `## ${section.title}`;
     for (const raw of section.lines) {
-      const line = clip(redactSensitiveText(raw));
+      const line = neutralize(clip(redactSensitiveText(raw)));
       // Redaction is best effort; what still looks sensitive is dropped, never sent.
       if (containsSecretPattern(line) || containsHomePath(line)) {
         omitted += 1;

@@ -240,3 +240,82 @@ test('AI routes need the session and a same origin', async () => {
   });
   expect(noOrigin.status).toBe(403);
 });
+
+test('a token cut by the field limit is redacted first, never sent as a prefix', async () => {
+  const { provider } = fakeProvider(() => answer('x'));
+  const { post } = await started({ provider });
+  const token = ['ghp', '_', 'e'.repeat(40)].join('');
+  const note = `${'n'.repeat(470)} ${token}`; // the 500-character cut falls inside the token
+  const preview = await (
+    await post('preview', {
+      categories: ['sandbox'],
+      input: {
+        sandbox: { components: [], connections: [], notes: [{ kind: 'risk', text: note }] },
+      },
+    })
+  ).json();
+  expect(preview.text).not.toMatch(/ghp_/);
+  expect(preview.text).toContain('[redacted]');
+});
+
+test('turning AI off cancels an answer that is streaming', async () => {
+  let release: () => void = () => undefined;
+  const { provider } = fakeProvider(async function* (signal) {
+    yield 'first ';
+    await new Promise<void>((resolve) => {
+      release = resolve;
+      signal.addEventListener('abort', () => resolve());
+    });
+    yield 'never sent';
+  });
+  const { post } = await started({ provider });
+  const preview = await (await post('preview', { categories: ['graph'] })).json();
+  await post('consent', { provider: 'fake', categories: ['graph'] });
+  const pending = post('ask', { previewHash: preview.hash, message: 'hi' });
+  const response = await pending;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect((await post('disable', {})).status).toBe(204);
+  release();
+  const stream = await events(response);
+  expect(stream.at(-1)).toMatchObject({ event: 'error', data: { kind: 'cancelled' } });
+  expect(JSON.stringify(stream)).not.toMatch(/never sent/);
+});
+
+test('an adapter that ignores its signal still times out; non-text output is refused', async () => {
+  const stuck = fakeProvider(async function* () {
+    yield 'a';
+    await new Promise(() => undefined); // never resolves, never looks at the signal
+  });
+  const first = await started({ provider: stuck.provider, timeoutMs: 50 });
+  let preview = await (await first.post('preview', { categories: ['graph'] })).json();
+  await first.post('consent', { provider: 'fake', categories: ['graph'] });
+  expect(
+    (await events(await first.post('ask', { previewHash: preview.hash, message: 'hi' }))).at(-1),
+  ).toMatchObject({
+    event: 'error',
+    data: { kind: 'timeout' },
+  });
+
+  const odd = fakeProvider(async function* () {
+    yield { not: 'text' } as unknown as string;
+  });
+  const second = await started({ provider: odd.provider });
+  preview = await (await second.post('preview', { categories: ['graph'] })).json();
+  await second.post('consent', { provider: 'fake', categories: ['graph'] });
+  expect(
+    (await events(await second.post('ask', { previewHash: preview.hash, message: 'hi' }))).at(-1),
+  ).toMatchObject({
+    event: 'error',
+    data: { kind: 'invalid-output' },
+  });
+});
+
+test('line and paragraph separators in an answer arrive intact', async () => {
+  const { provider } = fakeProvider(() => answer('one\u2028two\u2029three'));
+  const { post } = await started({ provider });
+  const preview = await (await post('preview', { categories: ['graph'] })).json();
+  await post('consent', { provider: 'fake', categories: ['graph'] });
+  const raw = await (await post('ask', { previewHash: preview.hash, message: 'hi' })).text();
+  expect(raw).not.toMatch(/[\u2028\u2029]/);
+  expect(raw).toContain('one\\u2028two');
+});

@@ -102,6 +102,7 @@
   }
 
   async function disable(): Promise<void> {
+    controller?.abort();
     try {
       await aiDisable();
       onStatus({ ...status, disabled: true, consents: [] });

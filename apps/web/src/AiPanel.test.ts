@@ -185,3 +185,24 @@ test('changing the data choice drops the preview', async () => {
   await fireEvent.click(screen.getByLabelText(/Discovered components and relations/));
   expect(screen.queryByRole('region', { name: 'Preview of what will be sent' })).toBeNull();
 });
+
+test('an answer holding a line separator streams without breaking', async () => {
+  stubServer(
+    () =>
+      new Response(
+        'event: chunk\ndata: {"text":"a\\u2028b"}\n\nevent: chunk\ndata: {"text":"c\u2028d"}\n\nevent: done\ndata: {}\n\n',
+        {
+          headers: { 'content-type': 'text/event-stream' },
+        },
+      ),
+  );
+  mount();
+  await fireEvent.input(screen.getByLabelText('Your question'), { target: { value: 'Hi' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Preview what will be sent' }));
+  await screen.findByRole('region', { name: 'Preview of what will be sent' });
+  await fireEvent.click(screen.getByLabelText(/Send sandbox to Fake AI/));
+  await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  const output = await screen.findByRole('article', { name: 'Model output' });
+  await waitFor(() => expect(output.textContent).toContain('a\u2028bc\u2028d'));
+  expect(screen.queryByRole('alert')).toBeNull();
+});

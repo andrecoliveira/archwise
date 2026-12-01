@@ -13,7 +13,7 @@ import {
   type DataCategory,
   type ProviderAdapter,
 } from '@archwise/ai';
-import { containsHomePath, containsSecretPattern } from '@archwise/domain';
+import { containsHomePath, containsSecretPattern, redactSensitiveText } from '@archwise/domain';
 import { json } from './http.js';
 import { BodyTooLarge, readBody } from './session-routes.js';
 
@@ -64,8 +64,9 @@ const isCategoryList = (value: unknown): value is DataCategory[] =>
   value.length <= DATA_CATEGORIES.length &&
   value.every((item) => (DATA_CATEGORIES as readonly unknown[]).includes(item));
 
+// Redact before cutting: a cut through a token would leave a prefix no pattern recognizes.
 const str = (value: unknown, max = 500): string =>
-  typeof value === 'string' ? value.slice(0, max) : '';
+  typeof value === 'string' ? redactSensitiveText(value).slice(0, max) : '';
 const list = (value: unknown, max = 400): unknown[] =>
   Array.isArray(value) ? value.slice(0, max) : [];
 
@@ -118,6 +119,8 @@ function graphInput(graph: ArchitectureGraph): ContextInput {
 export class AiRoutes {
   private readonly ledger = new ConsentLedger();
   private readonly previews = new Map<string, Preview>();
+  /** Answers streaming now: `disable` cancels them all. */
+  private readonly inFlight = new Set<AbortController>();
   private disabled: boolean;
   private readonly now: () => number;
 
@@ -174,6 +177,7 @@ export class AiRoutes {
       this.disabled = true;
       this.ledger.revokeAll();
       this.previews.clear();
+      for (const controller of this.inFlight) controller.abort();
       res.statusCode = 204;
       res.end();
       return;
@@ -192,6 +196,8 @@ export class AiRoutes {
         .update(JSON.stringify([built.text, built.categories]))
         .digest('hex');
       this.prune();
+      // Delete first so a refreshed preview moves to the end of the eviction order.
+      this.previews.delete(hash);
       this.previews.set(hash, { text: built.text, categories: built.categories, at: this.now() });
       return json(res, 200, { hash, provider: { id: provider.id, kind: provider.kind }, ...built });
     }
@@ -250,6 +256,7 @@ export class AiRoutes {
     request: ReturnType<typeof buildRequest>,
   ): Promise<void> {
     const controller = new AbortController();
+    this.inFlight.add(controller);
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -262,15 +269,30 @@ export class AiRoutes {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.flushHeaders();
     const send = (event: string, data: unknown): void => {
-      if (!res.writableEnded && !res.destroyed)
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      if (res.writableEnded || res.destroyed) return;
+      // U+2028 and U+2029 survive JSON.stringify but end a line for some readers: escape them.
+      const payload = JSON.stringify(data)
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
+      res.write(`event: ${event}\ndata: ${payload}\n\n`);
     };
+    // The abort is enforced here too: an adapter that ignores its signal still stops.
+    const aborted = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener('abort', () => reject(new AiError('cancelled')), {
+        once: true,
+      });
+    });
+    aborted.catch(() => undefined);
+    const iterator = provider.complete(request, controller.signal)[Symbol.asyncIterator]();
     let total = 0;
     try {
-      for await (const chunk of provider.complete(request, controller.signal)) {
-        total += chunk.length;
+      for (;;) {
+        const step = await Promise.race([iterator.next(), aborted]);
+        if (step.done) break;
+        if (typeof step.value !== 'string') throw new AiError('invalid-output');
+        total += step.value.length;
         if (total > MAX_ANSWER_CHARS) throw new AiError('invalid-output');
-        send('chunk', { text: chunk });
+        send('chunk', { text: step.value });
       }
       send('done', {});
     } catch (error) {
@@ -284,6 +306,9 @@ export class AiRoutes {
       // A fixed message per kind: never the provider's own text, which may echo the request.
       send('error', { kind, message: new AiError(kind).message });
     } finally {
+      this.inFlight.delete(controller);
+      controller.abort();
+      void Promise.resolve(iterator.return?.()).catch(() => undefined);
       clearTimeout(timer);
       req.off('close', cancel);
       res.off('close', cancel);
