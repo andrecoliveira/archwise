@@ -6,7 +6,8 @@
 > - The review is scored from that evidence, beside the user's own rating.
 > - Time boxes, role levels and graph scope are not implemented.
 >
-> The AI parts below (providers, context, consent and proposals) are specified in the [Phase 9 spec](superpowers/specs/2026-12-01-interviewer-and-ai-design.md) and are **not implemented yet**.
+>
+> **Status (Phase 9b).** The provider-neutral contracts are implemented in `@archwise/ai`: the adapter interface, typed errors, context building with redaction and a budget, consent, and proposal parsing. So are the server's `/api/v1/ai/*` routes, which enforce preview and consent, and the Sandbox's **AI assistant** panel. That panel appears only when a provider is configured. The adapters (a local OpenAI-compatible endpoint and a remote one) and their configuration arrive in 9c. Until then no provider can be configured. See [Security](security.md#remote-providers) for the boundary.
 
 ## Modes
 

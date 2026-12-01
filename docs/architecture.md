@@ -108,6 +108,16 @@ Svelte 5 renders the application shell; Svelte Flow renders interactive graphs (
 
 It reads only **interview facts**, which the Studio builds from the discovered graph, the Sandbox comparison and the scenario model: counts, kinds, component names and results, never source or paths. No model or network is involved.
 
+**AI contracts** (Phase 9b). `@archwise/ai` depends only on the domain; the boundary rule `ai-contracts-core-only` enforces this. It holds:
+- `ProviderAdapter`, with streaming completion, token estimation and cancellation;
+- `AiError`, with fixed messages per kind;
+- `buildContext`: categories, redaction and a budget;
+- `ConsentLedger`;
+- `buildRequest`: the untrusted-context prompt, with no tools;
+- `parseProposals`.
+
+The server's `AiRoutes` holds the provider, the ledger and recent previews in memory. Adapters arrive in 9c, in their own packages.
+
 **Revision timeline.** `GET /api/v1/revisions` lists the stored revisions with labels from `revisionLabel(scan)`. The UI never receives unrestricted filesystem access.
 
 **The Studio layout:**

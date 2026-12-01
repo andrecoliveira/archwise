@@ -169,4 +169,7 @@ Every endpoint requires the session and a same origin. Bodies are at most 64 KiB
 - **Consent is per process and per category,** and is never persisted.
 - **The interview state is saved with the Sandbox, outside its history.**
 - **Default models:** `claude-opus-5-5` for the remote adapter; the local adapter uses the user's configured model.
+- **Code excerpts are never sent (decided in 9b).** The "code excerpts" opt-in is not offered at all, which is stricter than the spec's opt-in. Evidence *paths* are their own category.
+- **The server builds the graph and evidence paths itself.** The browser adds only the Sandbox, scenario results and the interview. The server bounds and redacts all of it.
+- **A model's proposals are shown one by one, and each is applied with its own Accept** as one Sandbox history step, so a single undo reverts it. A proposal that no longer applies to the current Sandbox is shown as "Does not apply".
 - **Three PRs:** 9a (the offline interviewer), 9b (contracts, server and Studio) and 9c (adapters and evaluation).

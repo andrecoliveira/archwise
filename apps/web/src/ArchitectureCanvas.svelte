@@ -12,6 +12,9 @@
   import { DEFAULT_SETTINGS, pruneSettings, type SimulationSettings } from './scenario-adapter.js';
   import { answeredCount, type InterviewState } from '@archwise/interviewer';
   import InterviewPanel from './InterviewPanel.svelte';
+  import AiPanel from './AiPanel.svelte';
+  import { aiStatus, type AiStatus } from './ai-client.js';
+  import { browserContext } from './ai-context.js';
   import { interviewFacts } from './interview-facts.js';
   import ArchitectureNode from './ArchitectureNode.svelte';
   import DiscoveredNode from './DiscoveredNode.svelte';
@@ -37,6 +40,7 @@
   import type { SimulatedKind } from './simulation.js';
   import {
     EMPTY_SANDBOX_STATE,
+    applyOperation,
     compareSandbox,
     narrative,
     type AnnotationKind,
@@ -197,6 +201,21 @@
       label: nodeLabel,
     });
   });
+  /** Optional AI (Phase 9b): shown only when the local server has a provider configured. */
+  let aiState = $state<AiStatus | null>(null);
+  const aiContext = () =>
+    browserContext({
+      proposal,
+      label: nodeLabel,
+      document: currentDocument,
+      settings: history.simulation ?? DEFAULT_SETTINGS,
+      interview: history.interview,
+    });
+  /** A model's proposal applies only if it applies to the Sandbox as it is now. */
+  function checkProposal(operation: SandboxOperation): string | null {
+    const result = applyOperation(proposal, operation, sandboxBase);
+    return result.ok ? null : `it conflicts with the current Sandbox (${result.issue})`;
+  }
   function updateInterview(next: InterviewState | undefined): void {
     const { interview: _previous, ...rest } = history;
     history = next ? { ...rest, interview: next } : rest;
@@ -500,6 +519,7 @@
   }
 
   onMount(() => {
+    void aiStatus().then((status) => (aiState = status));
     const saved = untrack(() => initialDocument);
     try {
       if (saved !== null) {
@@ -1018,6 +1038,13 @@
         <InterviewPanel {facts} interview={history.interview} onInterview={updateInterview} />
       {/if}
     </details>
+    {#if aiState?.configured}
+      <details class="ai-details">
+        <summary>AI assistant · {aiState.provider?.kind === 'remote' ? 'remote' : 'local'}{aiState.disabled ? ' · off' : ''}</summary>
+        <AiPanel status={aiState} context={aiContext} check={checkProposal}
+          onAccept={(operation) => propose([operation])} onStatus={(next) => (aiState = next)} />
+      </details>
+    {/if}
   </div>
 {/if}
 {#if mode === 'sandbox' && selectedEdge}

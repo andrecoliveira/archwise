@@ -37,3 +37,4 @@ export { handleSessionRoute, isSessionRoute } from './session-routes.js';
 export function healthPayload(): Readonly<{ name: 'archwise'; status: 'foundation' }> {
   return Object.freeze({ name: 'archwise', status: 'foundation' });
 }
+export { AiRoutes, isAiRoute, type AiOptions } from './ai-routes.js';

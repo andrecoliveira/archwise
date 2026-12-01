@@ -19,7 +19,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@archwise/application": "workspace:*"
+    "@archwise/ai": "workspace:*",
+    "@archwise/application": "workspace:*",
+    "@archwise/domain": "workspace:*"
   },
   "devDependencies": {}
 }
