@@ -374,3 +374,47 @@ test('a corrupt store is reported when --serve starts (Phase 5b)', async () => {
     await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
+
+test(
+  'Ctrl+C closes the store, folding its WAL into archwise.db (one complete file to back up)',
+  // Windows has no SIGINT for a child process; there, kill() terminates it outright.
+  { skip: process.platform === 'win32' },
+  async () => {
+    const root = await fixture();
+    const dataDir = await mkdtemp(join(tmpdir(), 'archwise-session-data-'));
+    const env = { ARCHWISE_DATA_DIR: dataDir };
+    try {
+      const server = await serve(root, env);
+      const origin = new URL(server.bootstrapUrl).origin;
+      const cookie = (await fetch(server.bootstrapUrl, { redirect: 'manual' })).headers
+        .get('set-cookie')
+        .split(';')[0];
+      const current = await (
+        await fetch(`${origin}/api/v1/sessions/current`, { headers: { cookie } })
+      ).json();
+      const saved = await fetch(`${origin}/api/v1/sessions/${current.id}/sandbox`, {
+        method: 'PUT',
+        headers: { cookie, origin, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          format: 'archwise-sandbox',
+          version: 1,
+          nodes: [{ id: 'sandbox-1' }],
+          connections: [],
+          draft: { savedA: null, savedB: null },
+        }),
+      });
+      assert.equal(saved.status, 200);
+      const exited = new Promise((accept) => server.child.once('exit', (code) => accept(code)));
+      server.child.kill('SIGINT');
+      assert.equal(await exited, 130);
+      // A clean close leaves no write-ahead log behind: archwise.db alone holds every save.
+      const wal = join(dataDir, 'archwise.db-wal');
+      assert.ok(!existsSync(wal) || (await stat(wal)).size === 0, 'the WAL was checkpointed');
+      const listed = run(['--sessions', '--path', root], env);
+      assert.match(listed.stdout, /Sandbox · 1 component/);
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  },
+);

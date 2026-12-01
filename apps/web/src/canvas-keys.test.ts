@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { canvasKeyAction } from './canvas-keys.js';
+import { MOVE_STEP, moveKeyDelta, canvasKeyAction } from './canvas-keys.js';
 
 const key = (
   k: string,
@@ -70,4 +70,27 @@ test('Space on a node selects it, like Enter', () => {
 
 test('Escape clears the selection', () => {
   expect(canvasKeyAction(key('Escape'))).toEqual({ clear: true });
+});
+
+test('Shift+Arrow moves a component; plain arrows, typing and other modifiers do not', () => {
+  const event = (
+    key: string,
+    extra: Partial<KeyboardEvent> = {},
+    target: EventTarget = document.body,
+  ) =>
+    ({
+      key,
+      target,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: true,
+      ...extra,
+    }) as KeyboardEvent;
+  expect(moveKeyDelta(event('ArrowRight'))).toEqual([MOVE_STEP, 0]);
+  expect(moveKeyDelta(event('ArrowUp'))).toEqual([0, -MOVE_STEP]);
+  expect(moveKeyDelta(event('ArrowRight', { shiftKey: false }))).toBeNull();
+  expect(moveKeyDelta(event('ArrowRight', { altKey: true }))).toBeNull();
+  expect(moveKeyDelta(event('ArrowRight', {}, document.createElement('input')))).toBeNull();
+  expect(moveKeyDelta(event('a'))).toBeNull();
 });

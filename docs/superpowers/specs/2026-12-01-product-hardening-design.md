@@ -70,7 +70,7 @@ The PRs ship the checklists and record each such item as **owner action** in the
 ### PR 10c: accessibility, platforms, freeze and operations docs
 
 - **WCAG 2.2 AA review** (`docs/accessibility.md`).
-  - An automated check runs in the browser smoke on each Studio surface, using `axe-core` vendored at a pinned version as a dev-only script asset. It has no runtime dependency, and the smoke fails on any serious or critical violation.
+  - An automated check runs in the browser smoke on each Studio surface, using `axe-core` at a pinned version, installed only for the smoke. It has no runtime dependency, and the smoke fails on any violation.
   - A manual checklist covers keyboard, focus, target size, reflow, contrast in both themes, reduced motion and status messages.
   - A supported browser and assistive-technology matrix lists screen-reader passes as owner actions.
 - **Platforms** (`docs/platforms.md`):
@@ -114,4 +114,6 @@ The PRs ship the checklists and record each such item as **owner action** in the
 - **`axe-core` is vendored, pinned and dev-only** for the smoke; it is never shipped to users.
 - **Items needing the owner's machines or assistive technology are tracked as owner actions,** never marked done.
 - **The benchmark workspace is synthetic (decided in 10b),** not the precision-review fixtures. It is release-sized (300 packages with sources, Compose, Dockerfiles and Prisma) and reproducible without vendored trees.
+- **axe-core is installed beside Playwright in the smoke workflow (decided in 10c), not vendored into the repository.** It is the same pinned, temporary install pattern as Playwright. CI fails when it is missing.
+- **Shift+Arrow moves a proposed component 20 px (10c).** This is the WCAG 2.5.7 alternative to dragging. Plain arrows still pan.
 - **A store failure is a SQLite error (`ERR_SQLITE_ERROR`), mapped to 503 `store-unavailable`.** Every other error stays a 500, so bugs are not disguised as a full disk.

@@ -22,7 +22,7 @@
   import DiscoveredEdge from './DiscoveredEdge.svelte';
   import { CANVAS_A11Y, decorate } from './canvas-decoration.js';
   import CanvasKeys from './CanvasKeys.svelte';
-  import { canvasKeyAction } from './canvas-keys.js';
+  import { canvasKeyAction, moveKeyDelta } from './canvas-keys.js';
   import { NODE_SIZE, type NodeStyle } from './node-style.js';
   import type { Filter } from './counters.js';
   import { kindLabel } from './graph-types.js';
@@ -332,6 +332,18 @@
         moveHistory(undo(history));
         return;
       }
+    }
+    // Shift+Arrow moves the selected proposed component, the keyboard alternative to dragging.
+    const move = mode === 'sandbox' && selectedId?.startsWith('sandbox-') ? moveKeyDelta(event) : null;
+    if (move) {
+      event.preventDefault();
+      event.stopPropagation();
+      const target = proposedNodes.find((item) => item.id === selectedId);
+      // One step per press: a held key's auto-repeat would flood the 2,000-step history.
+      if (target && !event.repeat) {
+        rememberDragPosition({ ...target, position: { x: target.position.x + move[0], y: target.position.y + move[1] } });
+      }
+      return;
     }
     if (keys?.apply(canvasKeyAction(event))) {
       event.preventDefault();
@@ -1070,7 +1082,7 @@
 {#if layoutError}<div role="alert" class="alert">{layoutError}</div>{/if}
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="viewport" role="region" aria-label="Interactive architecture graph" tabindex="0"
-  aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0 Enter" onkeydowncapture={onCanvasKey}>
+  aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown + - 0 Enter" onkeydowncapture={onCanvasKey}>
   {#if mode === 'sandbox' && proposedNodes.length === 0}
     <div class="canvas-empty-state" role="status">
       <strong>Your canvas is ready</strong>

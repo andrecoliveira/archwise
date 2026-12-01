@@ -119,7 +119,8 @@
         <p>New bottlenecks: {comparison.bottlenecksAdded.join(', ') || 'none'} ·
           Resolved bottlenecks: {comparison.bottlenecksRemoved.join(', ') || 'none'}</p>
         <table>
-          <thead><tr><th>Component</th><th>Status</th><th>A served</th><th>B served</th><th>Δ served</th><th>Δ dropped</th></tr></thead>
+          <caption class="visually-hidden">Per-component change from A to B</caption>
+          <thead><tr><th scope="col">Component</th><th scope="col">Status</th><th scope="col">A served</th><th scope="col">B served</th><th scope="col">Δ served</th><th scope="col">Δ dropped</th></tr></thead>
           <tbody>
             {#each comparison.nodeChanges as item (item.id)}
               <tr>
@@ -238,8 +239,9 @@
         <p>Input: {outcome.report.inputRps.toFixed(1)} requests/second ·
           Bottlenecks: {outcome.report.bottlenecks.length}</p>
         <table>
+          <caption class="visually-hidden">Per-component simulation results</caption>
           <thead>
-            <tr><th>Component</th><th>Received</th><th>Served</th><th>Dropped</th><th>Utilization</th></tr>
+            <tr><th scope="col">Component</th><th scope="col">Received</th><th scope="col">Served</th><th scope="col">Dropped</th><th scope="col">Utilization</th></tr>
           </thead>
           <tbody>
             {#each outcome.report.nodes as item (item.id)}

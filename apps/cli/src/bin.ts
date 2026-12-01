@@ -258,7 +258,12 @@ if (command.kind === 'output') {
         process.stderr.write(watchMode ? 'Stopped.\n' : 'Scan cancelled.\n');
         watchMode?.stop();
         controller.abort();
-        void server.close().finally(() => process.exit(130));
+        void server.close().finally(() => {
+          // Closing the last connection checkpoints the WAL into archwise.db (Phase 10c), so a
+          // stopped Studio leaves one complete file to back up.
+          if (shared?.kind === 'open') shared.store.close();
+          process.exit(130);
+        });
       });
       if (watchMode) {
         await watchMode.start();
@@ -382,6 +387,13 @@ if (command.kind === 'output') {
           );
           process.stdout.write('Press Ctrl+C to stop.\n');
           if (command.open && assets) openBrowser(server.bootstrapUrl);
+          // Ctrl+C closes the store, folding the WAL into archwise.db (Phase 10c).
+          process.once('SIGINT', () => {
+            void server.close().finally(() => {
+              if (runtime.kind === 'ready') runtime.store.close();
+              process.exit(130);
+            });
+          });
         }
       } else if (command.graph) {
         process.stdout.write(`${JSON.stringify(graph, null, 2)}\n`);

@@ -10,6 +10,35 @@ if (!modulePath)
   throw new Error('Set ARCHWISE_PLAYWRIGHT_ENTRY to the installed playwright entry point.');
 const { chromium } = await import(pathToFileURL(modulePath).href);
 
+// WCAG 2.2 AA (Phase 10c): axe-core, installed beside Playwright, checks each Studio surface.
+// It is evaluated through the DevTools protocol, so the Studio's CSP stays on. Any violation
+// fails the smoke; set ARCHWISE_A11Y_REPORT=1 to print them all.
+const axePath = process.env.ARCHWISE_AXE_PATH;
+const axeSource = axePath ? await readFile(axePath, 'utf8') : null;
+if (!axeSource && process.env.CI)
+  throw new Error('Set ARCHWISE_AXE_PATH: CI runs the accessibility checks.');
+const a11yChecked = [];
+async function checkA11y(page, label) {
+  if (!axeSource) return;
+  await page.evaluate(axeSource);
+  const violations = await page.evaluate(async () => {
+    const result = await globalThis.axe.run(globalThis.document, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+    });
+    return result.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      help: v.help,
+      nodes: v.nodes.length,
+      targets: v.nodes.slice(0, 3).map((n) => n.target.join(' ')),
+    }));
+  });
+  if (process.env.ARCHWISE_A11Y_REPORT) console.log(label, JSON.stringify(violations, null, 2));
+  // Every violation fails, at any impact: the release candidate has none, and must keep it so.
+  assert.deepEqual(violations, [], `Accessibility (${label}): no WCAG violation`);
+  a11yChecked.push(label);
+}
+
 // Analyze a synthetic project and an isolated store; never the repository itself.
 /** 1,500 libraries with ~4,000 dependencies, a frontend and a service (Phase 5c budget). */
 async function createLargeFixture() {
@@ -322,6 +351,7 @@ try {
   await page.getByText('Scenario model: latency, availability, retries, queues and cost').click();
   const workbench = page.getByRole('region', { name: 'Scenario model' });
   await workbench.getByRole('table', { name: 'Results (estimates)' }).waitFor();
+  await checkA11y(page, 'Scenario model');
   assert.ok(
     (await workbench.getByText('estimated from defaults').count()) > 0,
     'Results built on defaults say so',
@@ -365,6 +395,7 @@ try {
   await interview.getByRole('button', { name: 'Finish and review' }).click();
   await interview.getByRole('table', { name: /Review/ }).waitFor();
   await interview.getByText(/Next practice:/).waitFor();
+  await checkA11y(page, 'Interview review');
   assert.deepEqual(offMachine, [], 'The interview made no request off the machine');
   await page.unroute('**/*', denyRemote);
   await page.unrouteAll?.({ behavior: 'wait' });
@@ -447,6 +478,7 @@ try {
   await page.reload({ waitUntil: 'load' });
   // A project with components opens in Explore; the saved Sandbox is one tab away.
   await page.getByRole('button', { name: 'Explore', exact: true, pressed: true }).waitFor();
+  await checkA11y(page, 'Explore');
   await page.getByRole('button', { name: 'Sandbox', exact: true }).click();
   await page.waitForFunction(
     () => globalThis.document.querySelectorAll('.svelte-flow__node').length === 3,
@@ -454,6 +486,7 @@ try {
   await page.waitForFunction(
     () => globalThis.document.querySelectorAll('.svelte-flow__edge').length === 2,
   );
+  await checkA11y(page, 'Sandbox');
   const after = await savedDocument();
   assert.equal(after.nodes.length, 3);
   assert.equal(after.connections.length, 2);
@@ -509,6 +542,18 @@ try {
     const node = doc.nodes.find((item) => item.id === appId);
     return node && node.x === movedApp.x && node.y === movedApp.y;
   }, 'redone drag');
+  // Phase 10c (WCAG 2.5.7): Shift+Arrow moves the selected component without dragging.
+  await page.locator('.svelte-flow__node').filter({ hasText: 'App Server' }).click();
+  await page.keyboard.press('Shift+ArrowRight');
+  await waitForDocument((doc) => {
+    const node = doc.nodes.find((item) => item.id === appId);
+    return node && node.x === movedApp.x + 20 && node.y === movedApp.y;
+  }, 'App Server moved by the keyboard');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await waitForDocument((doc) => {
+    const node = doc.nodes.find((item) => item.id === appId);
+    return node && node.x === movedApp.x;
+  }, 'keyboard move undone');
 
   // The actual browser download and file import must round-trip without a server.
   const downloadPromise = page.waitForEvent('download');
@@ -1291,6 +1336,7 @@ try {
       if (theme === 'light')
         await systemPage.getByRole('button', { name: 'Switch to light theme' }).click();
       assert.deepEqual(await unnamed(), [], `Every interactive element has a name (${theme})`);
+      await checkA11y(systemPage, `System view, ${theme} theme`);
       // Relations draw after the theme switch re-renders the canvas; wait for them.
       let styles = await lineStyles();
       for (let tries = 0; tries < 50 && !styles.some((style) => style.inferred); tries++) {
@@ -1548,7 +1594,8 @@ try {
 
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');
   console.log(
-    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal, notes and comparison, the proposal band and a rebase, the scenario model with a template, an offline interview with the network denied, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
+    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag and keyboard positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal, notes and comparison, the proposal band and a rebase, the scenario model with a template, an offline interview with the network denied, watch mode (live edit, pause, resume), the Across repositories panel, no remote requests' +
+      (a11yChecked.length > 0 ? `, and WCAG 2.2 AA (axe) on ${a11yChecked.length} surfaces.` : '.'),
   );
 } finally {
   await browser?.close();

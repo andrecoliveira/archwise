@@ -329,6 +329,11 @@ aside {
 .alert[role='status'] {
   border-color: var(--line);
 }
+/* WCAG 2.5.8: every disclosure summary is at least a 24 px target. */
+summary {
+  min-height: 24px;
+  cursor: pointer;
+}
 .visually-hidden {
   position: absolute !important;
   width: 1px !important;
@@ -1317,7 +1322,8 @@ aside {
   font-size: 11px;
 }
 .property-source > summary {
-  display: inline;
+  /* inline-block, so the 24 px minimum target applies (an inline box ignores min-height). */
+  display: inline-block;
   cursor: help;
 }
 .property-source[open] > span {
