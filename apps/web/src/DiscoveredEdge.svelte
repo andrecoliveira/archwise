@@ -28,7 +28,7 @@
   );
 </script>
 
-<g class="relation-group" class:dimmed={data?.dimmed === true}>
+<g class="relation-group" class:dimmed={data?.dimmed === true} class:rejected={data?.rejected === true}>
   <defs>
     <marker id={marker} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 10 5 0 10z" class="relation-arrow" class:focused />

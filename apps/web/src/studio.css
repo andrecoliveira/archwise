@@ -1822,3 +1822,33 @@ aside {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Relations the user rejected (Phase 6c): faded and dashed, never removed from the graph. */
+.relation-group.rejected .relation {
+  opacity: 0.35;
+  stroke-dasharray: 2 6;
+}
+.cross-repo-panel {
+  margin: 0 16px 8px;
+}
+.cross-repo-panel ul {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+.cross-repo-panel li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+.cross-repo-panel small,
+.inspector-verdict em,
+.cross-repo-panel em {
+  color: var(--ink-2);
+}
+.inspector-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}

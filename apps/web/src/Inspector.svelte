@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { verdictLine, type Attestation } from './cross-repository.js';
   import ReasonList from './ReasonList.svelte';
   import {
     confidenceLevel,
@@ -25,6 +26,8 @@
     tab = $bindable('details'),
     onSelect,
     fetcher = fetch,
+    attestation = undefined,
+    onAttest = undefined,
   }: {
     node: GraphNode | null;
     view: Graph;
@@ -34,6 +37,10 @@
     tab?: InspectorTab;
     onSelect: (id: string) => void;
     fetcher?: typeof fetch;
+    /** The user's verdict on this component (Phase 6c). */
+    attestation?: Attestation | undefined;
+    /** Absent without the local store: no verdict can be saved. */
+    onAttest?: ((verdict: 'confirmed' | 'rejected' | null) => void) | undefined;
   } = $props();
 
   const TABS: { id: InspectorTab; label: string }[] = [
@@ -121,6 +128,16 @@
       <p class="inspector-kind"><span class="kind-swatch" style={`background: ${kindToken(node.type)}`} aria-hidden="true"></span>{kindLabel(node.type)}</p>
       {#if secondLine(node)}<p class="inspector-second">{secondLine(node)}</p>{/if}
       <p class="inspector-summary">{summaryLine(node, view)}</p>
+      {#if verdictLine(attestation) || onAttest}
+        <p class="inspector-verdict">
+          {#if verdictLine(attestation)}<em>{verdictLine(attestation)}</em>{/if}
+          {#if onAttest}
+            {#if attestation?.verdict !== 'confirmed'}<button type="button" onclick={() => onAttest?.('confirmed')}>Confirm</button>{/if}
+            {#if attestation?.verdict !== 'rejected'}<button type="button" onclick={() => onAttest?.('rejected')}>Reject</button>{/if}
+            {#if attestation}<button type="button" onclick={() => onAttest?.(null)}>Clear</button>{/if}
+          {/if}
+        </p>
+      {/if}
     </header>
 
     <section class={`confidence-band ${level}`} aria-label="Confidence">

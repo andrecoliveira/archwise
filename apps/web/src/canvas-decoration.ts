@@ -20,6 +20,8 @@ export function decorate(
     readonly filter?: Filter | null;
     /** Components added or changed by the last rescan (spec 2026-11-30 §5). */
     readonly changed?: ReadonlySet<string>;
+    /** Components and relations the user rejected (spec 2026-11-30 §9): drawn dimmed. */
+    readonly rejected?: ReadonlySet<string>;
   },
 ): { nodes: Node[]; edges: Edge[] } {
   const onCanvas = options.selected !== null && list.some((item) => item.id === options.selected);
@@ -52,6 +54,7 @@ export function decorate(
               dimmed: !inFocus(item.id) || filteredOut(item),
               animated: inFocus(item.id),
               changed: options.changed?.has(item.id) ?? false,
+              rejected: options.rejected?.has(item.id) ?? false,
             },
           }
         : marked;
@@ -65,6 +68,7 @@ export function decorate(
               focused: focus?.edges.has(key(edge)) ?? false,
               dimmed: (focus !== null && !focus.edges.has(key(edge))) || edgeFilteredOut(edge),
               animated: true,
+              rejected: options.rejected?.has(edge.id) ?? false,
             },
           }
         : edge,
