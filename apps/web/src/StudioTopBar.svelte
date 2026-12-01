@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { TimelineEntry } from './timeline-client.js';
   import RevisionChip from './RevisionChip.svelte';
   import type { AutosaveStatus } from './autosave.js';
   import type { Chip } from './scan-status.js';
@@ -12,6 +13,7 @@
     chip,
     scan,
     changesText = null,
+    timeline = [],
     mode = $bindable<StudioMode>('explore'),
     search = $bindable(''),
     searchInput = $bindable<HTMLInputElement | null>(null),
@@ -28,6 +30,7 @@
     scan: ScanSummaryView | null;
     /** "Since the previous revision: …", or null. */
     changesText?: string | null;
+    timeline?: readonly TimelineEntry[];
     mode: StudioMode;
     search: string;
     searchInput?: HTMLInputElement | null;
@@ -52,7 +55,7 @@
     <strong>Archwise</strong>
     <span class="topbar-workspace" title={workspace}>/ <span>{workspace}</span></span>
   </div>
-  <RevisionChip {chip} {scan} {changesText} />
+  <RevisionChip {chip} {scan} {changesText} {timeline} />
   <div class="topbar-modes" role="group" aria-label="Studio mode">
     <button type="button" aria-pressed={mode === 'explore'} onclick={() => (mode = 'explore')}>Explore</button>
     <button type="button" aria-pressed={mode === 'sandbox'} onclick={() => (mode = 'sandbox')}>Sandbox</button>

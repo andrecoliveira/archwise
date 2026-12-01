@@ -92,3 +92,30 @@ test('scan details say what changed since the previous revision', () => {
     'Since the previous revision: 1 added, 2 changed, 0 removed.',
   );
 });
+
+test('scan details list the revision history', () => {
+  render(
+    StudioTopBar,
+    props({
+      timeline: [
+        {
+          id: 'rev-2',
+          parentRevisionId: 'rev-1',
+          createdAt: '2026-11-30T14:02:00.000Z',
+          current: true,
+          label: '1 changed',
+        },
+        {
+          id: 'rev-1',
+          parentRevisionId: null,
+          createdAt: '2026-11-30T13:00:00.000Z',
+          current: false,
+          label: 'First revision',
+        },
+      ],
+    }),
+  );
+  const history = screen.getByRole('list', { name: 'Revision history' });
+  expect(history.textContent).toContain('1 changed (current)');
+  expect(history.textContent).toContain('First revision');
+});

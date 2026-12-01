@@ -85,6 +85,7 @@ The Studio uses these endpoints. All of them require the local session cookie. M
 | `PATCH /api/v1/sessions/{id}`       | Rename (`{"label": "..."}`)                                                       |
 | `DELETE /api/v1/sessions/{id}`      | Delete a session                                                                  |
 | `POST /api/v1/sessions/{id}/duplicate` | Copy a stored session: same base revision and Sandbox, a new ID, "(copy)" label |
+| `GET /api/v1/revisions`             | The revision timeline, newest first (at most 100): ID, parent, time, whether it is current, and a label from its scan ("1 added · reanalyzed 1 of 7", "First revision") |
 
 Error responses:
 

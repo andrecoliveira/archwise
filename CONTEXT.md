@@ -134,6 +134,10 @@ _Avoid_: Changelog, journal
 How the Sandbox shows an element: discovered, inferred, confirmed by you, proposed, renamed in Sandbox, or removed in Sandbox. Each state has a text tag or a line style, never colour alone. Only the Sandbox shows renamed and removed; the real graph never has them.
 _Avoid_: Status, diff state
 
+**Single point of failure**:
+A component that every path from the entry points (frontends, services, and the Sandbox's entry) to some other component passes through; losing it cuts that component off. An entry point itself is never one. Archwise finds them structurally, from relations, not from traffic.
+_Avoid_: Bottleneck (a capacity limit, found by the simulator)
+
 **Checkpoint**:
 A named step of the operation log that the user can return to.
 _Avoid_: Snapshot (an A/B **snapshot** stores simulation results), save point

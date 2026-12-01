@@ -9,6 +9,7 @@ import { serializeGraphRevision } from '@archwise/schemas';
 import type {
   Attestation,
   Clock,
+  RevisionEntry,
   Digest,
   IdGenerator,
   Store,
@@ -35,6 +36,31 @@ export interface SessionDetail extends SessionSummary {
 
 export type ServiceError =
   'not-found' | 'too-large' | 'invalid-sandbox' | 'invalid-label' | 'invalid-attestation';
+
+export const MAX_TIMELINE = 100;
+
+export interface TimelineEntry extends RevisionEntry {
+  readonly current: boolean;
+  readonly label: string;
+}
+
+/** "First revision", "2 added · 1 changed · reanalyzed 1 of 7", "No graph changes", or "Recorded". */
+export function revisionLabel(entry: RevisionEntry, scan: StoredScan | null): string {
+  if (entry.parentRevisionId === null) return 'First revision';
+  if (!scan?.changes) return 'Recorded';
+  const { added, changed, removed } = scan.changes;
+  const parts = [
+    ...(added > 0 ? [`${added} added`] : []),
+    ...(changed > 0 ? [`${changed} changed`] : []),
+    ...(removed > 0 ? [`${removed} removed`] : []),
+  ];
+  if (scan.analyses && scan.analyses.total > 0) {
+    parts.push(
+      `reanalyzed ${scan.analyses.total - scan.analyses.reused} of ${scan.analyses.total}`,
+    );
+  }
+  return parts.length === 0 ? 'No graph changes' : parts.join(' · ');
+}
 
 /** Limits of an attestation (spec 2026-11-30 §9). */
 export const MAX_ATTESTATION_SUBJECT_BYTES = 512;
@@ -215,6 +241,18 @@ export class SessionService {
   /** Removes an attestation; false when there was none. */
   unattest(subjectKind: 'node' | 'edge', subjectId: string): boolean {
     return this.#deps.store.attestations.delete(this.workspaceId, subjectKind, subjectId);
+  }
+
+  /**
+   * The workspace's revisions, newest first (at most 100), each labelled from its scan record
+   * (Phase 7c): what changed and what reran. Never written by hand.
+   */
+  timeline(): readonly TimelineEntry[] {
+    return this.#deps.store.revisions.history(this.workspaceId, MAX_TIMELINE).map((entry) => ({
+      ...entry,
+      current: entry.id === this.currentRevisionId,
+      label: revisionLabel(entry, this.#deps.store.scans.firstFor(this.workspaceId, entry.id)),
+    }));
   }
 
   /** The most recent recorded scan of this workspace, or null. */

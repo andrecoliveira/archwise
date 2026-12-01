@@ -1,12 +1,19 @@
 <script lang="ts">
   import type { Chip } from './scan-status.js';
+  import { timelineLine, type TimelineEntry } from './timeline-client.js';
   import { repositoryLines, skippedLine, type ScanSummaryView } from './scan-summary.js';
 
   let {
     chip,
     scan,
     changesText = null,
-  }: { chip: Chip; scan: ScanSummaryView | null; changesText?: string | null } = $props();
+    timeline = [],
+  }: {
+    chip: Chip;
+    scan: ScanSummaryView | null;
+    changesText?: string | null;
+    timeline?: readonly TimelineEntry[];
+  } = $props();
   /** The full text, and why a scan is partial, on hover even when the chip is truncated. */
   const tooltip = $derived(
     chip.reasons.length > 0 ? `${chip.text} — partial because ${chip.reasons.join('; ')}` : chip.text,
@@ -30,6 +37,12 @@
       {#if skippedLine(scan)}<p>{skippedLine(scan)}</p>{/if}
     {:else}
       <p>No scan summary from the local server.</p>
+    {/if}
+    {#if timeline.length > 0}
+      <h3>History</h3>
+      <ol class="revision-timeline" aria-label="Revision history">
+        {#each timeline as entry (entry.id)}<li>{timelineLine(entry)}</li>{/each}
+      </ol>
     {/if}
   </div>
 </details>

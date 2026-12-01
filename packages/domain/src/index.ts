@@ -7,3 +7,4 @@ export * from './validation.js';
 export * from './revision.js';
 export * from './sandbox.js';
 export * from './sandbox-log.js';
+export * from './sandbox-compare.js';
