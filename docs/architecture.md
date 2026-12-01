@@ -97,7 +97,16 @@ Svelte 5 renders the application shell; Svelte Flow renders interactive graphs (
 
 `narrative` turns the result into fixed sentences. The Studio runs the comparison only while its panel is open.
 
-**Simulator** (Phase 8a). `@archwise/simulator` is pure and depends on nothing; the boundary rule `simulator-inward-only` enforces this. It turns an `archwise-scenario` (proposed components, sync and async connections, traffic, retries and a seed, every number with its provenance) into an envelope. The envelope carries the results, the formulas, the assumptions, the missing inputs, the warnings and the sensitivity drivers. The Studio still runs the v1 capacity model until 8b switches it.
+**Simulator** (Phase 8a). `@archwise/simulator` is pure and depends on nothing; the boundary rule `simulator-inward-only` enforces this. It turns an `archwise-scenario` (proposed components, sync and async connections, traffic, retries and a seed, every number with its provenance) into an envelope. The envelope carries the results, the formulas, the assumptions, the missing inputs, the warnings and the sensitivity drivers. The Studio's scenario model uses it (8b). The A/B snapshots keep the v1 capacity model.
+
+**Interviewer** (Phase 9a). `@archwise/interviewer` is pure and depends on nothing; the boundary rule `interviewer-inward-only` enforces this. It holds:
+- the question packs, by rubric dimension and difficulty;
+- the hint ladder;
+- the interviewer, coach and reviewer modes;
+- triggers that cite the user's work;
+- the scored review.
+
+It reads only **interview facts**, which the Studio builds from the discovered graph, the Sandbox comparison and the scenario model: counts, kinds, component names and results, never source or paths. No model or network is involved.
 
 **Revision timeline.** `GET /api/v1/revisions` lists the stored revisions with labels from `revisionLabel(scan)`. The UI never receives unrestricted filesystem access.
 

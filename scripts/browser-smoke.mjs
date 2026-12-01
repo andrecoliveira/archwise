@@ -332,6 +332,44 @@ try {
   await workbench.getByLabel('Template').selectOption('baseline');
   await page.getByText('Scenario model: latency, availability, retries, queues and cost').click();
 
+  // Phase 9a: a whole interview with every request off the machine refused. The interviewer
+  // is local rules; it must work with the network denied.
+  const offMachine = [];
+  const denyRemote = (route) => {
+    const host = new URL(route.request().url()).hostname;
+    if (host === '127.0.0.1' || host === 'localhost' || host === '[::1]') return route.continue();
+    offMachine.push(host);
+    return route.abort();
+  };
+  await page.route('**/*', denyRemote);
+  // page.route sees HTTP only; WebSockets need their own route.
+  const denyRemoteSocket = (socket) => {
+    const host = new URL(socket.url()).hostname;
+    if (host === '127.0.0.1' || host === 'localhost' || host === '[::1]')
+      return socket.connectToServer();
+    offMachine.push(host);
+    return socket.close();
+  };
+  await page.routeWebSocket(/.*/, denyRemoteSocket);
+  await page.locator('summary', { hasText: 'Interview practice' }).click();
+  const interview = page.getByRole('region', { name: 'Interview practice' });
+  await interview.getByRole('button', { name: 'Start interview' }).click();
+  await interview.getByRole('button', { name: 'First question' }).click();
+  const question = interview.getByRole('article', { name: 'Current question' });
+  await question.getByRole('button', { name: 'Hint' }).click();
+  await question.getByRole('list', { name: 'Hints' }).waitFor();
+  await question.getByLabel('Your answer').fill('Checkout must stay fast and available.');
+  await question.getByRole('button', { name: 'Save answer' }).click();
+  await interview.getByRole('button', { name: 'Next question' }).click();
+  await interview.getByRole('button', { name: 'Skip' }).click();
+  await interview.getByRole('button', { name: 'Finish and review' }).click();
+  await interview.getByRole('table', { name: /Review/ }).waitFor();
+  await interview.getByText(/Next practice:/).waitFor();
+  assert.deepEqual(offMachine, [], 'The interview made no request off the machine');
+  await page.unroute('**/*', denyRemote);
+  await page.unrouteAll?.({ behavior: 'wait' });
+  await page.locator('summary', { hasText: 'Interview practice' }).click();
+
   // The Sandbox autosaves to the local session store; read it back through the API. Since
   // Phase 7a it is an operation log: the smoke replays it (domain build) to the state shown.
   const { replay } = await import(
@@ -1510,7 +1548,7 @@ try {
 
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');
   console.log(
-    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal, notes and comparison, the proposal band and a rebase, the scenario model with a template, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
+    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal, notes and comparison, the proposal band and a rebase, the scenario model with a template, an offline interview with the network denied, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
   );
 } finally {
   await browser?.close();

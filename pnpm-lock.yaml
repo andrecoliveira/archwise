@@ -84,6 +84,9 @@ importers:
       '@archwise/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@archwise/interviewer':
+        specifier: workspace:*
+        version: link:../../packages/interviewer
       '@archwise/simulator':
         specifier: workspace:*
         version: link:../../packages/simulator
@@ -157,6 +160,8 @@ importers:
         version: link:../test-fixtures
 
   packages/domain: {}
+
+  packages/interviewer: {}
 
   packages/schemas:
     dependencies:

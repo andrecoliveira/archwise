@@ -19,6 +19,22 @@ import {
 } from './sandbox-persistence.js';
 import type { ScenarioSnapshot } from './scenario-comparison.js';
 import { readSettings, type SimulationSettings } from './scenario-adapter.js';
+import { parseInterview, type InterviewState } from '@archwise/interviewer';
+
+/** A saved interview that no longer reads is dropped; the Sandbox itself still opens. */
+function interviewOf(value: unknown): { interview?: InterviewState } {
+  const interview = value === undefined ? null : parseInterview(value);
+  if (!interview) return {};
+  // An answer that slipped past the panel's check (a crafted file) is blanked, never kept: it
+  // would otherwise block every later export of the whole Sandbox.
+  const answers = Object.fromEntries(
+    Object.entries(interview.answers).map(([id, text]) => [
+      id,
+      containsSecretPattern(text) || containsHomePath(text) ? '' : text,
+    ]),
+  );
+  return { interview: { ...interview, answers } };
+}
 
 /*
  * The Sandbox as an operation log (Phase 7a, spec 2026-11-30 sandbox §4–§5). The canvas keeps
@@ -51,6 +67,8 @@ export interface SandboxHistory {
   };
   /** Simulation-only inputs and provenance (Phase 8b): saved and exported, not undone. */
   readonly simulation?: SimulationSettings;
+  /** The offline interview (Phase 9a): saved and exported with the Sandbox, not undone. */
+  readonly interview?: InterviewState;
 }
 
 const MAX_CHECKPOINTS = 50;
@@ -375,6 +393,7 @@ export function parseSandboxText(
     ...history,
     scenarios: { savedA: checked.draft.savedA, savedB: checked.draft.savedB },
     ...(input.simulation === undefined ? {} : { simulation: readSettings(input.simulation) }),
+    ...interviewOf(input.interview),
   };
 }
 

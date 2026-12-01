@@ -1,5 +1,13 @@
 # Optional AI interviewer and coach
 
+> **Status (Phase 9a).** The offline interviewer is implemented: `@archwise/interviewer` and the Sandbox's **Interview practice**.
+> - It has the three modes, question packs, the hint ladder and the visible rubric (requirements, decomposition, data model, interfaces, scalability, reliability, security and privacy, observability, cost, trade-offs, communication).
+> - Questions tied to graph and scenario evidence say what they cite.
+> - The review is scored from that evidence, beside the user's own rating.
+> - Time boxes, role levels and graph scope are not implemented.
+>
+> The AI parts below (providers, context, consent and proposals) are specified in the [Phase 9 spec](superpowers/specs/2026-12-01-interviewer-and-ai-design.md) and are **not implemented yet**.
+
 ## Modes
 
 - **Interviewer:** behaves like a system-design interviewer, revealing requirements gradually and asking one focused question at a time.

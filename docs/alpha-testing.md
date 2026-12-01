@@ -69,7 +69,14 @@ With several repositories, the **Across repositories** panel above the canvas li
 9. Save the current hypothetical simulation as scenario A, modify the Sandbox topology and inputs, then save scenario B. Compare modeled output, bottlenecks and per-node differences. Replace B to compare another design.
 10. Verify that A/B snapshots survive switching to Explore and back **and persist after page reload**. The header indicator should read **All changes saved**. Stop the server, start it again, open **Sessions** and **Resume** the previous session (or start with `--resume latest`). Its components and snapshots must return.
 11. Export the Sandbox as versioned JSON; reset it; import the JSON and verify your components, parameters, and A/B snapshots are restored. Invalid files must not replace the current design.
-12. The Architecture Coach panel shows offline contextual questions.
+12. In Sandbox, open **Interview practice**.
+    - Choose a mode (Interviewer, Coach or Reviewer) and a difficulty, then **Start interview**.
+    - Questions come one at a time. Some cite your project (for example "Cites: single point of failure Orders API").
+    - **Hint** and **Stronger hint** reveal up to three hints.
+    - Saving an answer that contains a credential or a home-folder path is refused.
+    - **Finish and review** scores each topic from 0 to 3, with the evidence for each score and your own rating beside it, then suggests one next practice.
+    - The interview is saved with the Sandbox and comes back after a reload.
+    - It works with the network off.
 13. Narrow the window below 1100 px.
     - The component list and the inspector become drawers. **Show components** and **Show inspector** open them, and focus moves to the drawer's **Close** button.
     - While a drawer is open, the rest of the page is inactive.

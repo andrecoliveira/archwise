@@ -51,6 +51,7 @@ apps/web ───────┘             │
                               ├──> packages/discovery
                               ├──> packages/analyzers (pure: no Node built-ins)
                               ├──> packages/simulator
+                              ├──> packages/interviewer
                               ├──> packages/storage
                               └──> packages/ai
 ```

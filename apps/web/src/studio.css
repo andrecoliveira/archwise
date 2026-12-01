@@ -1899,6 +1899,53 @@ aside {
 .compare-note {
   color: var(--ink-2);
 }
+.sandbox-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  align-items: flex-start;
+}
+.sandbox-tools > details:not([open]) {
+  margin-right: 0;
+}
+.sandbox-tools > details[open] {
+  flex-basis: calc(100% - 32px);
+}
+.interview-details {
+  margin: 0 16px 8px;
+}
+.interview-panel {
+  display: grid;
+  gap: 8px;
+  max-height: 50vh;
+  overflow: auto;
+  margin-top: 6px;
+}
+.interview-controls,
+.interview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.interview-panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.interview-note,
+.interview-status,
+.question-citation {
+  color: var(--ink-2);
+}
+.question-prompt {
+  font-weight: 600;
+}
+.interview-review th,
+.interview-review td {
+  text-align: left;
+  vertical-align: top;
+  padding: 2px 6px;
+}
 .notes-panel ul,
 .sandbox-legend ul {
   margin: 4px 0 8px;
