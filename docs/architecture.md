@@ -92,7 +92,7 @@ Svelte 5 renders the application shell; Svelte Flow renders interactive graphs (
 
 **Comparison** (Phase 7c). `compareSandbox` in `@archwise/domain` compares the base with the replayed proposal and finds:
 - cycles, using iterative Tarjan over every relation except `contains`;
-- single points of failure, as nodes that dominate another node reachable from a frontend, a service or the proposed entry (iterative dominators, Cooper–Harvey–Kennedy);
+- single points of failure, as non-entry nodes that dominate another node from a virtual root linked to every entry (frontends, services, the proposed entry). One pass of iterative Cooper–Harvey–Kennedy dominators runs per graph; relations the user rejected are left out;
 - relations between repositories, before and after.
 
 `narrative` turns the result into fixed sentences. The Studio runs the comparison only while its panel is open.

@@ -135,7 +135,7 @@ How the Sandbox shows an element: discovered, inferred, confirmed by you, propos
 _Avoid_: Status, diff state
 
 **Single point of failure**:
-A component that every path from some entry point (a frontend, a service, or the Sandbox's entry) to another component passes through; losing it cuts that entry off. Archwise finds them structurally, from relations, not from traffic.
+A component that every path from the entry points (frontends, services, and the Sandbox's entry) to some other component passes through; losing it cuts that component off. An entry point itself is never one. Archwise finds them structurally, from relations, not from traffic.
 _Avoid_: Bottleneck (a capacity limit, found by the simulator)
 
 **Checkpoint**:

@@ -40,6 +40,13 @@ export interface SandboxComparison {
   };
   /** Relations between repositories: before, after. */
   readonly crossings: { readonly before: number; readonly after: number };
+  /** Exact counts; the lists above are capped. */
+  readonly totals: {
+    readonly added: number;
+    readonly removedNodes: number;
+    readonly removedEdges: number;
+    readonly renamed: number;
+  };
 }
 
 /** Lists in a comparison and sentences in a narrative are capped. */
@@ -154,65 +161,72 @@ function cyclePath(graph: Graph, members: readonly string[]): string[] {
  * passes through them, so losing one cuts the entry off (Cooper, Harvey and Kennedy).
  */
 function singlePointsOfFailure(graph: Graph): Set<string> {
+  // One pass from a virtual root linked to every entry: a node is a single point of failure when
+  // every path from the entries to some other node passes through it.
+  const ROOT = '\u0000root';
+  const successors = (id: string): readonly string[] =>
+    id === ROOT ? graph.entries : (graph.adjacency.get(id) ?? []);
+  const order: string[] = [];
+  const seen = new Set<string>([ROOT]);
+  const work: { id: string; next: number }[] = [{ id: ROOT, next: 0 }];
+  while (work.length > 0) {
+    const frame = work[work.length - 1]!;
+    const neighbours = successors(frame.id);
+    if (frame.next < neighbours.length) {
+      const to = neighbours[frame.next++]!;
+      if (!seen.has(to)) {
+        seen.add(to);
+        work.push({ id: to, next: 0 });
+      }
+      continue;
+    }
+    order.push(frame.id);
+    work.pop();
+  }
+  const postorder = new Map(order.map((id, position) => [id, position]));
+  const reversePostorder = [...order].reverse();
+  const predecessors = new Map<string, string[]>();
+  for (const from of order) {
+    for (const to of successors(from)) {
+      if (postorder.has(to)) (predecessors.get(to) ?? predecessors.set(to, []).get(to)!).push(from);
+    }
+  }
+  const idom = new Map<string, string>([[ROOT, ROOT]]);
+  const intersect = (a: string, b: string): string => {
+    while (a !== b) {
+      while (postorder.get(a)! < postorder.get(b)!) a = idom.get(a)!;
+      while (postorder.get(b)! < postorder.get(a)!) b = idom.get(b)!;
+    }
+    return a;
+  };
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const node of reversePostorder) {
+      if (node === ROOT) continue;
+      const processed = (predecessors.get(node) ?? []).filter((p) => idom.has(p));
+      if (processed.length === 0) continue;
+      let candidate = processed[0]!;
+      for (const other of processed.slice(1)) candidate = intersect(candidate, other);
+      if (idom.get(node) !== candidate) {
+        idom.set(node, candidate);
+        changed = true;
+      }
+    }
+  }
+  // Entries are where traffic starts, so an entry is never reported as one.
+  const entries = new Set(graph.entries);
   const result = new Set<string>();
-  for (const entry of graph.entries) {
-    const order: string[] = [];
-    const seen = new Set<string>([entry]);
-    const work: { id: string; next: number }[] = [{ id: entry, next: 0 }];
-    while (work.length > 0) {
-      const frame = work[work.length - 1]!;
-      const neighbours = graph.adjacency.get(frame.id) ?? [];
-      if (frame.next < neighbours.length) {
-        const to = neighbours[frame.next++]!;
-        if (!seen.has(to)) {
-          seen.add(to);
-          work.push({ id: to, next: 0 });
-        }
-        continue;
-      }
-      order.push(frame.id);
-      work.pop();
-    }
-    const postorder = new Map(order.map((id, position) => [id, position]));
-    const reversePostorder = [...order].reverse();
-    const predecessors = new Map<string, string[]>();
-    for (const from of order) {
-      for (const to of graph.adjacency.get(from) ?? []) {
-        if (postorder.has(to))
-          (predecessors.get(to) ?? predecessors.set(to, []).get(to)!).push(from);
-      }
-    }
-    const idom = new Map<string, string>([[entry, entry]]);
-    const intersect = (a: string, b: string): string => {
-      while (a !== b) {
-        while (postorder.get(a)! < postorder.get(b)!) a = idom.get(a)!;
-        while (postorder.get(b)! < postorder.get(a)!) b = idom.get(b)!;
-      }
-      return a;
-    };
-    for (let changed = true; changed;) {
-      changed = false;
-      for (const node of reversePostorder) {
-        if (node === entry) continue;
-        const processed = (predecessors.get(node) ?? []).filter((p) => idom.has(p));
-        if (processed.length === 0) continue;
-        let candidate = processed[0]!;
-        for (const other of processed.slice(1)) candidate = intersect(candidate, other);
-        if (idom.get(node) !== candidate) {
-          idom.set(node, candidate);
-          changed = true;
-        }
-      }
-    }
-    for (const [node, dominator] of idom) {
-      if (node !== entry && dominator !== entry) result.add(dominator);
-    }
+  for (const [node, dominator] of idom) {
+    if (node !== ROOT && dominator !== ROOT && !entries.has(dominator)) result.add(dominator);
   }
   return result;
 }
 
+/** Cycles are compared by overlap, so a cycle that shrinks or splits is neither new nor broken. */
+const overlaps = (a: readonly string[], others: readonly (readonly string[])[]): boolean =>
+  others.some((other) => other.some((id) => a.includes(id)));
+
 const cap = <T>(list: readonly T[]): T[] => list.slice(0, MAX_COMPARISON_ITEMS);
-const keyOf = (members: readonly string[]): string => JSON.stringify(members);
 
 /** Compares the base graph with the Sandbox applied to it. Deterministic; the base is read only. */
 export function compareSandbox(
@@ -251,8 +265,6 @@ export function compareSandbox(
 
   const cyclesBefore = cyclicComponents(before);
   const cyclesAfter = cyclicComponents(after);
-  const beforeKeys = new Set(cyclesBefore.map(keyOf));
-  const afterKeys = new Set(cyclesAfter.map(keyOf));
   const spofBefore = singlePointsOfFailure(before);
   const spofAfter = singlePointsOfFailure(after);
   const groupOf = new Map(
@@ -266,32 +278,39 @@ export function compareSandbox(
       return a != null && b != null && a !== b;
     }).length;
 
+  // `contains` is structure, not a relation the comparison follows, so it is not counted.
   const impliedEdges = base.edges
     .filter(
       (edge) =>
-        removedEdgeIds.has(edge.id) ||
-        removedNodes.has(edge.source) ||
-        removedNodes.has(edge.target),
+        edge.type !== 'contains' &&
+        (removedEdgeIds.has(edge.id) ||
+          removedNodes.has(edge.source) ||
+          removedNodes.has(edge.target)),
     )
     .map((edge) => edge.id)
     .sort(compareCodeUnits);
+  const baseIds = new Set(base.nodes.map((n) => n.id));
+  const removedList = [...removedNodes].filter((id) => baseIds.has(id)).sort(compareCodeUnits);
+  const renamedList = Object.keys(state.relabelled).sort(compareCodeUnits);
   return {
     added: { nodes: cap(state.nodes.map((node) => node.id)), links: state.links.length },
     removed: {
-      nodes: cap(
-        [...removedNodes]
-          .filter((id) => base.nodes.some((n) => n.id === id))
-          .sort(compareCodeUnits),
-      ),
+      nodes: cap(removedList),
       edges: cap(impliedEdges),
     },
-    renamed: cap(Object.keys(state.relabelled).sort(compareCodeUnits)),
+    renamed: cap(renamedList),
+    totals: {
+      added: state.nodes.length,
+      removedNodes: removedList.length,
+      removedEdges: impliedEdges.length,
+      renamed: renamedList.length,
+    },
     cycles: {
       introduced: cap(
-        cyclesAfter.filter((c) => !beforeKeys.has(keyOf(c))).map((c) => cyclePath(after, c)),
+        cyclesAfter.filter((c) => !overlaps(c, cyclesBefore)).map((c) => cyclePath(after, c)),
       ),
       broken: cap(
-        cyclesBefore.filter((c) => !afterKeys.has(keyOf(c))).map((c) => cyclePath(before, c)),
+        cyclesBefore.filter((c) => !overlaps(c, cyclesAfter)).map((c) => cyclePath(before, c)),
       ),
     },
     singlePointsOfFailure: {
@@ -313,24 +332,23 @@ const plural = (count: number, one: string, many: string): string =>
 export function narrative(
   comparison: SandboxComparison,
   labelOf: (id: string) => string,
-  totals: { readonly removedEdges?: number } = {},
 ): string[] {
   const lines: string[] = [];
-  const { added, removed, renamed, cycles, singlePointsOfFailure: spof, crossings } = comparison;
+  const { added, cycles, singlePointsOfFailure: spof, crossings, totals } = comparison;
   const path = (ids: readonly string[]): string => ids.map(labelOf).join(' → ');
-  if (added.nodes.length > 0 || added.links > 0) {
+  if (totals.added > 0 || added.links > 0) {
     lines.push(
-      `Adds ${plural(added.nodes.length, 'component', 'components')} and ${plural(added.links, 'connection', 'connections')}.`,
+      `Adds ${plural(totals.added, 'component', 'components')} and ${plural(added.links, 'connection', 'connections')}.`,
     );
   }
-  if (removed.nodes.length > 0 || removed.edges.length > 0) {
+  if (totals.removedNodes > 0 || totals.removedEdges > 0) {
     lines.push(
-      `Removes ${plural(removed.nodes.length, 'discovered component', 'discovered components')} and ${plural(totals.removedEdges ?? removed.edges.length, 'relation', 'relations')}.`,
+      `Removes ${plural(totals.removedNodes, 'discovered component', 'discovered components')} and ${plural(totals.removedEdges, 'relation', 'relations')}.`,
     );
   }
-  if (renamed.length > 0) {
+  if (totals.renamed > 0) {
     lines.push(
-      `Renames ${plural(renamed.length, 'discovered component', 'discovered components')}.`,
+      `Renames ${plural(totals.renamed, 'discovered component', 'discovered components')}.`,
     );
   }
   for (const cycle of cycles.introduced.slice(0, 3))

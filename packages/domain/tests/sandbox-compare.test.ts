@@ -183,3 +183,69 @@ function replayOn(
   if (!result.ok) throw new Error(result.issue);
   return result.state;
 }
+
+describe('review cases', () => {
+  test('a cycle that shrinks is neither broken nor introduced; one that disappears is broken', () => {
+    const ring = {
+      nodes: ['a', 'b', 'c', 'd'].map((id) => node(id, { entry: id === 'a' })),
+      edges: [edge('a', 'b'), edge('b', 'c'), edge('c', 'd'), edge('d', 'a'), edge('b', 'd')],
+    };
+    const shrunk = compareSandbox(
+      ring,
+      replayOn(ring, [{ op: 'mark-removed', subject: 'node', id: 'c' }]),
+    );
+    expect(shrunk.cycles).toEqual({ introduced: [], broken: [] });
+    const gone = compareSandbox(
+      ring,
+      replayOn(ring, [{ op: 'mark-removed', subject: 'edge', id: 'calls:d->a' }]),
+    );
+    expect(gone.cycles.broken).toHaveLength(1);
+    expect(gone.cycles.introduced).toEqual([]);
+  });
+
+  test('counts in the narrative are exact past the list cap; contains is not a relation', () => {
+    const wide = {
+      nodes: [
+        node('hub', { entry: true }),
+        ...Array.from({ length: 120 }, (_, i) => node(`n${i}`)),
+      ],
+      edges: [
+        ...Array.from({ length: 120 }, (_, i) => edge('hub', `n${i}`)),
+        edge('n0', 'n1', 'contains'),
+      ],
+    };
+    const comparison = compareSandbox(
+      wide,
+      replayOn(
+        wide,
+        Array.from({ length: 120 }, (_, i): SandboxOperation => ({
+          op: 'mark-removed',
+          subject: 'node',
+          id: `n${i}`,
+        })),
+      ),
+    );
+    expect(comparison.removed.nodes).toHaveLength(MAX_COMPARISON_ITEMS);
+    expect(comparison.totals).toMatchObject({ removedNodes: 120, removedEdges: 120 });
+    expect(narrative(comparison, labelOf)[0]).toBe(
+      'Removes 120 discovered components and 120 relations.',
+    );
+  });
+
+  test('a large graph with many entries compares quickly', () => {
+    let seed = 7;
+    const random = (n: number): number => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      return seed % n;
+    };
+    const big = {
+      nodes: Array.from({ length: 1500 }, (_, i) => node(`n${i}`, { entry: i % 5 === 0 })),
+      edges: Array.from({ length: 4000 }, (_, i) =>
+        edge(`n${random(1500)}`, `n${random(1500)}`, `t${i}`),
+      ),
+    };
+    const started = performance.now();
+    compareSandbox(big, replayOn(big, []));
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+});

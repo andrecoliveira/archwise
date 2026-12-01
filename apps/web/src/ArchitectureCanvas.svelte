@@ -143,16 +143,21 @@
   let showContext = $state(false);
   /** The comparison runs only while its panel is open: it walks the whole graph (Phase 7c). */
   let compareOpen = $state(false);
+  // The panel only exists in Sandbox; leaving it closes it, so nothing computes in the background.
+  $effect(() => {
+    if (mode !== 'sandbox') untrack(() => (compareOpen = false));
+  });
   const comparison = $derived.by(() => {
     if (!compareOpen || mode !== 'sandbox') return null;
+    // What the user rejected is not part of the graph being compared (Phase 6c attestations).
     const base = {
-      nodes: graph.nodes.map((item) => ({
+      nodes: graph.nodes.filter((item) => !rejected.has(item.id)).map((item) => ({
         id: item.id,
         label: item.label,
         entry: item.type === 'frontend' || item.type === 'service',
         group: item.repository?.id ?? null,
       })),
-      edges: graph.edges.map((item) => ({
+      edges: graph.edges.filter((item) => !rejected.has(item.id)).map((item) => ({
         id: item.id,
         source: item.source,
         target: item.target,
@@ -921,7 +926,7 @@
       </ul>
       {#if comparison.result.singlePointsOfFailure.introduced.length > 0}
         <p>New single points of failure:
-          {#each comparison.result.singlePointsOfFailure.introduced as id, i (id)}{i > 0 ? ', ' : ''}<button type="button" class="link-button" onclick={() => (selectedId = id)}>{nodeLabel(id)}</button>{/each}
+          {#each comparison.result.singlePointsOfFailure.introduced as id, i (id)}{i > 0 ? ', ' : ''}<button type="button" class="link-button" onclick={() => { if (!id.startsWith('sandbox-')) showContext = true; selectedId = id; }}>{nodeLabel(id)}</button>{/each}
         </p>
       {/if}
       <p class="compare-note">Structural rules only: cycles, single points of failure and relations between repositories. Latency and cost come from the simulator.</p>
