@@ -2,13 +2,24 @@
 
 Archwise is a local-first, open-source workspace for discovering, understanding, explaining, and safely experimenting with software architecture.
 
-> **Project status (`main`, pre-release):** local Alpha preview. Node package-manifest, Docker Compose, Prisma and TypeScript/JavaScript source discovery (imports, routes, environment variable names, outbound calls resolved into service-to-service edges, queue topics and scheduled jobs, read as syntax), Dockerfile and Kubernetes deployment discovery, an evidence-backed architecture graph, a protected loopback API, a Svelte 5/Svelte Flow Architecture Studio (dark and light themes, Explore and Sandbox tabs, offline fonts, isometric pieces, and an inspector that shows every claim's level and reasons in sentences, with bounded evidence excerpts), incremental rescans that reuse unchanged analyses, a `--watch` mode that keeps the Studio current, relations across repositories with user confirmations and rejections, an autosaved Sandbox with resumable sessions and versioned JSON import/export, and deterministic offline coaching questions are implemented. A deterministic **hypothetical Sandbox capacity simulation** is now available with visible assumptions; production-traffic observation, deep infrastructure discovery, multi-revision history, and AI interviewing remain future work. Discovered graphs are recorded as versioned `archwise.graph` v1 revisions, and Sandbox sessions autosave to a local SQLite store outside the project, so you can resume them from the Studio, `--resume` or `--sessions`. No package or npm CLI has been published. See the [roadmap status](docs/implementation-roadmap.md#current-state) for what is delivered, what is partial, and what comes next.
+> **Project status (`main`, release candidate for 1.0):** every roadmap phase is implemented, and its automated gates pass in CI.
+> - **Discovery.** Static analysis of Node manifests and workspaces, Docker Compose, Prisma, TypeScript and JavaScript sources (routes, calls, environment variable names, topics, jobs), Dockerfiles and Kubernetes manifests. It produces an evidence-backed graph across one or several repositories, with incremental rescans and `--watch`.
+> - **Studio.** Explore with evidence, and a Sandbox with undo, comparison and rebase.
+> - **Simulation.** A deterministic, seeded scenario model with provenance.
+> - **Practice.** An offline interviewer, plus optional, consent-gated AI.
+> - **Hardening.** Fuzzing, performance budgets, WCAG 2.2 AA checks, frozen formats, and a signed release pipeline.
+>
+> The 1.0.0 release waits on the owner's actions, listed in the [roadmap](docs/implementation-roadmap.md#phase-11--packaging-community-launch-and-10): the npm publisher setup, assistive-technology passes, and the first tagged release.
+
+## Use
+
+Once published: `npm install -g archwise`, then `archwise --serve --path /path/to/project`. Start with the [user guide](docs/user-guide.md); if something goes wrong, see [troubleshooting](docs/troubleshooting.md).
 
 ## Development
 
-Use Node 26 and pnpm 10.34.9. Run `pnpm install --frozen-lockfile --ignore-scripts`, then `pnpm check`. See the [development guide](docs/development/testing.md) for package tests and current verification limits.
+Use Node 26 (or 24) and pnpm 10.34.9. Run `pnpm install --frozen-lockfile --ignore-scripts`, then `pnpm check`. The [contributor quick start](docs/development/quick-start.md) goes from a clean machine to a pull request. [Testing](docs/development/testing.md) covers the test suites, and [writing an analyzer](docs/analyzer-authoring.md) covers the most common extension.
 
-After building, run `node apps/cli/dist/bin.js --serve --path /absolute/path/to/project` to start the protected local Studio, or use `--graph` to inspect the discovered architecture graph (frontends, services, datastores, queues and external services, with evidence) as JSON. See the [Alpha testing guide](docs/alpha-testing.md), [sandbox persistence guide](docs/sandbox-persistence.md) and [simulation model](docs/simulation.md) for step-by-step instructions and current limitations. Standalone `pnpm dev` does not provide the authenticated local graph API.
+From a repository build, run `node apps/cli/dist/bin.js --serve --path /absolute/path/to/project`. Standalone `pnpm dev` does not provide the authenticated local graph API.
 
 The product starts from code already on a developer's machine. From a selected working directory, Archwise discovers one or more repositories, builds an evidence-backed architecture graph, opens it in a browser, and lets the user explore a separate sandbox without changing source code. An optional AI interviewer acts like a system-design recruiter: it asks focused questions, challenges assumptions, and turns answers into reviewable suggestions.
 
@@ -33,6 +44,7 @@ The product starts from code already on a developer's machine. From a selected w
 
 ## Documentation map
 
+- [User guide](docs/user-guide.md), [troubleshooting](docs/troubleshooting.md) and [migrating to 1.0](docs/migrating-to-1.0.md)
 - [Product specification](docs/product-specification.md)
 - [Architecture and local data flow](docs/architecture.md)
 - [Automatic discovery and multi-repository workspaces](docs/discovery.md)
@@ -52,6 +64,8 @@ The product starts from code already on a developer's machine. From a selected w
 - [Browser workspace decision: Svelte Flow](docs/decisions/0005-svelte-flow-browser-workspace.md)
 - [Local store decision: node:sqlite](docs/decisions/0006-local-store-node-sqlite.md)
 - [Alpha testing guide](docs/alpha-testing.md)
+- [Writing an analyzer](docs/analyzer-authoring.md) and the [contributor quick start](docs/development/quick-start.md)
+- [Governance: triage, releases, support windows](GOVERNANCE.md) and [after 1.0 (ideas, not commitments)](docs/roadmap-after-1.0.md)
 - [Original README preserved as history](docs/history/README-saas-original.md)
 
 ## Contributing
