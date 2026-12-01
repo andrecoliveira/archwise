@@ -28,7 +28,7 @@ Reviewed for the release candidate (Phase 10a, 2026-12-01). [Security and privac
 | F-6 | The Claude SDK adds any headers set in `ANTHROPIC_CUSTOM_HEADERS` | Low | Maintainer | **Accepted.** It is documented in the adapter README; setting it is a deliberate act in the user's own environment. |
 | F-7 | The Sandbox export checksum detects accidental edits, not forgery | Low | Maintainer | **Accepted.** It is documented as such. An imported file is validated in full, whatever its checksum says. |
 | F-8 | Redaction is pattern-based | Low | Maintainer | **Accepted.** It is defense in depth, and the docs say it is not proof. Nothing is sent remotely without a preview of the exact text. |
-| F-10 | No automated licence gate: `dependency-review-action` checks vulnerabilities only | Low | Maintainer | **Fixed** in Phase 11a. The release smoke (in CI on every PR) fails unless every installed package's licence is on the allow-list. |
+| F-10 | No automated licence gate: `dependency-review-action` checks vulnerabilities only | Low | Maintainer | **Fixed** in Phase 11a, against one policy (`scripts/licenses.mjs`). `pack-release.mjs` checks the Studio's bundled packages and ships their notices (`web/THIRD-PARTY-NOTICES.txt`). The release smoke checks every package npm installs. Both run in CI on every PR. |
 | F-9 | Releases are not yet signed and carry no provenance | Medium | Maintainer | **Mitigated in Phase 11a.** `release.yml` signs a Sigstore build-provenance attestation and publishes with npm provenance over OIDC, with no stored token. Closed when the owner's first release runs ([releasing](releasing.md)). |
 
 ## Method

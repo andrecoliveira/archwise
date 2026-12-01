@@ -28,7 +28,7 @@ archwise --help
 
 Sessions save to a local store outside your projects:
 - `~/Library/Application Support/Archwise` on macOS;
-- `~/.local/share/archwise` on Linux;
+- `$XDG_DATA_HOME/archwise` on Linux, or `~/.local/share/archwise` when that is unset;
 - `%LOCALAPPDATA%\Archwise` on Windows.
 
 ## Documentation

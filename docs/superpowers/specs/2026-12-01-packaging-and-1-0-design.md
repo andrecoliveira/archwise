@@ -60,5 +60,7 @@ Publish a verifiable release that installs and works on a clean machine. Everyth
 
 - **The package is named `archwise`.** It is unscoped, and the name was free on npm on 2026-12-01.
 - **esbuild bundles the internal packages.** pnpm workspaces cannot ship `bundledDependencies` reliably, and publishing 14 internal packages would freeze APIs nobody needs. esbuild (MIT) was already in the tree through Vite, so it adds no new transitive packages.
-- **The licence allow-list:** MIT, Apache-2.0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, BlueOak-1.0.0, MPL-2.0, CC0-1.0, Unlicense. Anything else fails the release smoke until reviewed.
+- **The licence policy** (`scripts/licenses.mjs`): MIT, Apache-2.0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, BlueOak-1.0.0, CC0-1.0, CC-BY-4.0, OFL-1.1, Unlicense, and the file-level copyleft MPL-2.0 and EPL-2.0.
+  - It is applied to the Studio's bundled packages and to every installed package. Anything else fails the build until reviewed.
+  - **elkjs** (the Studio's layout engine) is `EPL-2.0 OR GPL-3.0-or-later`. Archwise takes it under EPL-2.0: unmodified, with its notice and a link to its source in `web/THIRD-PARTY-NOTICES.txt`. This is recorded here for the owner, who may prefer another layout engine.
 - **The GitHub Release is created with the runner's `gh`.** No third-party release action.

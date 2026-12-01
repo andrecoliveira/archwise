@@ -9,27 +9,19 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isAllowed, licenseOf } from './licenses.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const RELEASE = join(ROOT, 'release');
 const tarball = (await readdir(RELEASE)).find((name) => name.endsWith('.tgz'));
 assert(tarball, 'Run scripts/pack-release.mjs first');
 
-/** Licences Archwise accepts in what it installs (threat model F-10). */
-const ALLOWED_LICENSES = new Set([
-  'MIT',
-  'Apache-2.0',
-  'ISC',
-  'BSD-2-Clause',
-  'BSD-3-Clause',
-  '0BSD',
-  'BlueOak-1.0.0',
-  'MPL-2.0',
-  'CC0-1.0',
-  'Unlicense',
-]);
-
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+/** Runs npm; on Windows through cmd, with every argument quoted (paths may contain spaces). */
+const runNpm = (args, options = {}) =>
+  process.platform === 'win32'
+    ? execFileSync(`${npm} ${args.map((arg) => `"${arg}"`).join(' ')}`, { ...options, shell: true })
+    : execFileSync(npm, args, options);
 const prefix = await mkdtemp(join(tmpdir(), 'archwise-install-'));
 const dataDir = await mkdtemp(join(tmpdir(), 'archwise-release-data-'));
 const project = await mkdtemp(join(tmpdir(), 'archwise-release-project-'));
@@ -125,6 +117,10 @@ try {
       .split(';')[0];
     const page = await (await fetch(`${origin}/`, { headers: { cookie } })).text();
     assert.match(page, /<html/i, 'the Studio page is served from the package');
+    assert.ok(
+      existsSync(join(installed, 'web', 'THIRD-PARTY-NOTICES.txt')),
+      'the Studio ships its third-party notices',
+    );
     const current = await (
       await fetch(`${origin}/api/v1/sessions/current`, { headers: { cookie } })
     ).json();
@@ -160,14 +156,8 @@ try {
       }
       if (existsSync(join(path, 'package.json'))) {
         const pkg = JSON.parse(await readFile(join(path, 'package.json'), 'utf8'));
-        const license = typeof pkg.license === 'string' ? pkg.license : pkg.license?.type;
-        const ok =
-          license &&
-          license
-            .replace(/[()]/g, '')
-            .split(/ OR /)
-            .some((id) => ALLOWED_LICENSES.has(id.trim()));
-        if (!ok) offenders.push(`${pkg.name}@${pkg.version}: ${license ?? 'none'}`);
+        const license = licenseOf(pkg);
+        if (!isAllowed(license)) offenders.push(`${pkg.name}@${pkg.version}: ${license ?? 'none'}`);
         if (existsSync(join(path, 'node_modules'))) await visit(join(path, 'node_modules'));
       }
     }
@@ -176,10 +166,7 @@ try {
   assert.deepEqual(offenders, [], 'every installed package has an allowed licence');
 
   // 6. Uninstall removes the program; the data directory is the user's to delete.
-  execFileSync(npm, ['uninstall', '--prefix', prefix, 'archwise'], {
-    stdio: 'ignore',
-    shell: process.platform === 'win32',
-  });
+  runNpm(['uninstall', '--prefix', prefix, 'archwise'], { stdio: 'ignore' });
   assert.ok(!existsSync(installed), 'uninstall removes the package');
   assert.ok(
     existsSync(join(dataDir, 'archwise.db')),

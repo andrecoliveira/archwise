@@ -2,7 +2,7 @@
 
 ## Report privately
 
-Use [Report a vulnerability](https://github.com/andrecoliveira/archwise/security/advisories/new) to submit a private report. GitHub Private Vulnerability Reporting is enabled. Repository visibility remains private; reporting availability also depends on your GitHub access.
+Use [Report a vulnerability](https://github.com/andrecoliveira/archwise/security/advisories/new) to submit a private report. GitHub Private Vulnerability Reporting is enabled.
 
 Do not post vulnerability details or secrets in issues or pull requests. Include the affected commit or version, a minimal sanitized reproduction, expected impact, and any suggested mitigation. Never attach credentials or private project source. If you cannot access the reporting form, do not disclose the vulnerability publicly; request a private channel from a maintainer through an existing authorized contact.
 

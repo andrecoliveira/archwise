@@ -9,6 +9,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { isAllowed, licenseOf, noticeText, productionClosure } from './licenses.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'release');
@@ -45,17 +46,40 @@ await build({
   format: 'esm',
   target: 'node24',
   external: Object.keys(dependencies),
-  // Deterministic output: no timestamps, sorted input, no source maps with absolute paths.
-  legalComments: 'linked',
-  banner: {
-    // Bundled CommonJS helpers may call require(); give the ESM bundle one.
-    js: "import { createRequire as __archwiseCreateRequire } from 'node:module'; const require = __archwiseCreateRequire(import.meta.url);",
-  },
+  // The CLI bundles only Archwise's own code (third-party packages stay external), so it has no
+  // licence comments to keep; no source maps, which would carry absolute paths.
+  legalComments: 'none',
   logLevel: 'warning',
 });
 
 await cp(join(ROOT, 'apps/web/dist'), join(STAGE, 'web'), { recursive: true });
 await cp(join(ROOT, 'LICENSE'), join(STAGE, 'LICENSE'));
+
+// The Studio bundles third-party code: its licences must pass the policy, and their notices
+// travel with it (copyleft entries also name where their source is).
+const bundled = await productionClosure(join(ROOT, 'apps/web'));
+const refused = bundled
+  .filter(({ pkg }) => !isAllowed(licenseOf(pkg)))
+  .map(({ pkg }) => `${pkg.name}@${pkg.version}: ${licenseOf(pkg)}`);
+if (refused.length > 0)
+  throw new Error(`Studio dependencies with licences outside the policy:\n${refused.join('\n')}`);
+const sections = [];
+for (const { dir, pkg } of bundled) {
+  const license = licenseOf(pkg);
+  const repository =
+    typeof pkg.repository === 'string' ? pkg.repository : (pkg.repository?.url ?? '');
+  const copyleft = /EPL-2\.0|MPL-2\.0/.test(license)
+    ? `\nSource code: ${repository || `https://www.npmjs.com/package/${pkg.name}/v/${pkg.version}`}`
+    : '';
+  const text = await noticeText(dir);
+  sections.push(
+    `${pkg.name} ${pkg.version} — ${license}${copyleft}\n\n${text || `(no licence file shipped; licence: ${license})`}`,
+  );
+}
+await writeFile(
+  join(STAGE, 'web/THIRD-PARTY-NOTICES.txt'),
+  `Archwise Studio bundles the following third-party packages, unmodified.\n\n${sections.join(`\n\n${'-'.repeat(72)}\n\n`)}\n`,
+);
 // The Studio ships JetBrains Mono (SIL OFL 1.1); its licence travels with it.
 await cp(
   join(ROOT, 'apps/web/node_modules/@fontsource/jetbrains-mono/LICENSE'),
@@ -85,15 +109,19 @@ await writeFile(
 );
 
 // npm pack writes the tarball; its name is fixed by name and version.
-execFileSync(
-  process.platform === 'win32' ? 'npm.cmd' : 'npm',
-  ['pack', '--pack-destination', OUT],
-  {
+if (process.platform === 'win32') {
+  // Through cmd, with the path quoted (it may contain spaces).
+  execFileSync(`npm.cmd pack --pack-destination "${OUT}"`, {
     cwd: STAGE,
     stdio: ['ignore', 'ignore', 'inherit'],
-    shell: process.platform === 'win32',
-  },
-);
+    shell: true,
+  });
+} else {
+  execFileSync('npm', ['pack', '--pack-destination', OUT], {
+    cwd: STAGE,
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+}
 const tarballs = (await readdir(OUT)).filter((name) => name.endsWith('.tgz'));
 const sums = [];
 for (const name of tarballs.sort()) {
