@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@archwise/domain": "workspace:*",
+    "@archwise/simulator": "workspace:*",
     "@fontsource/jetbrains-mono": "5.3.0",
     "@xyflow/svelte": "1.7.1",
     "elkjs": "0.12.1",

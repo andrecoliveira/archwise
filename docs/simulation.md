@@ -13,7 +13,38 @@ This increment provides a **local-only teaching simulation**, not a production o
 7. Optionally set a cache-hit rate or simulate a component failure.
 8. Review modeled throughput, dropped requests and utilization, then expand **Model assumptions and limitations**.
 
-The model recalculates immediately when topology or inputs change. No source files are modified. Sandbox inputs are persisted locally in the browser; see [Sandbox persistence](sandbox-persistence.md).
+The model recalculates immediately when topology or inputs change. No source files are modified. Sandbox inputs are saved with the session in the local store; see [Sandbox persistence](sandbox-persistence.md).
+
+## The scenario model (Phase 8)
+
+Inside **Simulation & A/B comparison**, open **Scenario model: latency, availability, retries, queues and cost**. It runs the same Sandbox through `@archwise/simulator` (model `archwise-sim-2`):
+
+- **Template.** Baseline, 10× growth, dependency latency (pick the component), service failure (pick the component), datastore degradation, regional outage (pick a region set on components), or retry storm. A template adds a column next to the current results, with its own warnings.
+- **Seed, retry attempts and failure rate.** The same seed always gives the same percentiles.
+- **Inputs and where they come from.** Mark each value **measured**, **estimated** or **assumed**. An empty value is **unknown**: the model uses a documented default and lists it under missing inputs.
+  - Availability, latency spread, unit cost, a queue's drain rate and a region are set here.
+  - Capacity, replicas, latency and hit rate stay in the component inspector.
+- **Results.**
+  - Served and dropped requests per second.
+  - The p50, p95 and p99 latency, from 2,000 seeded samples of the slowest sync chain.
+  - Availability, over every sync dependency.
+  - Queue backlog, and relative cost in your own unit.
+  - Each result names its **basis**, the weakest provenance it rests on: "from measured inputs", "from estimated inputs", "from assumptions", or "estimated from defaults" when any input behind it is unknown.
+- **Warnings, the inputs the results are most sensitive to, and the formulas, assumptions and missing inputs.** **Export results** saves the scenario and its envelope (and the template's) as `archwise-simulation.json`, a file separate from the Sandbox export.
+
+Connections drawn with the **ASYNC** intent into a queue are asynchronous: they hand load to the queue and end the latency path. Every other connection waits for the answer.
+
+### Limits
+
+These are estimates for comparing designs. They are **not measurements, forecasts or guarantees**, and the dashboard says so.
+
+- The model is analytic, plus seeded sampling for latency.
+- It has no traffic replay, no measured telemetry, no autoscaling, no backpressure between hops, and no cloud billing.
+- Failures are independent unless a template says otherwise.
+- The A/B snapshots above still use the capacity-only model (`deterministic-capacity-v1`) and are labelled as such.
+- The canvas colours come from that model too.
+
+See [Simulator](simulator.md) for the formulas.
 
 ## Model contract
 

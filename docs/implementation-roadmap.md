@@ -34,9 +34,9 @@ Finalization does not mean development stops. It establishes a reliable open-sou
 
 ## Current state
 
-Snapshot as of 2026-12-01, after PRs #5 to #34: Phases 0 to 7 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
+Snapshot as of 2026-12-01, after PRs #5 to #36: Phases 0 to 8 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
 
-**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 completed with incremental rescans, watch mode and relations across repositories with user attestations (PRs #27–#29). Phase 7 is in progress ([spec](superpowers/specs/2026-11-30-sandbox-operations-design.md)). PR 7a made the Sandbox an operation log in `@archwise/domain`, with undo, redo, checkpoints, discard and duplicate. PR 7b added proposal states: discovered components and relations marked removed or renamed in the Sandbox, notes, and a legend. PR 7c added the structural comparison and the revision timeline. Phase 7 completed with PR 7d: rebase with explicit conflict resolution, checksummed exports and the canvas band (PRs #30–#34). Phase 8 is in progress ([spec](superpowers/specs/2026-12-01-deterministic-simulator-design.md)). PR 8a added `@archwise/simulator`: validated scenarios with provenance, the seeded engine, its envelope and the templates.
+**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 completed with incremental rescans, watch mode and relations across repositories with user attestations (PRs #27–#29). Phase 7 is in progress ([spec](superpowers/specs/2026-11-30-sandbox-operations-design.md)). PR 7a made the Sandbox an operation log in `@archwise/domain`, with undo, redo, checkpoints, discard and duplicate. PR 7b added proposal states: discovered components and relations marked removed or renamed in the Sandbox, notes, and a legend. PR 7c added the structural comparison and the revision timeline. Phase 7 completed with PR 7d: rebase with explicit conflict resolution, checksummed exports and the canvas band (PRs #30–#34). Phase 8 is in progress ([spec](superpowers/specs/2026-12-01-deterministic-simulator-design.md)). PR 8a added `@archwise/simulator`: validated scenarios with provenance, the seeded engine, its envelope and the templates. Phase 8 completed with PR 8b, the Studio's scenario model (PRs #35–#36). Phase 9 is next.
 
 | Phase | State on `main` | What is missing for the exit gate |
 |---|---|---|
@@ -48,7 +48,7 @@ Snapshot as of 2026-12-01, after PRs #5 to #34: Phases 0 to 7 and the three Stud
 | 5 | Complete (2026-11-30) | — |
 | 6 | Complete (2026-11-30) | — |
 | 7 | Complete (2026-12-01) | — |
-| 8 | In progress: `@archwise/simulator` engine, envelope and templates (8a) | The Studio scenario editor, dashboard, provenance labels, overlays, comparison and export (8b) |
+| 8 | Complete (2026-12-01) | — |
 | 9 | Alpha only: offline coach questions | Question packs and rubric, provider interface, consent flow |
 | 10–11 | Not started | — |
 
@@ -476,6 +476,29 @@ Allow safe architectural experimentation while making proposed changes impossibl
 ---
 
 ## Phase 8 — Deterministic simulator
+
+Status: complete (2026-12-01, PRs #35 and #36; [spec](superpowers/specs/2026-12-01-deterministic-simulator-design.md)).
+- **PR 8a.** `@archwise/simulator`:
+  - validated scenarios, with provenance;
+  - the seeded engine (throughput, latency percentiles, availability, retries, queues and cost), with its envelope;
+  - the templates;
+  - property tests.
+- **PR 8b.** The Studio's scenario model:
+  - templates, the seed and retries;
+  - inputs with provenance;
+  - results labelled by basis;
+  - the template comparison;
+  - warnings, sensitivity, formulas and export;
+  - documented limits.
+
+Exit-gate evidence:
+
+| Exit criterion | Evidence |
+|---|---|
+| Same inputs, version, and seed produce identical results | `packages/simulator/tests/engine.test.ts` (determinism: an identical envelope; component order irrelevant; the seed changes only percentiles) |
+| Property tests enforce monotonic and conservation expectations | The same file: 150 generated scenarios per property (conservation, exit bound, latency, capacity, replicas, retries), plus a 3,000-scenario fuzz during review with no violation |
+| The UI distinguishes unknown, assumed, estimated, and measured values | The scenario model's provenance selects, "unknown" for empty values, and a basis label on every result. Tests: `scenario-adapter.test.ts`, `ScenarioWorkbench.test.ts`, and the browser smoke ("estimated from defaults") |
+| Documentation states limitations and never represents estimates as production guarantees | `docs/simulation.md` (Limits), `docs/simulator.md`, the package README, and the dashboard footer "Estimates for comparing designs: not measurements, forecasts or guarantees" |
 
 ### Goal
 

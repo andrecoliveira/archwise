@@ -8,6 +8,8 @@
   import { getCanvasFeedback } from './canvas-feedback.js';
   import { findCatalogComponent } from './component-catalog.js';
   import SimulationPanel from './SimulationPanel.svelte';
+  import ScenarioWorkbench from './ScenarioWorkbench.svelte';
+  import { DEFAULT_SETTINGS, type SimulationSettings } from './scenario-adapter.js';
   import ArchitectureNode from './ArchitectureNode.svelte';
   import DiscoveredNode from './DiscoveredNode.svelte';
   import IsoNode from './IsoNode.svelte';
@@ -176,6 +178,14 @@
   let noteKind = $state<AnnotationKind>('question');
   let noteText = $state('');
   let noteOnSelection = $state(true);
+
+  /** The Sandbox as the simulator sees it (Phase 8b). */
+  const currentDocument = $derived(createDocument());
+  /** Simulation-only inputs and provenance: saved with the Sandbox, outside its history. */
+  function updateSimulationSettings(next: SimulationSettings): void {
+    history = { ...history, simulation: next };
+    onDocumentChange(serializeHistory(history));
+  }
 
   /** Applies operations the user chose (mark removed, rename, annotate) as one history step. */
   function propose(operations: SandboxOperation[]): boolean {
@@ -1089,5 +1099,11 @@
 </div>
 <!-- Keep the simulation mounted when exploring, preserving A/B snapshots. -->
 <div hidden={mode !== 'sandbox'} class="simulation-drawer">
-  <SimulationPanel {proposedNodes} {proposedEdges} bind:draft />
+  <SimulationPanel {proposedNodes} {proposedEdges} bind:draft>
+    <details class="scenario-details">
+      <summary>Scenario model: latency, availability, retries, queues and cost</summary>
+      <ScenarioWorkbench document={currentDocument} settings={history.simulation ?? DEFAULT_SETTINGS}
+        onSettings={updateSimulationSettings} />
+    </details>
+  </SimulationPanel>
 </div>

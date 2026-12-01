@@ -18,6 +18,7 @@ import {
   type SimulationDraft,
 } from './sandbox-persistence.js';
 import type { ScenarioSnapshot } from './scenario-comparison.js';
+import { readSettings, type SimulationSettings } from './scenario-adapter.js';
 
 /*
  * The Sandbox as an operation log (Phase 7a, spec 2026-11-30 sandbox §4–§5). The canvas keeps
@@ -48,6 +49,8 @@ export interface SandboxHistory {
     readonly savedA: ScenarioSnapshot | null;
     readonly savedB: ScenarioSnapshot | null;
   };
+  /** Simulation-only inputs and provenance (Phase 8b): saved and exported, not undone. */
+  readonly simulation?: SimulationSettings;
 }
 
 const MAX_CHECKPOINTS = 50;
@@ -368,7 +371,11 @@ export function parseSandboxText(
     savedB: (scenarios.savedB ?? null) as ScenarioSnapshot | null,
   });
   const checked = parseSandboxDocument(JSON.stringify(doc), signature);
-  return { ...history, scenarios: { savedA: checked.draft.savedA, savedB: checked.draft.savedB } };
+  return {
+    ...history,
+    scenarios: { savedA: checked.draft.savedA, savedB: checked.draft.savedB },
+    ...(input.simulation === undefined ? {} : { simulation: readSettings(input.simulation) }),
+  };
 }
 
 export const serializeHistory = (history: SandboxHistory): string => JSON.stringify(history);
