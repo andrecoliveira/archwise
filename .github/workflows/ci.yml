@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow runs the whole matrix before it publishes anything.
+  workflow_call:
 permissions:
   contents: read
 concurrency:
@@ -32,3 +34,6 @@ jobs:
       - run: pnpm check
       # Performance budgets (Phase 10b): fails only beyond 2× a budget, for noisy runners.
       - run: node scripts/bench-budgets.mjs --ci
+      # The published package installs, works and uninstalls on a clean prefix (Phase 11a).
+      - run: node scripts/pack-release.mjs
+      - run: node scripts/release-smoke.mjs

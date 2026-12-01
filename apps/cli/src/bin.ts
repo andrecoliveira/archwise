@@ -60,12 +60,16 @@ if (
 
 /** The built Studio assets, or undefined when only the JSON API can be served. */
 async function studioAssets(): Promise<string | undefined> {
-  const webDistPath = resolve(fileURLToPath(new URL('../../web/dist/', import.meta.url)));
-  try {
-    const { stat } = await import('node:fs/promises');
-    if ((await stat(resolve(webDistPath, 'index.html'))).isFile()) return webDistPath;
-  } catch {
-    // Reported by the caller.
+  const { stat } = await import('node:fs/promises');
+  // The published package ships the Studio beside its `dist` (`../web/`); a repository build
+  // finds it in the web app (`../../web/dist/`).
+  for (const relative of ['../web/', '../../web/dist/']) {
+    const webDistPath = resolve(fileURLToPath(new URL(relative, import.meta.url)));
+    try {
+      if ((await stat(resolve(webDistPath, 'index.html'))).isFile()) return webDistPath;
+    } catch {
+      // Try the next location; a missing bundle is reported below.
+    }
   }
   process.stderr.write('Browser assets are not built; serving JSON API only.\n');
   return undefined;
