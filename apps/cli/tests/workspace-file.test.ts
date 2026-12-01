@@ -107,3 +107,32 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     }
   },
 );
+
+test('--print-workspace output round-trips through the workspace file parser', async () => {
+  const { formatWorkspaceFile } = await import('../src/workspace-file.js');
+  const { parseWorkspaceFile } = await import('@archwise/schemas');
+  const { join } = await import('node:path');
+  const base = join('/', 'work', 'system');
+  const text = formatWorkspaceFile(
+    [
+      { absolute: base, label: 'system' },
+      { absolute: join(base, 'api'), label: 'api' },
+      { absolute: join('/', 'work', 'web'), label: 'web' },
+    ],
+    base,
+  );
+  const parsed = parseWorkspaceFile(text);
+  expect(parsed).toEqual({
+    ok: true,
+    value: {
+      format: 'archwise.workspace',
+      version: 1,
+      repositories: [
+        { path: '.', label: 'system' },
+        { path: 'api', label: 'api' },
+        { path: '../web', label: 'web' },
+      ],
+    },
+  });
+  expect(text.endsWith('\n')).toBe(true);
+});

@@ -15,6 +15,7 @@ test('defaults to read-only inspection of current directory', () => {
     resume: null,
     fresh: false,
     watch: false,
+    printWorkspace: false,
   });
 });
 
@@ -32,6 +33,7 @@ test('accepts a workspace path and graph output', () => {
     resume: null,
     fresh: false,
     watch: false,
+    printWorkspace: false,
   });
 });
 
@@ -59,6 +61,7 @@ test('prints help and rejects unsupported or contradictory options', () => {
     resume: null,
     fresh: false,
     watch: false,
+    printWorkspace: false,
   });
 });
 
@@ -169,4 +172,12 @@ test('--watch needs --serve and excludes --resume', () => {
   );
   expect(runCli(['--serve', '--watch', '--resume', 'latest']).exitCode).toBe(2);
   expect(runCli(['--help']).stdout).toContain('--watch');
+});
+
+test('--print-workspace stands alone', () => {
+  expect(parseCli(['--repo', 'a', '--repo', 'b', '--print-workspace'])).toMatchObject({
+    printWorkspace: true,
+  });
+  expect(runCli(['--print-workspace', '--graph']).exitCode).toBe(2);
+  expect(runCli(['--help']).stdout).toContain('--print-workspace');
 });
