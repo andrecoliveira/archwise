@@ -137,6 +137,53 @@ export interface ArchitectureGraph {
   readonly diagnostics: readonly string[];
   readonly gaps: readonly ViewGap[];
   readonly inspectedEntries: number;
+  /** Multi-root workspaces only (spec 2026-11-30 §8): how repositories relate, and why. */
+  readonly crossRepository?: CrossRepositorySummary;
+}
+
+/** Items listed per category of `crossRepository`; the totals stay exact. */
+export const MAX_CROSS_REPOSITORY_ITEMS = 500;
+
+/**
+ * Relations whose ends are in different repositories, with why Archwise holds each:
+ * `confirmed` when evidence names both ends (observed), `inferred` when a rule matched names.
+ * Ambiguous references match several candidates and draw nothing; unresolved ones match none.
+ */
+export interface CrossRepositorySummary {
+  readonly relations: readonly {
+    readonly edgeId: string;
+    readonly status: 'confirmed' | 'inferred';
+    readonly reasons: readonly string[];
+  }[];
+  readonly ambiguous: readonly {
+    /** The component holding the reference; null for an ambiguous package name. */
+    readonly sourceId: string | null;
+    readonly reference: string;
+    readonly candidates: readonly string[];
+    readonly code: 'ambiguous-call' | 'ambiguous-package-name';
+  }[];
+  readonly unresolved: readonly {
+    readonly sourceId: string;
+    readonly kind: 'call';
+    /** The call target as written, masked. */
+    readonly target: string;
+    readonly code: 'no-matching-service';
+  }[];
+  /**
+   * One topic name used in several repositories: listed, never merged into one node, because
+   * each repository's evidence (and excerpt) belongs to its own topic node.
+   */
+  readonly sharedTopics: readonly {
+    readonly technology: string;
+    readonly name: string;
+    readonly topicIds: readonly string[];
+  }[];
+  readonly totals: {
+    readonly relations: number;
+    readonly ambiguous: number;
+    readonly unresolved: number;
+    readonly sharedTopics: number;
+  };
 }
 
 export const MANIFEST_ANALYZER_ID = 'node-manifest';
@@ -305,10 +352,17 @@ export function resolveArchitecture(
     diagnostics.add(`Scan truncated: ${inventory.truncated} budget reached. Results are partial.`);
   }
   const ambiguous = new Set<string>();
+  const ambiguities: CrossRepositorySummary['ambiguous'][number][] = [];
   for (const [name, candidates] of names) {
     if (candidates.length > 1) {
       ambiguous.add(name);
       diagnostics.add(`Ambiguous package name: ${name} (${candidates.map(shown).join(', ')})`);
+      ambiguities.push({
+        sourceId: null,
+        reference: name,
+        candidates: candidates.map(shown),
+        code: 'ambiguous-package-name',
+      });
     }
   }
   const nodes = new Map<string, NodeDraft>();
@@ -846,9 +900,26 @@ export function resolveArchitecture(
   const resolvers = new Map(
     [...candidatesByRoot].map(([rootId, list]) => [rootId, createCallResolver(list)]),
   );
+  // Across roots (spec 2026-11-30 §8), only declared names count: a host literal or an env
+  // name. A relative URL is same-origin, so it never resolves into another repository.
+  const otherRoots = new Map(
+    multiRoot
+      ? [...candidatesByRoot.keys()].map((rootId) => [
+          rootId,
+          createCallResolver(
+            [...candidatesByRoot].filter(([other]) => other !== rootId).flatMap(([, list]) => list),
+          ),
+        ])
+      : [],
+  );
   for (const { at, fact, node, evidence } of httpCalls) {
     const resolve = resolvers.get(at.rootId);
-    const result = resolve ? resolve(fact, node.id) : ({ kind: 'unresolved' } as const);
+    let result = resolve ? resolve(fact, node.id) : ({ kind: 'unresolved' } as const);
+    const declared =
+      (fact.target.kind === 'absolute' && fact.target.host !== null) ||
+      (fact.target.kind === 'env' && fact.target.env !== null);
+    const across = otherRoots.get(at.rootId);
+    if (result.kind === 'unresolved' && declared && across) result = across(fact, node.id);
     if (result.kind === 'resolved') {
       const key = pairKey(node.id, result.target, 'calls');
       const edge = edges.get(key) ?? {
@@ -867,6 +938,12 @@ export function resolveArchitecture(
       diagnostics.add(
         `Ambiguous call: ${shownPath(at.rootId, evidence.path)}:${evidence.lines?.start ?? 0} matches ${result.labels.join(', ')}`,
       );
+      ambiguities.push({
+        sourceId: node.id,
+        reference: maskUrlText(fact.text),
+        candidates: [...result.labels],
+        code: 'ambiguous-call',
+      });
     } else if (result.kind === 'unresolved') {
       (node.outboundCalls ??= []).push({
         method: fact.method,
@@ -1174,6 +1251,9 @@ export function resolveArchitecture(
         compareCodeUnits(a.analyzer, b.analyzer) ||
         compareCodeUnits(a.reason, b.reason),
     );
+  const crossRepository = multiRoot
+    ? crossRepositorySummary(nodes, [...edges.values()], ambiguities)
+    : undefined;
   return {
     version: 2,
     nodes: [...nodes.values()]
@@ -1241,5 +1321,82 @@ export function resolveArchitecture(
     diagnostics: [...diagnostics].sort(compareCodeUnits),
     gaps: uniqueGaps,
     inspectedEntries: inventory.listedEntries,
+    ...(crossRepository ? { crossRepository } : {}),
+  };
+}
+
+/** The `crossRepository` summary of a multi-root graph; lists capped, totals exact. */
+function crossRepositorySummary(
+  nodes: ReadonlyMap<string, NodeDraft>,
+  edges: readonly EdgeDraft[],
+  ambiguities: readonly CrossRepositorySummary['ambiguous'][number][],
+): CrossRepositorySummary {
+  const repositoryOf = (id: string): string | undefined => nodes.get(id)?.repository?.id;
+  const relations = edges
+    .filter((edge) => {
+      const source = repositoryOf(edge.source);
+      const target = repositoryOf(edge.target);
+      return source !== undefined && target !== undefined && source !== target;
+    })
+    .map((edge) => ({
+      edgeId: edge.id,
+      status: edge.confidence === 'observed' ? ('confirmed' as const) : ('inferred' as const),
+      reasons: [...edge.reasons].sort(compareCodeUnits),
+    }))
+    .sort((a, b) => compareCodeUnits(a.edgeId, b.edgeId));
+  const ambiguous = [...ambiguities].sort(
+    (a, b) =>
+      compareCodeUnits(a.code, b.code) ||
+      compareCodeUnits(a.sourceId ?? '', b.sourceId ?? '') ||
+      compareCodeUnits(a.reference, b.reference),
+  );
+  const unresolved = [...nodes.values()]
+    .flatMap((node) =>
+      (node.outboundCalls ?? []).map((call) => ({
+        sourceId: node.id,
+        kind: 'call' as const,
+        target: call.target,
+        code: 'no-matching-service' as const,
+      })),
+    )
+    .sort(
+      (a, b) => compareCodeUnits(a.sourceId, b.sourceId) || compareCodeUnits(a.target, b.target),
+    );
+  const topics = new Map<
+    string,
+    { technology: string; name: string; ids: string[]; repos: Set<string> }
+  >();
+  for (const node of nodes.values()) {
+    if (node.type !== 'topic' || !node.repository) continue;
+    // Ids are `topic:<root>/<technology>:<name>`; a name may contain '/' or ':'.
+    const technology = node.id.slice(`topic:${node.rootId}/`.length).split(':')[0] ?? '';
+    const key = `${technology}\u0000${node.label}`;
+    const entry = topics.get(key) ?? { technology, name: node.label, ids: [], repos: new Set() };
+    entry.ids.push(node.id);
+    entry.repos.add(node.repository.id);
+    topics.set(key, entry);
+  }
+  const sharedTopics = [...topics.values()]
+    .filter((entry) => entry.repos.size > 1)
+    .map((entry) => ({
+      technology: entry.technology,
+      name: entry.name,
+      topicIds: entry.ids.sort(compareCodeUnits),
+    }))
+    .sort(
+      (a, b) => compareCodeUnits(a.technology, b.technology) || compareCodeUnits(a.name, b.name),
+    );
+  const cap = <T>(items: readonly T[]): T[] => items.slice(0, MAX_CROSS_REPOSITORY_ITEMS);
+  return {
+    relations: cap(relations),
+    ambiguous: cap(ambiguous),
+    unresolved: cap(unresolved),
+    sharedTopics: cap(sharedTopics),
+    totals: {
+      relations: relations.length,
+      ambiguous: ambiguous.length,
+      unresolved: unresolved.length,
+      sharedTopics: sharedTopics.length,
+    },
   };
 }
