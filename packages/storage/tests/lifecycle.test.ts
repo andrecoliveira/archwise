@@ -244,7 +244,8 @@ test('parallel first opens from separate threads all succeed', async () => {
     expect(results).toEqual(Array(6).fill('ok'));
     expect(versionOf(join(trialDir, 'archwise.db'))).toBe(SCHEMA_VERSION);
   }
-});
+  // 8 trials of 6 threads: slower CI runners need more than vitest's 5 s default.
+}, 60_000);
 
 test('quarantine moves WAL and shared-memory companions with the corrupt file', async () => {
   const d = dir();

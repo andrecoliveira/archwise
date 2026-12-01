@@ -1221,7 +1221,12 @@ try {
       if (theme === 'light')
         await systemPage.getByRole('button', { name: 'Switch to light theme' }).click();
       assert.deepEqual(await unnamed(), [], `Every interactive element has a name (${theme})`);
-      const styles = await lineStyles();
+      // Relations draw after the theme switch re-renders the canvas; wait for them.
+      let styles = await lineStyles();
+      for (let tries = 0; tries < 50 && !styles.some((style) => style.inferred); tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        styles = await lineStyles();
+      }
       assert.ok(
         styles.some((style) => style.inferred),
         'The fixture has inferred relations',
