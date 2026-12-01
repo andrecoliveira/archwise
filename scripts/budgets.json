@@ -1,7 +1,7 @@
 {
-  "startup": { "ms": 4000 },
-  "scan": { "ms": 4000, "rssMiB": 512 },
-  "store": { "ms": 100 },
+  "startup": { "ms": 5000 },
+  "scan": { "ms": 5000, "rssMiB": 512 },
+  "store": { "ms": 400 },
   "diff": { "ms": 50 },
   "replay": { "ms": 150 },
   "simulate": { "ms": 300 }

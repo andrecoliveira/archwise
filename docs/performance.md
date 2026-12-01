@@ -10,16 +10,16 @@ Archwise measures before it optimizes. The budgets below run on every CI run (Ph
 - Dockerfiles;
 - a Prisma schema.
 
-Each scenario runs in its own process and reports its time and peak memory. The budgets live in `scripts/budgets.json`, set at about 3 to 5 times the local measurements. In CI (`--ci`), a scenario fails only beyond **2× its budget**, so shared runners do not flake. The startup scenario gives up at 4× its budget, so a CI job never hangs, and a scan whose memory probe reports nothing fails.
+Each scenario runs in its own process and reports its time and peak memory. The budgets live in `scripts/budgets.json`. Each is set at about 1.5 times the slowest CI runner (Windows for disk-bound scenarios) and 3 to 5 times a 2026 laptop. In CI (`--ci`), a scenario fails only beyond **2× its budget**, so shared runners do not flake. The startup scenario gives up at 4× its budget, so a CI job never hangs, and a scan whose memory probe reports nothing fails.
 
-| Scenario | What it measures | Budget | Measured (2026 laptop) |
-|---|---|---|---|
-| `startup` | `archwise --serve` from launch to a complete first graph served at `/api/v1/status` | 4 s | 1.2 s |
-| `scan` | `archwise --graph` on the workspace: inventory, every analyzer and the revision | 4 s, 512 MiB peak | 1.1 s, 232 MiB |
-| `store` | Open the SQLite store and save 50 Sandboxes | 100 ms | 9 ms |
-| `diff` | Compare two 1,500-component graphs | 50 ms | 8 ms |
-| `replay` | Replay a 2,000-operation Sandbox log (the maximum) | 150 ms | 35 ms |
-| `simulate` | One scenario-model run of 100 components, with sensitivity | 300 ms | 70 ms |
+| Scenario | What it measures | Budget | 2026 laptop | Slowest CI runner (2026-12-01) |
+|---|---|---|---|---|
+| `startup` | `archwise --serve` from launch to a complete first graph served at `/api/v1/status` | 5 s | 1.2 s | 3.2 s (Windows) |
+| `scan` | `archwise --graph` on the workspace: inventory, every analyzer and the revision | 5 s, 512 MiB peak | 1.1 s, 232 MiB | 3.1 s (Windows), 232 MiB (macOS) |
+| `store` | Open the SQLite store and save 50 Sandboxes | 400 ms | 9 ms | 235 ms (Windows) |
+| `diff` | Compare two 1,500-component graphs | 50 ms | 8 ms | 15 ms (Windows) |
+| `replay` | Replay a 2,000-operation Sandbox log (the maximum) | 150 ms | 35 ms | 90 ms (macOS) |
+| `simulate` | One scenario-model run of 100 components, with sensitivity | 300 ms | 70 ms | 196 ms (macOS) |
 
 The Studio's own budget for large graphs is checked by the browser smoke: 1,500 libraries and 4,000 dependencies, the first view under 5 s and a selection under 500 ms. See [Architecture](architecture.md) (Large graphs).
 
