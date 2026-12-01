@@ -216,3 +216,20 @@ test('a preset-less node never records a spurious preset change', () => {
   );
   expect(outcome.ok && outcome.history).toBe(history);
 });
+
+test('operations chosen directly are one validated step, undone like any other', async () => {
+  const { applyOperations } = await import('./sandbox-history.js');
+  const start = step(emptyHistory(SIG), ['Api']);
+  const outcome = applyOperations(start, base, [
+    { op: 'mark-removed', subject: 'node', id: 'package:api' },
+    { op: 'annotate', id: 'note-1', target: 'package:api', kind: 'risk', text: 'Owned by billing' },
+  ]);
+  if (!outcome.ok) throw new Error(outcome.message);
+  expect(outcome.history.edits).toHaveLength(2);
+  expect(currentState(outcome.history, base).removed.nodes).toEqual(['package:api']);
+  expect(currentState(undo(outcome.history), base).removed.nodes).toEqual([]);
+  const refused = applyOperations(start, base, [
+    { op: 'mark-removed', subject: 'node', id: 'package:gone' },
+  ]);
+  expect(refused.ok).toBe(false);
+});

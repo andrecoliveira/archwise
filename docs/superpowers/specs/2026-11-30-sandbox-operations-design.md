@@ -270,4 +270,6 @@ A canvas export or screenshot in Sandbox mode carries the band "Sandbox proposal
 - **The timeline is read-only** and labelled from stored scan records.
 - **One undo step is one user change** (an edit of several operations), not one operation.
 - **The browser smoke reads a v2 history by replaying it with the domain build.**
+- **The discovered graph in the Sandbox is a toggle,** "Show the discovered graph", off by default. It is laid out once, left of the proposal, fixed and unconnectable (decided during 7b; the proposal stays the focus).
+- **The Sandbox actions on discovered elements live in canvas panels**, beside the history, not in the inspector; the inspector stays the reading view.
 - **Four PRs:** 7a (log, undo, checkpoints, duplicate), 7b (states and annotations), 7c (comparison and timeline), 7d (rebase, export, band).

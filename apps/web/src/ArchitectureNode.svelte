@@ -18,7 +18,7 @@
   const replicas = $derived(typeof data.replicas === 'number' ? data.replicas : 1);
 </script>
 
-<div class:chosen={selected} class:critical={active} class:warning={status === 'near-capacity'} class="archwise-node">
+<div class:chosen={selected} class:critical={active} class:warning={status === 'near-capacity'} class="archwise-node proposed-card">
   <Handle type="target" position={Position.Left} class="archwise-handle archwise-handle-in"
     aria-label="Input port — click to complete a connection" title="Input: click after choosing an output" />
   <div class="archwise-node-head">
@@ -28,6 +28,7 @@
       <small>{preset?.group ?? kind} · hypothetical</small>
     </div>
   </div>
+  <span class="sandbox-tag">Proposed</span>
   <div class="archwise-node-foot">
     {#if status === 'failed'}
       <span class="archwise-node-state">Failed (modeled)</span>

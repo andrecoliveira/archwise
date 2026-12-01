@@ -20,7 +20,7 @@
     data,
     selected = false,
   }: {
-    data: { node?: GraphNode; proposed?: Proposed; animated?: boolean; dimmed?: boolean; changed?: boolean; rejected?: boolean };
+    data: { node?: GraphNode; proposed?: Proposed; animated?: boolean; dimmed?: boolean; changed?: boolean; rejected?: boolean; sandboxOrigin?: 'discovered' | 'removed' | 'changed'; sandboxLabel?: string };
     selected?: boolean;
   } = $props();
 
@@ -32,7 +32,7 @@
       ? pieceForPreset(proposed.preset)
       : { piece: pieceForNode({ type: node?.type ?? 'unknown', ...(node && 'category' in node ? { category: String(node.category) } : {}) }) },
   );
-  const label = $derived(proposed?.label ?? node?.label ?? '');
+  const label = $derived(proposed?.label ?? data.sandboxLabel ?? node?.label ?? '');
   const detail = $derived.by(() => {
     if (proposed) return `${findCatalogComponent(proposed.preset)?.name ?? proposed.preset} · hypothetical`;
     if (!node) return '';
@@ -49,7 +49,7 @@
 </script>
 
 <!-- A component as an isometric piece on its plinth; the pill below names it. -->
-<div class="iso-node" class:dimmed={data.dimmed} class:rejected={data.rejected} class:proposed={!!proposed}
+<div class="iso-node" class:dimmed={data.dimmed} class:rejected={data.rejected} class:sandbox-removed={data.sandboxOrigin === 'removed'} class:proposed={!!proposed}
   data-kind={node?.type ?? 'proposed'} data-confidence={node?.confidence ?? 'proposed'}>
   {#if proposed}
     <Handle type="target" position={Position.Left} class="archwise-handle archwise-handle-in"
@@ -68,6 +68,8 @@
     {#if status}<small class="iso-status">{status}</small>{/if}
     {#if proposed}<span class="proposed-tag">Proposed</span>{/if}
     {#if data.changed && !proposed}<span class="changed-tag" title="Added or changed in the last rescan">Changed</span>{/if}
+    {#if data.sandboxOrigin === 'removed'}<span class="sandbox-tag">Removed in Sandbox</span>
+    {:else if data.sandboxOrigin === 'changed'}<span class="sandbox-tag" title={`Discovered as ${node?.label ?? ''}`}>Renamed in Sandbox</span>{/if}
   </div>
   {#if proposed}
     <Handle type="source" position={Position.Right} class="archwise-handle archwise-handle-out"

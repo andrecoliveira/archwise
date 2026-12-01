@@ -322,14 +322,25 @@ try {
   const { replay } = await import(
     pathToFileURL(join(process.cwd(), 'packages/domain/dist/index.js')).href
   );
-  const stateDocument = (saved) => {
+  const stateDocument = (saved, graph = { nodes: [], edges: [] }) => {
     if (saved === null || saved.version !== 2) return saved;
     const operations = saved.edits.slice(0, saved.cursor).flatMap((edit) => edit.operations);
-    const result = replay({ nodes: [], edges: [] }, operations);
+    const result = replay(
+      {
+        nodes: graph.nodes.map((node) => ({ id: node.id, label: node.label })),
+        edges: graph.edges.map((edge) => ({
+          id: edge.id,
+          source: edge.source,
+          target: edge.target,
+        })),
+      },
+      operations,
+    );
     assert(result.ok, 'The saved Sandbox history must replay');
     const { nodes, links, assumptions: a } = result.state;
     return {
       history: saved,
+      state: result.state,
       nodes,
       connections: links,
       draft: {
@@ -344,16 +355,17 @@ try {
       },
     };
   };
-  const savedDocument = async (target = page) =>
-    stateDocument(
-      await target.evaluate(async () => {
-        const current = await (await fetch('/api/v1/sessions/current')).json();
-        if (!current.id) return null;
-        const response = await fetch(`/api/v1/sessions/${current.id}`);
-        if (!response.ok) return null;
-        return JSON.parse((await response.json()).sandbox);
-      }),
-    );
+  const savedDocument = async (target = page) => {
+    const saved = await target.evaluate(async () => {
+      const current = await (await fetch('/api/v1/sessions/current')).json();
+      if (!current.id) return null;
+      const response = await fetch(`/api/v1/sessions/${current.id}`);
+      if (!response.ok) return null;
+      const graph = await (await fetch('/api/v1/graph')).json();
+      return { sandbox: JSON.parse((await response.json()).sandbox), graph };
+    });
+    return saved === null ? null : stateDocument(saved.sandbox, saved.graph);
+  };
   async function waitForDocument(predicate, label, target = page) {
     const deadline = Date.now() + 10_000;
     for (;;) {
@@ -488,6 +500,36 @@ try {
   assert(imported.nodes.some((node) => node.label === 'SQL Primary'));
   assert.equal(imported.draft.replicas[appNodeId], 3);
   assert(imported.draft.savedA && imported.draft.savedB);
+
+  // Phase 7b: the discovered graph, shown beside the proposal, can be marked removed and noted
+  // on in the Sandbox, without changing the real graph; undo takes it back.
+  await page.getByLabel('Show the discovered graph').check();
+  const apiCard = page.locator('.svelte-flow__node').filter({ hasText: '@smoke/api' }).first();
+  await apiCard.waitFor();
+  await apiCard.click();
+  const proposalPanel = page.getByRole('region', { name: 'Discovered component in this Sandbox' });
+  await proposalPanel.getByRole('button', { name: 'Mark removed' }).click();
+  await apiCard.getByText('Removed in Sandbox').waitFor();
+  await page.locator('.notes-panel > summary').click();
+  await page.locator('#note-text').fill('Retire after the migration');
+  await page.getByRole('button', { name: 'Add note' }).click();
+  await page
+    .getByRole('list', { name: 'Sandbox notes' })
+    .getByText('Retire after the migration')
+    .waitFor();
+  const marked = await waitForDocument(
+    (doc) => doc.state.removed.nodes.length === 1 && doc.state.annotations.length === 1,
+    'removed component and note saved',
+  );
+  assert.equal(marked.state.annotations[0].target, marked.state.removed.nodes[0]);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await waitForDocument(
+    (doc) => doc.state.removed.nodes.length === 0 && doc.state.annotations.length === 0,
+    'undone proposal',
+  );
+  assert.equal(await apiCard.getByText('Removed in Sandbox').count(), 0);
+  await page.getByLabel('Show the discovered graph').uncheck();
 
   // A new launch starts a fresh session; the previous one can be resumed as it was.
   await page.locator('.save-indicator').filter({ hasText: 'All changes saved' }).waitFor();
@@ -1424,7 +1466,7 @@ try {
 
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');
   console.log(
-    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
+    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal and notes on discovered components, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
   );
 } finally {
   await browser?.close();

@@ -13,9 +13,15 @@ Archwise persists **only hypothetical Sandbox content**, as a versioned JSON doc
    - **Save checkpoint** names the current step, and **Go to checkpoint** returns to one.
    - **Discard Sandbox** empties the Sandbox and its history after you confirm in the page; the A/B snapshots stay.
    - **Duplicate**, in Sessions, copies a saved session.
-5. Select **Export JSON** to download `archwise-sandbox.json`. It contains the history: each step's operations on proposed node IDs, names, types, approximate canvas positions, proposed-to-proposed connections and simulation parameters. It also holds the current step, the checkpoints and the saved A/B snapshots.
-6. Select **Import JSON** to choose the file. Files exported before Phase 7 (`archwise-sandbox` version 1) are still accepted; they become a one-step history. The import validates format, version, project signature, IDs, bounds, numeric values and simulated topology *before replacing the current Sandbox*. If validation fails, nothing is replaced.
-7. **Clear canvas** clears current hypothetical components and simulation inputs but intentionally retains saved A/B snapshots for later comparison. Use **Clear snapshots** in the Simulation panel to clear those too.
+5. **Propose changes to what was discovered** (Phase 7b).
+   - **Show the discovered graph** places the discovered components left of your proposal, fixed and unconnectable.
+   - Select one, in the canvas or the component list, to **Mark removed**, **Restore** or rename it in this proposal. A discovered relation can be marked removed too.
+   - **Notes** records a decision, question or risk about the selection or the whole Sandbox.
+   - Removed items are struck through, faded and tagged "Removed in Sandbox"; renamed ones are tagged "Renamed in Sandbox"; proposed cards have a dotted outline and a "Proposed" tag. **Legend** lists every state.
+   - All of these are steps of the history (undo applies), and the real graph never changes.
+6. Select **Export JSON** to download `archwise-sandbox.json`. It contains the history: each step's operations on proposed node IDs, names, types, approximate canvas positions, proposed-to-proposed connections and simulation parameters. It also holds the current step, the checkpoints and the saved A/B snapshots.
+7. Select **Import JSON** to choose the file. Files exported before Phase 7 (`archwise-sandbox` version 1) are still accepted; they become a one-step history. The import validates format, version, project signature, IDs, bounds, numeric values and simulated topology *before replacing the current Sandbox*. If validation fails, nothing is replaced.
+8. **Clear canvas** clears current hypothetical components and simulation inputs but intentionally retains saved A/B snapshots for later comparison. Use **Clear snapshots** in the Simulation panel to clear those too.
 
 ## Safety and limitations
 

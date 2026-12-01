@@ -30,7 +30,10 @@
     type SandboxDocument,
   } from './sandbox-persistence.js';
   import type { SimulatedKind } from './simulation.js';
+  import { EMPTY_SANDBOX_STATE, type AnnotationKind, type SandboxOperation } from '@archwise/domain';
+  import SandboxLegend from './SandboxLegend.svelte';
   import {
+    applyOperations,
     baseOf,
     canRedo,
     canUndo,
@@ -119,6 +122,79 @@
   let history: SandboxHistory = $state.raw(emptyHistory(untrack(() => projectSignature(graph))));
   let checkpointName = $state('');
   let confirmingDiscard = $state(false);
+  /** The proposal at the cursor: proposed parts, and what it does to discovered ones (7b). */
+  const proposal = $derived.by(() => {
+    try {
+      return currentState(history, sandboxBase);
+    } catch {
+      return EMPTY_SANDBOX_STATE;
+    }
+  });
+  /** Discovered components in Sandbox: laid out once, left of the proposal, as context. */
+  let discoveredLayout = $state.raw(new Map<string, { x: number; y: number }>());
+  let selectedDiscoveredEdgeId = $state<string | null>(null);
+  /** Shows the discovered graph beside the proposal, to remove, rename or annotate it. */
+  let showContext = $state(false);
+  let renameValue = $state('');
+  let noteKind = $state<AnnotationKind>('question');
+  let noteText = $state('');
+  let noteOnSelection = $state(true);
+
+  /** Applies operations the user chose (mark removed, rename, annotate) as one history step. */
+  function propose(operations: SandboxOperation[]): boolean {
+    const outcome = applyOperations(history, sandboxBase, operations);
+    if (!outcome.ok) {
+      persistenceStatus = outcome.message;
+      return false;
+    }
+    history = outcome.history;
+    persistenceStatus = outcome.compacted
+      ? 'The Sandbox history was long, so its older steps were merged into one.'
+      : '';
+    onDocumentChange(serializeHistory(history));
+    return true;
+  }
+
+  const discoveredSelection = $derived(
+    mode === 'sandbox' && selectedId && !selectedId.startsWith('sandbox-')
+      ? (graph.nodes.find((item) => item.id === selectedId) ?? null)
+      : null,
+  );
+  const discoveredEdgeSelection = $derived(
+    mode === 'sandbox' && selectedDiscoveredEdgeId
+      ? (graph.edges.find((item) => item.id === selectedDiscoveredEdgeId) ?? null)
+      : null,
+  );
+  $effect(() => {
+    const node = discoveredSelection;
+    untrack(() => (renameValue = node ? (proposal.relabelled[node.id] ?? node.label) : ''));
+  });
+  const nodeLabel = (id: string | null): string => {
+    if (id === null) return 'the whole Sandbox';
+    const proposed = proposal.nodes.find((item) => item.id === id);
+    if (proposed) return proposed.label;
+    return proposal.relabelled[id] ?? graph.nodes.find((item) => item.id === id)?.label ?? id;
+  };
+  /** Renames the selected discovered component in this proposal; its own name clears it. */
+  function renameDiscovered(): void {
+    const node = discoveredSelection;
+    const label = renameValue.trim();
+    if (!node || label === '') return;
+    const current = proposal.relabelled[node.id];
+    if (label === node.label) {
+      if (current !== undefined) propose([{ op: 'relabel', id: node.id, label: null }]);
+    } else if (label !== current) {
+      propose([{ op: 'relabel', id: node.id, label }]);
+    }
+  }
+
+  function addNote(): void {
+    const serial = Math.max(0, ...proposal.annotations.map((note) => Number(note.id.slice(5)))) + 1;
+    const target = noteOnSelection ? (selectedId ?? selectedDiscoveredEdgeId) : null;
+    if (propose([{ op: 'annotate', id: `note-${serial}`, target, kind: noteKind, text: noteText }])) {
+      noteText = '';
+    }
+  }
   const nodeTypes = { architecture: ArchitectureNode, discovered: DiscoveredNode, iso: IsoNode };
   const shown = $derived(view ?? graph);
   const edgeTypes = { semantic: ArchitectureEdge, discovered: DiscoveredEdge };
@@ -417,6 +493,36 @@
     selectedNodeInsight = selected?.detail ?? '';
   });
 
+  // Sandbox context layout: the discovered graph, laid out once per graph and style, then moved
+  // left of the origin so the proposal (placed from x = 0) never lands on it.
+  $effect(() => {
+    if (mode !== 'sandbox' || !showContext) return;
+    const list: Node[] = shown.nodes
+      .filter((item) => visibleIds.has(item.id))
+      .map((item) => ({ id: item.id, position: { x: 0, y: 0 }, data: {} }));
+    const ids = new Set(list.map((item) => item.id));
+    const links: Edge[] = shown.edges
+      .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
+      .map((edge) => ({ id: edge.id, source: edge.source, target: edge.target }));
+    const size = NODE_SIZE[nodeStyle];
+    let cancelled = false;
+    void layoutNodes(list, links, size)
+      .then((placed) => {
+        if (cancelled) return;
+        const maxX = Math.max(0, ...placed.map((item) => item.position.x));
+        const shift = -(maxX + size.width + 240);
+        discoveredLayout = new Map(
+          placed.map((item) => [item.id, { x: item.position.x + shift, y: item.position.y }]),
+        );
+        // Frame the context and the proposal together once it is placed.
+        fitTrigger += 1;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  });
+
   /** Every known component, including hidden libraries, for relation labels. */
   const labelNodes = $derived(new Map([...graph.nodes, ...shown.nodes].map((item) => [item.id, item])));
 
@@ -466,9 +572,41 @@
             },
       };
     });
-    const current = mode === 'sandbox' ? decoratedProposed : discoveredNodes;
+    // In Sandbox the discovered graph is context: fixed, unconnectable, showing what the
+    // proposal removes or renames (Phase 7b).
+    const removedNodes = new Set(proposal.removed.nodes);
+    const removedEdges = new Set(proposal.removed.edges);
+    const layout = discoveredLayout;
+    const context: Node[] = discoveredNodes.map((item) => ({
+      ...item,
+      draggable: false,
+      connectable: false,
+      position: layout.get(item.id) ?? item.position,
+      data: {
+        ...item.data,
+        sandboxOrigin: removedNodes.has(item.id)
+          ? 'removed'
+          : proposal.relabelled[item.id] !== undefined
+            ? 'changed'
+            : 'discovered',
+        sandboxLabel: proposal.relabelled[item.id],
+      },
+    }));
+    const contextEdges: Edge[] = discoveredEdges.map((edge) => ({
+      ...edge,
+      data: {
+        ...edge.data,
+        removed:
+          removedEdges.has(edge.id) || removedNodes.has(edge.source) || removedNodes.has(edge.target),
+      },
+    }));
+    const withContext = showContext;
+    const current =
+      mode === 'sandbox'
+        ? [...(withContext ? context : []), ...decoratedProposed]
+        : discoveredNodes;
     const links = mode === 'sandbox'
-      ? proposedEdges.map((edge) => ({
+      ? [...(withContext ? contextEdges : []), ...proposedEdges.map((edge) => ({
           ...edge,
           data: {
             ...edge.data,
@@ -477,7 +615,7 @@
               selectedEdgeId = id;
             },
           },
-        }))
+        }))]
       : discoveredEdges;
     const previous = new Map(untrack(() => nodes).map((item) => [item.id, item.position]));
     // In Sandbox the model holds positions (undo moves them back); Explore keeps the canvas's.
@@ -684,6 +822,72 @@
     </div>
   {/if}
 </div>
+{#if mode === 'sandbox'}
+  <div class="proposal-panel">
+    <label><input type="checkbox" bind:checked={showContext} /> Show the discovered graph</label>
+    <span>Remove, rename or annotate discovered components in this proposal; the real graph never changes.</span>
+  </div>
+  <SandboxLegend />
+  {#if discoveredSelection}
+    {@const removed = proposal.removed.nodes.includes(discoveredSelection.id)}
+    <section class="proposal-panel" aria-label="Discovered component in this Sandbox">
+      <strong>{discoveredSelection.label}</strong>
+      <span>{removed ? 'Removed in this Sandbox' : proposal.relabelled[discoveredSelection.id] ? `Renamed in this Sandbox to ${proposal.relabelled[discoveredSelection.id]}` : 'Discovered; unchanged in this Sandbox'}</span>
+      {#if removed}
+        <button type="button" onclick={() => propose([{ op: 'restore', subject: 'node', id: discoveredSelection.id }])}>Restore</button>
+      {:else}
+        <button type="button" onclick={() => propose([{ op: 'mark-removed', subject: 'node', id: discoveredSelection.id }])}>Mark removed</button>
+      {/if}
+      <form onsubmit={(event) => { event.preventDefault(); renameDiscovered(); }}>
+        <label for="proposal-rename">Name in this Sandbox</label>
+        <input id="proposal-rename" maxlength="256" bind:value={renameValue} />
+        <button type="submit">Rename</button>
+        {#if proposal.relabelled[discoveredSelection.id] !== undefined}
+          <button type="button" onclick={() => propose([{ op: 'relabel', id: discoveredSelection.id, label: null }])}>Use the discovered name</button>
+        {/if}
+      </form>
+    </section>
+  {/if}
+  {#if discoveredEdgeSelection}
+    {@const removed = proposal.removed.edges.includes(discoveredEdgeSelection.id)}
+    <section class="proposal-panel" aria-label="Discovered relation in this Sandbox">
+      <strong>{nodeLabel(discoveredEdgeSelection.source)} → {nodeLabel(discoveredEdgeSelection.target)}</strong>
+      <span>{removed ? 'Removed in this Sandbox' : 'Discovered; unchanged in this Sandbox'}</span>
+      {#if removed}
+        <button type="button" onclick={() => propose([{ op: 'restore', subject: 'edge', id: discoveredEdgeSelection.id }])}>Restore</button>
+      {:else}
+        <button type="button" onclick={() => propose([{ op: 'mark-removed', subject: 'edge', id: discoveredEdgeSelection.id }])}>Mark removed</button>
+      {/if}
+    </section>
+  {/if}
+  <details class="notes-panel">
+    <summary>Notes · {proposal.annotations.length}</summary>
+    {#if proposal.annotations.length === 0}<p>No decisions, questions or risks noted yet.</p>{/if}
+    <ul aria-label="Sandbox notes">
+      {#each proposal.annotations as note (note.id)}
+        <li>
+          <span class="note-kind">{note.kind === 'decision' ? 'Decision' : note.kind === 'question' ? 'Question' : 'Risk'}</span>
+          <span>{note.text}</span>
+          <small>about {nodeLabel(note.target)}</small>
+          <button type="button" onclick={() => propose([{ op: 'remove-annotation', id: note.id }])} aria-label={`Remove note: ${note.text}`}>Remove</button>
+        </li>
+      {/each}
+    </ul>
+    <form onsubmit={(event) => { event.preventDefault(); addNote(); }}>
+      <label for="note-kind">Kind</label>
+      <select id="note-kind" bind:value={noteKind}>
+        <option value="decision">Decision</option>
+        <option value="question">Question</option>
+        <option value="risk">Risk</option>
+      </select>
+      <label for="note-text">Note</label>
+      <input id="note-text" maxlength="1000" bind:value={noteText} />
+      <label><input type="checkbox" bind:checked={noteOnSelection} disabled={!selectedId && !selectedDiscoveredEdgeId} />
+        About {selectedId || selectedDiscoveredEdgeId ? 'the selection' : 'the whole Sandbox'}</label>
+      <button type="submit" disabled={noteText.trim() === ''}>Add note</button>
+    </form>
+  </details>
+{/if}
 {#if mode === 'sandbox' && selectedEdge}
   <section class="connection-inspector" aria-label="Connection intent editor">
     <strong>Connection intent</strong>
@@ -734,8 +938,8 @@
     ariaLabelConfig={CANVAS_A11Y}
     onnodeclick={({ node }) => { selectedId = node.id; selectedEdgeId = null; }}
     onnodedragstop={({ targetNode }) => { if (targetNode) rememberDragPosition(targetNode); }}
-    onpaneclick={() => { selectedId = null; selectedEdgeId = null; connectionNotice = ''; }}
-    onedgeclick={({ edge }) => { selectedId = null; selectedEdgeId = edge.data?.origin === "proposed" ? edge.id : null; }}
+    onpaneclick={() => { selectedId = null; selectedEdgeId = null; selectedDiscoveredEdgeId = null; connectionNotice = ''; }}
+    onedgeclick={({ edge }) => { selectedId = null; selectedEdgeId = edge.data?.origin === "proposed" ? edge.id : null; selectedDiscoveredEdgeId = mode === 'sandbox' && edge.data?.origin === 'discovered' ? edge.id : null; }}
     onconnect={connect}
   >
     <Background />
