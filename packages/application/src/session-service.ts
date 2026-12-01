@@ -35,7 +35,12 @@ export interface SessionDetail extends SessionSummary {
 }
 
 export type ServiceError =
-  'not-found' | 'too-large' | 'invalid-sandbox' | 'invalid-label' | 'invalid-attestation';
+  | 'not-found'
+  | 'too-large'
+  | 'invalid-sandbox'
+  | 'invalid-label'
+  | 'invalid-attestation'
+  | 'stale-base';
 
 export const MAX_TIMELINE = 100;
 
@@ -335,6 +340,39 @@ export class SessionService {
       this.#deps.store.sessions.update(this.workspaceId, id, { sandbox: text, updatedAt: now });
     }
     return this.#summaryById(id);
+  }
+
+  /**
+   * Rebases a stored session onto this service's revision (Phase 7d): the Studio replays its
+   * proposal over the newer graph, the user resolves every conflict, and this stores the result
+   * with the new base. The session becomes current.
+   */
+  rebase(id: string, text: string, plannedOn: string): ServiceResult<SessionSummary> {
+    if (!this.#deps.store.sessions.get(this.workspaceId, id)) return fail('not-found');
+    // The Studio planned the rebase on one revision; a newer one (a rescan meanwhile) would get a
+    // proposal signed for another graph, so it is refused and the Studio plans again.
+    if (plannedOn !== this.currentRevisionId) return fail('stale-base');
+    const inspection = inspectSandboxText(text);
+    if (!inspection.ok) return fail(inspection.code);
+    this.#deps.store.sessions.update(this.workspaceId, id, {
+      sandbox: text,
+      baseRevisionId: this.currentRevisionId,
+      updatedAt: this.#deps.clock.now(),
+    });
+    this.#current = { id, persisted: true };
+    this.#reservedBase = null;
+    return this.#summaryById(id);
+  }
+
+  /** The revision the current session is based on (exports name it). */
+  currentBase(): string {
+    if (this.#current.persisted) {
+      return (
+        this.#deps.store.sessions.get(this.workspaceId, this.#current.id)?.baseRevisionId ??
+        this.currentRevisionId
+      );
+    }
+    return this.#reservedBase ?? this.currentRevisionId;
   }
 
   /**

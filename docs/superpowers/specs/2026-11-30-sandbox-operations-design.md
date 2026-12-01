@@ -274,4 +274,7 @@ A canvas export or screenshot in Sandbox mode carries the band "Sandbox proposal
 - **The Sandbox actions on discovered elements live in canvas panels**, beside the history, not in the inspector; the inspector stays the reading view.
 - **The comparison is a panel in the Sandbox, not a tab,** and it runs only while open. Selecting a listed single point of failure selects it on the canvas. Boundary crossings are counted as relations between repositories before and after; proposed links connect only proposed components, so they never cross.
 - **A revision's label comes from the first scan that recorded it**, the one that produced it.
+- **The rebase reasons are `target-missing`, `duplicate` and `invalid`.** The domain base carries ids and labels, not kinds, so `kind-changed` shows as `target-missing` (decided during 7d).
+- **A rebased session is one history step:** its earlier steps and checkpoints were positions on the old base.
+- **Keep proposal records a question note and does not reapply** the operation, because its target is gone.
 - **Four PRs:** 7a (log, undo, checkpoints, duplicate), 7b (states and annotations), 7c (comparison and timeline), 7d (rebase, export, band).

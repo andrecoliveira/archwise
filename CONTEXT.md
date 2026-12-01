@@ -138,6 +138,10 @@ _Avoid_: Status, diff state
 A component that every path from the entry points (frontends, services, and the Sandbox's entry) to some other component passes through; losing it cuts that component off. An entry point itself is never one. Archwise finds them structurally, from relations, not from traffic.
 _Avoid_: Bottleneck (a capacity limit, found by the simulator)
 
+**Rebase**:
+Moving a Sandbox onto a newer revision by replaying its proposal there. Steps that still apply are kept, and every one that no longer does needs the user's choice: keep (as a question note), accept reality, or discard. Nothing is decided silently.
+_Avoid_: Merge, sync
+
 **Checkpoint**:
 A named step of the operation log that the user can return to.
 _Avoid_: Snapshot (an A/B **snapshot** stores simulation results), save point

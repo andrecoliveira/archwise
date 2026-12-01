@@ -34,9 +34,9 @@ Finalization does not mean development stops. It establishes a reliable open-sou
 
 ## Current state
 
-Snapshot as of 2026-11-30, after PRs #5 to #29: Phases 0 to 6 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
+Snapshot as of 2026-12-01, after PRs #5 to #34: Phases 0 to 7 and the three Studio redesign PRs. Issues and milestones remain the live tracker.
 
-**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 completed with incremental rescans, watch mode and relations across repositories with user attestations (PRs #27–#29). Phase 7 is in progress ([spec](superpowers/specs/2026-11-30-sandbox-operations-design.md)). PR 7a made the Sandbox an operation log in `@archwise/domain`, with undo, redo, checkpoints, discard and duplicate. PR 7b added proposal states: discovered components and relations marked removed or renamed in the Sandbox, notes, and a legend. PR 7c added the structural comparison and the revision timeline.
+**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 completed with incremental rescans, watch mode and relations across repositories with user attestations (PRs #27–#29). Phase 7 is in progress ([spec](superpowers/specs/2026-11-30-sandbox-operations-design.md)). PR 7a made the Sandbox an operation log in `@archwise/domain`, with undo, redo, checkpoints, discard and duplicate. PR 7b added proposal states: discovered components and relations marked removed or renamed in the Sandbox, notes, and a legend. PR 7c added the structural comparison and the revision timeline. Phase 7 completed with PR 7d: rebase with explicit conflict resolution, checksummed exports and the canvas band (PRs #30–#34). Phase 8 is next.
 
 | Phase | State on `main` | What is missing for the exit gate |
 |---|---|---|
@@ -47,7 +47,7 @@ Snapshot as of 2026-11-30, after PRs #5 to #29: Phases 0 to 6 and the three Stud
 | 4 | Complete (2026-11-30) | — |
 | 5 | Complete (2026-11-30) | — |
 | 6 | Complete (2026-11-30) | — |
-| 7 | In progress: operation log (7a), proposal states and notes (7b), comparison and timeline (7c) | Rebase and checksummed exports (7d) |
+| 7 | Complete (2026-12-01) | — |
 | 8 | Alpha only: deterministic capacity simulation with replicas and A/B | Latency, availability, retries, queues, cost, seeds, scenario templates |
 | 9 | Alpha only: offline coach questions | Question packs and rubric, provider interface, consent flow |
 | 10–11 | Not started | — |
@@ -432,6 +432,24 @@ Keep graphs current and resolve relationships across repositories without losing
 ---
 
 ## Phase 7 — Sandbox, comparison, and portability
+
+Status: complete (2026-12-01, PRs #30, #31, #33 and #34; [spec](superpowers/specs/2026-11-30-sandbox-operations-design.md), [plan](superpowers/plans/2026-11-30-phase7.md)).
+- **PR 7a.** The `@archwise/domain` operation log: validated operations, replay, diff and materialize. Undo, redo, checkpoints, discard and duplicate.
+- **PR 7b.** Proposal states:
+  - discovered elements can be marked removed or renamed in the Sandbox;
+  - notes;
+  - a legend.
+- **PR 7c.** The structural comparison (cycles, single points of failure, relations between repositories, a narrative) and the revision timeline.
+- **PR 7d.** Rebase with explicit conflict resolution, checksummed exports with status and base, and the canvas band.
+
+Exit-gate evidence:
+
+| Exit criterion | Evidence |
+|---|---|
+| Hashes prove a base revision cannot change through sandbox operations | `packages/domain/tests/sandbox-log.test.ts`: a frozen base keeps its sha256 through 1,000 random operations and a materialization |
+| Screenshots and exports always retain sandbox status and base revision | Exports carry `status: "proposal"`, `baseRevisionId` and a checksum (`sandbox-history.test.ts`). In Sandbox the canvas band "Sandbox proposal · based on revision …" is part of the canvas, and the browser smoke checks it and its change after a rebase |
+| Every conflict requires an explicit resolution | `packages/domain/tests/sandbox-rebase.test.ts`: `resolveRebase` refuses while any conflict lacks a choice. The Studio's **Finish rebase** stays disabled until each conflict has one |
+| Round-trip export/import is deterministic and contains no secret values or absolute machine paths | `sandbox-history.test.ts`: export, import and export give the same bytes; a changed file fails its checksum; an export with a home path or a credential is refused. Labels and notes are checked against secret patterns when they enter the log |
 
 ### Goal
 

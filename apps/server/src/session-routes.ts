@@ -12,6 +12,7 @@ const ERROR_STATUS: Readonly<Record<ServiceError, number>> = {
   'invalid-sandbox': 422,
   'invalid-label': 422,
   'invalid-attestation': 422,
+  'stale-base': 409,
 };
 
 export function isSessionRoute(pathname: string): boolean {
@@ -61,7 +62,12 @@ export async function handleSessionRoute(
       res,
       200,
       sessions
-        ? { ...sessions.current(), storeEnabled: true }
+        ? {
+            ...sessions.current(),
+            storeEnabled: true,
+            baseRevisionId: sessions.currentBase(),
+            revisionId: sessions.currentRevisionId,
+          }
         : { id: null, persisted: false, storeEnabled: false },
     );
     return;
@@ -94,7 +100,10 @@ export async function handleSessionRoute(
     json(res, 403, { error: 'Same-origin request required' });
     return;
   }
-  const needsBody = (action === 'sandbox' && method === 'PUT') || (!action && method === 'PATCH');
+  const needsBody =
+    (action === 'sandbox' && method === 'PUT') ||
+    (action === 'rebase' && method === 'POST') ||
+    (!action && method === 'PATCH');
   let body = '';
   if (needsBody) {
     if (!req.headers['content-type']?.toLowerCase().startsWith('application/json')) {
@@ -120,6 +129,19 @@ export async function handleSessionRoute(
 
   if (!action && method === 'GET') return send(res, sessions.get(id), withView);
   if (action === 'resume' && method === 'POST') return send(res, sessions.resume(id), withView);
+  if (action === 'rebase' && method === 'POST') {
+    let request: { sandbox?: unknown; plannedOn?: unknown } = {};
+    try {
+      request = JSON.parse(body) as typeof request;
+    } catch {
+      request = {};
+    }
+    if (typeof request.sandbox !== 'string' || typeof request.plannedOn !== 'string') {
+      json(res, 422, { error: 'invalid-sandbox' });
+      return;
+    }
+    return send(res, sessions.rebase(id, request.sandbox, request.plannedOn), (summary) => summary);
+  }
   if (action === 'duplicate' && method === 'POST') {
     return send(res, sessions.duplicate(id), (summary) => summary);
   }

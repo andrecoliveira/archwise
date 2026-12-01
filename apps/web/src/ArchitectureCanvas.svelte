@@ -46,6 +46,8 @@
     currentState,
     documentFromState,
     emptyHistory,
+    exportSandbox,
+    verifySandboxText,
     jumpTo,
     parseSandboxText,
     record,
@@ -79,6 +81,7 @@
     nodeStyle = 'cards',
     filter = null,
     changed = new Set<string>(),
+    baseRevisionId = null,
     rejected = new Set<string>(),
   }: {
     /** The discovered graph; the Sandbox signature always hashes this full graph. */
@@ -103,6 +106,8 @@
     changed?: ReadonlySet<string>;
     /** Components and relations the user rejected, drawn dimmed. */
     rejected?: ReadonlySet<string>;
+    /** The revision this Sandbox is based on: named on the canvas band and in exports. */
+    baseRevisionId?: string | null;
   } = $props();
   let counter = $state(0);
   // A remount (session switch) must not replay a catalog request the previous canvas handled.
@@ -415,10 +420,10 @@
     persistenceStatus = 'Sandbox discarded. Its history is gone.';
   }
 
-  function exportDocument(): void {
+  async function exportDocument(): Promise<void> {
     try {
-      // Compact, like the stored history: within the 256 KiB import limit by construction.
-      const serialized = serializeHistory(history);
+      // Compact, like the stored history, marked as a proposal with its base and a checksum.
+      const serialized = await exportSandbox(history, baseRevisionId);
       const blob = new Blob([serialized], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -440,7 +445,9 @@
     if (!file) return;
     try {
       if (file.size > 256 * 1024) throw new Error('Sandbox file exceeds the 256 KiB limit.');
-      const imported = parseSandboxText(await file.text(), signature, sandboxBase);
+      const text = await file.text();
+      await verifySandboxText(text);
+      const imported = parseSandboxText(text, signature, sandboxBase);
       const doc = documentFromState(currentState(imported, sandboxBase), signature, imported.scenarios);
       history = imported;
       restoreDocument(doc);
@@ -848,7 +855,7 @@
       <button type="button" disabled={!canRedo(history)} onclick={() => moveHistory(redo(history))}
         title="Redo (Shift+Ctrl/Cmd+Z)">Redo</button>
       <span class="toolbar-count" aria-live="polite">Step {history.cursor} of {history.edits.length}</span>
-      <button type="button" onclick={exportDocument}>Export JSON</button>
+      <button type="button" onclick={() => void exportDocument()}>Export JSON</button>
       <label class="import-label" for="sandbox-import">Import JSON</label>
       <input id="sandbox-import" class="visually-hidden" type="file" accept=".json,application/json" onchange={importDocument} />
     </div>
@@ -990,6 +997,10 @@
       <p>Choose a component from the left sidebar to start designing.</p>
       <p>Then click the green output port followed by the blue input port to connect them.</p>
     </div>
+  {/if}
+  {#if mode === 'sandbox'}
+    <!-- Part of the canvas, so a screenshot of it always says what it shows (Phase 7d). -->
+    <p class="sandbox-band" role="note">Sandbox proposal · based on revision {baseRevisionId ? baseRevisionId.slice(-8) : 'not yet saved'} · not the discovered graph</p>
   {/if}
   <SvelteFlow
     {nodeTypes}

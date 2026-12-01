@@ -363,7 +363,7 @@ function createSqliteStore(
       'INSERT INTO sessions (id, workspace_id, base_revision_id, created_at, updated_at, label, sandbox_document) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ),
     updateSession: db.prepare(
-      'UPDATE sessions SET sandbox_document = COALESCE(?, sandbox_document), label = COALESCE(?, label), updated_at = ? WHERE workspace_id = ? AND id = ?',
+      'UPDATE sessions SET sandbox_document = COALESCE(?, sandbox_document), label = COALESCE(?, label), base_revision_id = COALESCE(?, base_revision_id), updated_at = ? WHERE workspace_id = ? AND id = ?',
     ),
     deleteSession: db.prepare('DELETE FROM sessions WHERE workspace_id = ? AND id = ?'),
   };
@@ -484,6 +484,7 @@ function createSqliteStore(
         const result = q.updateSession.run(
           changes.sandbox ?? null,
           changes.label ?? null,
+          changes.baseRevisionId ?? null,
           changes.updatedAt,
           workspaceId,
           id,

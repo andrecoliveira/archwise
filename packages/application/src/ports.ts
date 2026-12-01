@@ -37,6 +37,8 @@ export interface StoredSession {
 
 export interface SessionChanges {
   readonly sandbox?: string;
+  /** A rebase (Phase 7d) moves the session onto a newer revision. */
+  readonly baseRevisionId?: string;
   readonly label?: string;
   readonly updatedAt: string;
 }
