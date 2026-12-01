@@ -21,7 +21,12 @@ Inside **Simulation & A/B comparison**, open **Scenario model: latency, availabi
 
 - **Template.** Baseline, 10× growth, dependency latency (pick the component), service failure (pick the component), datastore degradation, regional outage (pick a region set on components), or retry storm. A template adds a column next to the current results, with its own warnings.
 - **Seed, retry attempts and failure rate.** The same seed always gives the same percentiles.
-- **Inputs and where they come from.** Mark each value **measured**, **estimated** or **assumed**. An empty value is **unknown**: the model uses a documented default and lists it under missing inputs.
+- **Inputs and where they come from.** Mark each value **measured**, **estimated** or **assumed**.
+  - A value you never set is **unknown**: the model uses a documented default and lists it under missing inputs.
+  - Capacity, latency and hit rate count as set once you change them in the component's properties; until then the list says "unknown (default)", even though the properties panel shows the default number.
+  - Incoming traffic is unknown until you mark it.
+  - A component that cannot scale runs one replica by design.
+  - Settings of a removed component are dropped.
   - Availability, latency spread, unit cost, a queue's drain rate and a region are set here.
   - Capacity, replicas, latency and hit rate stay in the component inspector.
 - **Results.**

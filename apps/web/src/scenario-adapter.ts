@@ -7,7 +7,7 @@ import {
   type Scenario,
   type ScenarioComponent,
 } from '@archwise/simulator';
-import { replicaCount } from './replica-model.js';
+import { canScaleComponent, replicaCount } from './replica-model.js';
 import type { SandboxDocument } from './sandbox-persistence.js';
 
 /*
@@ -114,8 +114,10 @@ export function toScenario(
         draft.capacities[node.id],
         DEFAULTS.capacityRps,
       ),
-      replicas:
-        replicas === undefined
+      // A component that cannot scale runs one replica by design: a model fact, not a gap.
+      replicas: !canScaleComponent(node.kind, node.preset ?? '')
+        ? { value: 1, provenance: 'assumed' }
+        : replicas === undefined
           ? unknown(DEFAULTS.replicas)
           : {
               value: replicaCount(node.kind, node.preset ?? '', replicas),
@@ -145,9 +147,10 @@ export function toScenario(
     format: 'archwise-scenario',
     version: 1,
     entryId,
+    // The Sandbox always holds a traffic value (100 by default): it is unknown until marked.
     incomingRps: {
       value: Math.min(draft.inputRps, SCENARIO_LIMITS.rps),
-      provenance: settings.provenance.incomingRps ?? 'assumed',
+      provenance: settings.provenance.incomingRps ?? 'unknown',
     },
     components,
     // An ASYNC connection into a queue hands off; every other connection waits for the answer.
@@ -175,5 +178,41 @@ export function basisLabel(basis: Provenance): string {
       return 'from assumptions';
     case 'unknown':
       return 'estimated from defaults';
+  }
+}
+
+/** Settings of components that no longer exist are dropped, so a reused id starts clean. */
+export function pruneSettings(
+  settings: SimulationSettings,
+  ids: ReadonlySet<string>,
+): SimulationSettings {
+  const keep = (key: string): boolean =>
+    key === 'incomingRps' || ids.has(key.slice(0, key.indexOf('.')));
+  const components = Object.fromEntries(
+    Object.entries(settings.components).filter(([id]) => ids.has(id)),
+  );
+  const provenance = Object.fromEntries(
+    Object.entries(settings.provenance).filter(([key]) => keep(key)),
+  );
+  const unchanged =
+    Object.keys(components).length === Object.keys(settings.components).length &&
+    Object.keys(provenance).length === Object.keys(settings.provenance).length;
+  return unchanged ? settings : { ...settings, components, provenance };
+}
+
+/** Whether the Sandbox states this value (a provenance applies) or the model uses a default. */
+export function isStated(document: SandboxDocument, id: string, field: string): boolean {
+  const { draft } = document;
+  switch (field) {
+    case 'capacityRps':
+      return draft.capacities[id] !== undefined;
+    case 'replicas':
+      return draft.replicas[id] !== undefined;
+    case 'baseLatencyMs':
+      return draft.latencies[id] !== undefined;
+    case 'cacheHitRate':
+      return draft.hitRates[id] !== undefined;
+    default:
+      return false;
   }
 }

@@ -10,7 +10,15 @@
     type SimulationEnvelope,
     type TemplateId,
   } from '@archwise/simulator';
-  import { basisLabel, toScenario, type ExtraField, type SimulationSettings } from './scenario-adapter.js';
+  import { containsHomePath, containsSecretPattern } from '@archwise/domain';
+  import { canScaleComponent } from './replica-model.js';
+  import {
+    basisLabel,
+    isStated,
+    toScenario,
+    type ExtraField,
+    type SimulationSettings,
+  } from './scenario-adapter.js';
   import type { SandboxDocument } from './sandbox-persistence.js';
 
   /** Phase 8b: the scenario model, its inputs with provenance, and the results it supports. */
@@ -27,6 +35,16 @@
   let template = $state<TemplateId>('baseline');
   let target = $state('');
   let region = $state('');
+  let exportError = $state('');
+  // A new template, or a target that is gone, starts the choice again.
+  $effect(() => {
+    void template;
+    target = '';
+    region = '';
+  });
+  $effect(() => {
+    if (target && !sandbox.nodes.some((node) => node.id === target)) target = '';
+  });
 
   const scenario = $derived(toScenario(sandbox, settings));
   const run = (build: () => ReturnType<typeof toScenario>): { envelope: SimulationEnvelope | null; error: string | null } => {
@@ -67,6 +85,10 @@
   function setProvenance(key: string, provenance: Provenance): void {
     onSettings({ ...settings, provenance: { ...settings.provenance, [key]: provenance } });
   }
+  function setRetryProvenance(field: 'attempts' | 'failureRate', provenance: Provenance): void {
+    const input = settings.retry[field];
+    onSettings({ ...settings, retry: { ...settings.retry, [field]: { ...input, provenance } } });
+  }
   function setRetry(field: 'attempts' | 'failureRate', raw: string, provenance: Provenance): void {
     const value = Number(raw);
     const fallback = field === 'attempts' ? 1 : 0;
@@ -99,6 +121,7 @@
 
   function exportResults(): void {
     if (!scenario || !current.envelope) return;
+    exportError = '';
     const variantScenario = variant?.envelope ? applyTemplate(scenario, template, { target, region }) : null;
     const text = JSON.stringify(
       {
@@ -114,6 +137,11 @@
       null,
       2,
     );
+    // Like the Sandbox export: never write a home folder or a credential into a shared file.
+    if (containsHomePath(text) || containsSecretPattern(text)) {
+      exportError = 'A name or region mentions a home folder or a credential, so the results were not exported.';
+      return;
+    }
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const anchor = globalThis.document.createElement('a');
     anchor.href = url;
@@ -167,21 +195,38 @@
       <summary>Inputs and where they come from</summary>
       <p>An empty value is <strong>unknown</strong>: the model uses a default and lists it as missing. Mark each value measured, estimated or assumed.</p>
       <label>Incoming traffic is
-        <select value={settings.provenance.incomingRps ?? 'assumed'} onchange={(event) => setProvenance('incomingRps', (event.currentTarget as HTMLSelectElement).value as Provenance)}>
+        <select value={settings.provenance.incomingRps ?? 'unknown'} onchange={(event) => setProvenance('incomingRps', (event.currentTarget as HTMLSelectElement).value as Provenance)}>
+          <option value="unknown">unknown</option>
           {#each PROVENANCE_OPTIONS as option (option)}<option value={option}>{option}</option>{/each}
         </select>
       </label>
+      {#each [['attempts', 'Retry attempts'], ['failureRate', 'Failure rate']] as [field, name] (field)}
+        {@const input = settings.retry[field as 'attempts' | 'failureRate']}
+        {#if input.provenance === 'unknown'}
+          <p>{name}: unknown (default {input.value})</p>
+        {:else}
+          <label>{name} is
+            <select value={input.provenance} onchange={(event) => setRetryProvenance(field as 'attempts' | 'failureRate', (event.currentTarget as HTMLSelectElement).value as Provenance)}>
+              {#each PROVENANCE_OPTIONS as option (option)}<option value={option}>{option}</option>{/each}
+            </select>
+          </label>
+        {/if}
+      {/each}
       {#each sandbox.nodes as node (node.id)}
         {@const extra = settings.components[node.id] ?? {}}
         <fieldset class="scenario-component">
           <legend>{node.label}</legend>
-          {#each [['capacityRps', 'Capacity'], ['replicas', 'Replicas'], ['baseLatencyMs', 'Latency'], ...(node.kind === 'cache' ? [['cacheHitRate', 'Hit rate']] : [])] as [field, name] (field)}
+          {#each [['capacityRps', 'Capacity'], ...(canScaleComponent(node.kind, node.preset ?? '') ? [['replicas', 'Replicas']] : []), ['baseLatencyMs', 'Latency'], ...(node.kind === 'cache' ? [['cacheHitRate', 'Hit rate']] : [])] as [field, name] (field)}
             {@const key = `${node.id}.${field}`}
-            <label>{name} is
-              <select value={settings.provenance[key] ?? 'assumed'} onchange={(event) => setProvenance(key, (event.currentTarget as HTMLSelectElement).value as Provenance)}>
-                {#each PROVENANCE_OPTIONS as option (option)}<option value={option}>{option}</option>{/each}
-              </select>
-            </label>
+            {#if isStated(sandbox, node.id, field!)}
+              <label>{name} is
+                <select value={settings.provenance[key] ?? 'assumed'} onchange={(event) => setProvenance(key, (event.currentTarget as HTMLSelectElement).value as Provenance)}>
+                  {#each PROVENANCE_OPTIONS as option (option)}<option value={option}>{option}</option>{/each}
+                </select>
+              </label>
+            {:else}
+              <span class="unknown-input">{name}: unknown (default); set it in the component's properties</span>
+            {/if}
           {/each}
           {#each (['availability', 'latencySpread', 'unitCost', ...(node.kind === 'queue' ? ['drainRps'] : [])] as ExtraField[]) as field (field)}
             {@const input = extra[field]}
@@ -234,6 +279,7 @@
         <p>{current.envelope.missingInputs.length} missing inputs{current.envelope.missingInputs.length > 0 ? `: ${current.envelope.missingInputs.join(', ')}` : '.'}</p>
       </details>
       <button type="button" onclick={exportResults}>Export results</button>
+      {#if exportError}<p role="alert">{exportError}</p>{/if}
     {/if}
     <p class="scenario-footer">Estimates for comparing designs: not measurements, forecasts or guarantees.</p>
   {/if}

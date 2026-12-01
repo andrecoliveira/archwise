@@ -45,3 +45,25 @@ test('marking a value measured stores its provenance', async () => {
     expect.objectContaining({ provenance: { incomingRps: 'measured' } }),
   );
 });
+
+test('a value the Sandbox does not state reads unknown, with no provenance to pick', async () => {
+  render(ScenarioWorkbench, { document: sandbox, settings: DEFAULT_SETTINGS, onSettings: vi.fn() });
+  await fireEvent.click(screen.getByText('Inputs and where they come from'));
+  expect(screen.getAllByText(/Latency: unknown \(default\)/).length).toBe(2);
+  expect(screen.getByLabelText('Capacity is')).toBeTruthy();
+  expect(screen.getByText('Retry attempts: unknown (default 1)')).toBeTruthy();
+  expect(screen.getByLabelText<HTMLSelectElement>('Incoming traffic is').value).toBe('unknown');
+});
+
+test('results naming a home folder are not exported', async () => {
+  render(ScenarioWorkbench, {
+    document: {
+      ...sandbox,
+      nodes: [{ ...sandbox.nodes[0]!, label: '/Users/alex/gateway' }, sandbox.nodes[1]!],
+    },
+    settings: DEFAULT_SETTINGS,
+    onSettings: vi.fn(),
+  });
+  await fireEvent.click(screen.getByRole('button', { name: 'Export results' }));
+  expect(screen.getByRole('alert').textContent).toMatch(/home folder or a credential/);
+});
