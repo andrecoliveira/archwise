@@ -38,17 +38,27 @@ export function createWatchMode(deps: WatchModeDeps): WatchMode {
   let watcher: RootWatcher | null = null;
   let restarts = 0;
   let stopped = false;
+  /** Branch switches seen; a scan clears `stale` only if none arrived after it started. */
+  let heads = 0;
 
   const scheduler = new RescanScheduler({
     ...deps.scheduler,
     run: async (request) => {
       const isFirst = first;
       first = false;
+      const headsAtStart = heads;
       if (!isFirst) deps.feed.begin();
       try {
         await deps.scan({ ...request, first: isFirst });
       } finally {
-        if (deps.feed.watch().stale) deps.feed.setWatch({ stale: false, reason: null });
+        const watch = deps.feed.watch();
+        if (watch.stale && heads === headsAtStart) {
+          // A stop message stays; only the stale notice clears.
+          deps.feed.setWatch({
+            stale: false,
+            reason: watch.state === 'stopped' ? watch.reason : null,
+          });
+        }
       }
     },
   });
@@ -57,6 +67,7 @@ export function createWatchMode(deps: WatchModeDeps): WatchMode {
     watcher = watchRoots(deps.roots, {
       onEvent: (event) => {
         if (event.kind === 'head' && !scheduler.paused) {
+          heads += 1;
           deps.feed.setWatch({ stale: true, reason: BRANCH_STALE_REASON });
         }
         scheduler.notify(event.kind);
@@ -107,7 +118,8 @@ export function createWatchMode(deps: WatchModeDeps): WatchMode {
       if (stopped) return;
       try {
         open();
-        deps.feed.setWatch({ state: 'watching', reason: null });
+        // A pause asked for during the first scan holds.
+        deps.feed.setWatch({ state: scheduler.paused ? 'paused' : 'watching', reason: null });
       } catch (error) {
         stop((error as NodeJS.ErrnoException).code ?? 'EWATCH');
       }

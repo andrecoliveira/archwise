@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -30,7 +31,8 @@ export async function readGitHead(directory: string): Promise<string | null> {
     const path = join(directory, '.git', 'HEAD');
     const info = await lstat(path);
     if (!info.isFile() || info.size > MAX_HEAD_BYTES) return null;
-    const handle = await open(path, 'r');
+    // O_NOFOLLOW closes the gap between the check above and the open (absent on Windows).
+    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
       const buffer = Buffer.alloc(MAX_HEAD_BYTES + 1);
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);

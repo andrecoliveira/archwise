@@ -27,6 +27,8 @@ The CLI starts a server bound to `127.0.0.1` on an available port and opens the 
 Run `--serve` again after editing a file. Only the analyses that read the changed files rerun. The terminal says how many, for example "Reanalyzed 1 of 7 analyses (6 reused)", and names the new revision and its parent with what changed. In the Studio, added or changed components carry a "Changed" tag, and **Scan details** says "Since the previous revision: 0 added, 1 changed, 0 removed". `--fresh` reanalyzes everything once.
 
 Add `--watch` to keep the Studio current while you work: `--serve --watch --path /absolute/path/to/your/project`. The Studio's watch bar says "Watching for changes". Edit or add a file and the graph updates without a reload. Switch branches and the Studio says evidence may be stale until the rescan finishes. **Pause watching** holds rescans until you resume, **Rescan** runs one now, and **Clean rescan** also ignores cached results. While you are in Sandbox, a new real graph waits until you return to Explore, and your Sandbox keeps its base.
+- **After you save a Sandbox,** Explore keeps showing the graph that Sandbox started from, with the notice "Architecture changed since this session started". Choose **Start a new session on the current graph** to follow the live graph again. Your saved Sandbox stays in Sessions. Rebasing a Sandbox onto a new graph is planned for Phase 7.
+- **On Linux,** watching a very large project can exceed the system's file watch limit (`fs.inotify.max_user_watches`). The Studio then says that watching stopped, and **Rescan** still works. Raise the limit, or rescan by hand.
 
 ## Inspect the graph using the CLI
 

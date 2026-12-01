@@ -349,6 +349,8 @@
         graphData = chosen.graph;
         expandedGroups = new Set();
         latestGraph = payload;
+        // Any load fetches the newest graph, so nothing waits any more.
+        pendingGraph = null;
         graphView = initialView(chosen.graph);
         // Only the first complete load picks the mode for good; a preliminary packages graph
         // picks one that the complete graph may still change. Later reloads keep the choice.
@@ -545,7 +547,7 @@
         <WatchBar watch={live.watch} rescanning={isRescanning(live)} />
       {/if}
       {#if pendingGraph !== null}
-        <p class="view-notice" role="status">The real graph was updated. Switch to Explore to see it; the Sandbox keeps its base.</p>
+        <p class="view-notice" role="status">The real graph was updated; it loads when you return to Explore. A saved Sandbox stays on the revision it started from, so the Studio then offers a new session on the current graph.</p>
       {/if}
       {#if connectionLine(connection)}
         <p class="view-notice" role={connection === 'closed' ? 'alert' : 'status'}>{connectionLine(connection)}</p>

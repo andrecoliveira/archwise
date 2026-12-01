@@ -145,7 +145,7 @@ if (command.kind === 'output') {
         // Open notices (quarantine, backup, disabled) are printed once.
         shared = { ...opened, notices: [] };
         return {
-          cache: scanCache(opened, command.fresh || fresh),
+          cache: scanCache(opened, fresh),
           record: (scan: {
             record: ReturnType<typeof scanRecord>;
             graph: ArchitectureGraph;
@@ -162,13 +162,13 @@ if (command.kind === 'output') {
             const firstRecord = !served;
             if (runtime.kind === 'ready') {
               // A rescan keeps the Sandbox session the Studio is editing (on its own base).
-              const previous = lastService?.current();
-              if (previous) runtime.service.continueFrom(previous);
+              if (lastService) runtime.service.continueFrom(lastService);
               lastService = runtime.service;
               served = true;
             } else if (!served) shared = { kind: 'disabled', notices: [] };
             return {
-              sessions: runtime.kind === 'ready' ? runtime.service : null,
+              // A rescan that could not be recorded keeps serving the sessions that work.
+              sessions: runtime.kind === 'ready' ? runtime.service : lastService,
               changes: runtime.kind === 'ready' ? runtime.changes : null,
               notices: firstRecord
                 ? [
@@ -222,7 +222,9 @@ if (command.kind === 'output') {
             roots: resolvedRoots.map((root) => root.absolute),
             scan: async (request) => {
               if (!request.first) process.stderr.write(`Rescanning (${request.reason})…\n`);
-              report(await scanOnce({ preliminary: request.first, fresh: request.fresh }));
+              // `--fresh` applies to the first scan only; Clean rescan asks for it again.
+              const fresh = request.fresh || (request.first && command.fresh);
+              report(await scanOnce({ preliminary: request.first, fresh }));
             },
             notify: (message) => process.stderr.write(`${message}\n`),
           })
@@ -248,7 +250,7 @@ if (command.kind === 'output') {
           process.stdout.write('Watching for changes. Press Ctrl+C to stop.\n');
         }
       } else {
-        report(await scanOnce({ preliminary: true, fresh: false }));
+        report(await scanOnce({ preliminary: true, fresh: command.fresh }));
         if (!closing) process.stdout.write('Press Ctrl+C to stop.\n');
       }
     } else {

@@ -121,3 +121,63 @@ test('a root that cannot be watched leaves rescans available', async () => {
   expect(feed.watch().reason).toContain('ENOSPC');
   mode.stop();
 });
+
+test('a branch switch during a running scan stays stale until its own rescan', async () => {
+  const feed = new StudioFeed();
+  const watcher = fakeWatcher();
+  const stale: boolean[] = [];
+  let releaseFirstRescan: (() => void) | null = null;
+  let runs = 0;
+  const mode = createWatchMode({
+    feed,
+    roots: ['/w'],
+    watchRoots: watcher.open,
+    scheduler: { quietMs: 5, maxWaitMs: 50 },
+    scan: async () => {
+      runs += 1;
+      if (runs === 2) await new Promise<void>((resolve) => (releaseFirstRescan = resolve));
+      stale.push(feed.watch().stale);
+    },
+  });
+  await mode.start();
+  watcher.handlers[0]!.onEvent({ root: 0, kind: 'change' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(runs).toBe(2);
+  watcher.handlers[0]!.onEvent({ root: 0, kind: 'head' });
+  releaseFirstRescan!();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await mode.scheduler.idle();
+  // The change rescan ended while the switch was pending: still stale then, cleared after.
+  expect(stale).toEqual([false, true, true]);
+  expect(feed.watch().stale).toBe(false);
+  mode.stop();
+});
+
+test('a pause during the first scan holds once watching starts', async () => {
+  const feed = new StudioFeed();
+  const watcher = fakeWatcher();
+  const mode = createWatchMode({
+    feed,
+    roots: ['/w'],
+    watchRoots: watcher.open,
+    scan: async () => {
+      mode.control.setPaused(true);
+    },
+  });
+  await mode.start();
+  expect(feed.watch().state).toBe('paused');
+  expect(mode.scheduler.paused).toBe(true);
+  mode.stop();
+});
+
+test('clearing a stale branch keeps a stop message', async () => {
+  const { feed, watcher, mode, settle } = setup();
+  await mode.start();
+  watcher.handlers[0]!.onEvent({ root: 0, kind: 'head' });
+  watcher.handlers[0]!.onError({ root: 0, code: 'EMFILE' });
+  watcher.handlers[1]!.onError({ root: 0, code: 'EMFILE' });
+  await settle();
+  expect(feed.watch()).toMatchObject({ state: 'stopped', stale: false });
+  expect(feed.watch().reason).toContain('File watching stopped (EMFILE)');
+  mode.stop();
+});
