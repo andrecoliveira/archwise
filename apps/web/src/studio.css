@@ -1924,6 +1924,13 @@ aside {
 .legend-swatch.dashed {
   border-top-style: dashed;
 }
+.legend-swatch.dotted,
+.legend-swatch.removed {
+  border-top-style: dotted;
+}
+.legend-swatch.removed {
+  opacity: 0.4;
+}
 /* Proposed in this Sandbox: a dotted outline beside the "Proposed" tag. */
 .archwise-node.proposed-card {
   border-style: dotted;

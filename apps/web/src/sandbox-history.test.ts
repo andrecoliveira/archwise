@@ -147,7 +147,7 @@ test('a change the log refuses is reported and never stored', () => {
   const history = step(emptyHistory(SIG), ['Api']);
   const outcome = record(history, base, stateFromDocument(doc([''])));
   expect(outcome.ok).toBe(false);
-  expect(!outcome.ok && outcome.message).toMatch(/1 to 80 characters/);
+  expect(!outcome.ok && outcome.message).toMatch(/1 to 80 characters for a proposed name/);
   const secret = record(history, base, stateFromDocument(doc([`ghp_${'a'.repeat(36)}`])));
   expect(secret.ok).toBe(false);
   expect(labels(history)).toEqual(['Api']);

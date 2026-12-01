@@ -143,7 +143,7 @@ export type RecordOutcome =
 
 const REFUSALS: Readonly<Record<string, string>> = {
   'invalid-label':
-    'A name needs 1 to 80 characters (a note up to 1,000), without control characters.',
+    'Use 1 to 80 characters for a proposed name (256 when renaming a discovered component, 1,000 for a note), without control characters.',
   'secret-pattern': 'That text looks like a credential, so it was not saved.',
   limit: 'The Sandbox is at its size limit (100 components, 300 connections).',
 };

@@ -167,8 +167,20 @@
   );
   $effect(() => {
     const node = discoveredSelection;
-    untrack(() => (renameValue = node ? (proposal.relabelled[node.id] ?? node.label) : ''));
+    const proposed = node ? proposal.relabelled[node.id] : undefined;
+    untrack(() => (renameValue = node ? (proposed ?? node.label) : ''));
   });
+  // One selection at a time: a component, a proposed connection, or a discovered relation.
+  $effect(() => {
+    if (selectedId !== null || selectedEdgeId !== null) untrack(() => (selectedDiscoveredEdgeId = null));
+  });
+  /** A note can be about a proposed or discovered element, not a folded folder or merged relation. */
+  const annotatable = (id: string | null): boolean =>
+    id !== null &&
+    (proposal.nodes.some((item) => item.id === id) ||
+      graph.nodes.some((item) => item.id === id) ||
+      graph.edges.some((item) => item.id === id));
+  const noteSubject = $derived(selectedId ?? selectedDiscoveredEdgeId);
   const nodeLabel = (id: string | null): string => {
     if (id === null) return 'the whole Sandbox';
     const proposed = proposal.nodes.find((item) => item.id === id);
@@ -190,7 +202,7 @@
 
   function addNote(): void {
     const serial = Math.max(0, ...proposal.annotations.map((note) => Number(note.id.slice(5)))) + 1;
-    const target = noteOnSelection ? (selectedId ?? selectedDiscoveredEdgeId) : null;
+    const target = noteOnSelection && annotatable(noteSubject) ? noteSubject : null;
     if (propose([{ op: 'annotate', id: `note-${serial}`, target, kind: noteKind, text: noteText }])) {
       noteText = '';
     }
@@ -581,6 +593,12 @@
       ...item,
       draggable: false,
       connectable: false,
+      // The Sandbox state is read out, not only shown (the tag sits inside the node).
+      ariaLabel: removedNodes.has(item.id)
+        ? `${item.ariaLabel ?? item.id}, removed in this Sandbox`
+        : proposal.relabelled[item.id] !== undefined
+          ? `${item.ariaLabel ?? item.id}, renamed in this Sandbox to ${proposal.relabelled[item.id]}`
+          : (item.ariaLabel ?? item.id),
       position: layout.get(item.id) ?? item.position,
       data: {
         ...item.data,
@@ -631,13 +649,20 @@
       hasRequestedLayout = nonce;
     }
     let cancelled = false;
-    void layoutNodes(positioned, links, NODE_SIZE[nodeStyle])
-      .then((placed) => {
+    // In Sandbox, Auto layout arranges the proposal only; the discovered context keeps its place.
+    const toLayout = mode === 'sandbox' ? positioned.filter((item) => item.id.startsWith('sandbox-')) : positioned;
+    const layoutLinks = mode === 'sandbox'
+      ? links.filter((edge) => edge.source.startsWith('sandbox-') && edge.target.startsWith('sandbox-'))
+      : links;
+    void layoutNodes(toLayout, layoutLinks, NODE_SIZE[nodeStyle])
+      .then((laid) => {
+        const byId = new Map(laid.map((item) => [item.id, item]));
+        const placed = positioned.map((item) => byId.get(item.id) ?? item);
         if (!cancelled && nonce === layoutNonce) {
           nodes = decorate(placed, untrack(() => edges), untrack(() => ({ selected: selectedId, focus: mode === 'explore', filter: mode === 'explore' ? filter : null, changed, rejected }))).nodes;
           if (mode === 'explore') fitTrigger += 1;
           if (mode === 'sandbox') {
-            const positions = new Map(placed.map((item) => [item.id, item.position]));
+            const positions = new Map(laid.map((item) => [item.id, item.position]));
             proposedNodes = proposedNodes.map((item) => ({ ...item, position: positions.get(item.id) ?? item.position }));
           }
           layoutError = null;
@@ -850,9 +875,10 @@
   {/if}
   {#if discoveredEdgeSelection}
     {@const removed = proposal.removed.edges.includes(discoveredEdgeSelection.id)}
+    {@const endpoint = [discoveredEdgeSelection.source, discoveredEdgeSelection.target].find((id) => proposal.removed.nodes.includes(id))}
     <section class="proposal-panel" aria-label="Discovered relation in this Sandbox">
       <strong>{nodeLabel(discoveredEdgeSelection.source)} → {nodeLabel(discoveredEdgeSelection.target)}</strong>
-      <span>{removed ? 'Removed in this Sandbox' : 'Discovered; unchanged in this Sandbox'}</span>
+      <span>{removed ? 'Removed in this Sandbox' : endpoint ? `Removed with ${nodeLabel(endpoint)}` : 'Discovered; unchanged in this Sandbox'}</span>
       {#if removed}
         <button type="button" onclick={() => propose([{ op: 'restore', subject: 'edge', id: discoveredEdgeSelection.id }])}>Restore</button>
       {:else}
@@ -882,8 +908,8 @@
       </select>
       <label for="note-text">Note</label>
       <input id="note-text" maxlength="1000" bind:value={noteText} />
-      <label><input type="checkbox" bind:checked={noteOnSelection} disabled={!selectedId && !selectedDiscoveredEdgeId} />
-        About {selectedId || selectedDiscoveredEdgeId ? 'the selection' : 'the whole Sandbox'}</label>
+      <label><input type="checkbox" bind:checked={noteOnSelection} disabled={!annotatable(noteSubject)} />
+        About {annotatable(noteSubject) ? nodeLabel(noteSubject) : 'the whole Sandbox'}</label>
       <button type="submit" disabled={noteText.trim() === ''}>Add note</button>
     </form>
   </details>
@@ -947,7 +973,7 @@
     <Controls />
     <FitViewOnLayout trigger={fitTrigger} />
     <CanvasKeys bind:this={keys} onSelect={(id) => { selectedId = id; selectedEdgeId = null; }}
-      onClear={() => { selectedId = null; selectedEdgeId = null; }} />
+      onClear={() => { selectedId = null; selectedEdgeId = null; selectedDiscoveredEdgeId = null; }} />
   </SvelteFlow>
   {#if mode === 'sandbox' && selectedProposed}
     <section class="floating-inspector" aria-label="Selected component properties">
