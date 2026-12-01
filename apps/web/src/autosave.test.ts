@@ -166,3 +166,15 @@ test('halt stops saving and reports the reason', async () => {
   expect(save).not.toHaveBeenCalled();
   expect(last()).toEqual({ state: 'unsaved', message: 'Saved session could not be restored.' });
 });
+
+test('a store that cannot write says so, keeps the change and saves it next time', async () => {
+  save.mockResolvedValueOnce({ ok: false, status: 503, error: 'store-unavailable' });
+  const autosave = make();
+  autosave.schedule('a');
+  await vi.advanceTimersByTimeAsync(750);
+  expect(last()?.message).toMatch(/local store could not write .*Your changes stay here/);
+  autosave.schedule('b');
+  await vi.advanceTimersByTimeAsync(750);
+  expect(save).toHaveBeenLastCalledWith('b', false);
+  expect(last()?.state).toBe('saved');
+});
