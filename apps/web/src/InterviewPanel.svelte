@@ -6,6 +6,7 @@
     MODES,
     QUESTIONS,
     answer,
+    answeredCount,
     ask,
     newInterview,
     nextQuestion,
@@ -56,7 +57,9 @@
   });
   const upcoming = $derived(interview && !current ? nextQuestion(interview, facts) : null);
   const result = $derived(interview && (showReview || interview.mode === 'reviewer') ? review(interview, facts) : null);
-  const answered = $derived(interview ? Object.keys(interview.answers).length : 0);
+  const answered = $derived(interview ? answeredCount(interview) : 0);
+  /** Answers are saved with the Sandbox; together they stay well inside its size budget. */
+  const ANSWERS_BUDGET = 48 * 1024;
 
   function start(): void {
     showReview = false;
@@ -75,6 +78,11 @@
     // Answers are saved and exported with the Sandbox: never a credential or a home folder.
     if (containsSecretPattern(draft) || containsHomePath(draft)) {
       draftError = 'This answer looks like it contains a credential or a home folder path, so it was not saved.';
+      return;
+    }
+    const bytes = new TextEncoder().encode(JSON.stringify({ ...interview.answers, next: draft })).length;
+    if (bytes > ANSWERS_BUDGET) {
+      draftError = 'The interview has no room for a longer answer. Shorten it, or start a new interview.';
       return;
     }
     draftError = '';
@@ -141,17 +149,18 @@
     {#if result}
       <table class="interview-review">
         <caption>Review (from your answers and what your work shows)</caption>
-        <thead><tr><th scope="col">Topic</th><th scope="col">Score</th><th scope="col">Your rating</th><th scope="col">Evidence</th><th scope="col">Hints</th></tr></thead>
+        <thead><tr><th scope="col">Topic</th><th scope="col">Score</th><th scope="col">From your work</th><th scope="col">Your rating</th><th scope="col">Evidence</th><th scope="col">Hints</th></tr></thead>
         <tbody>
           {#each result.dimensions as row (row.dimension)}
             <tr>
               <th scope="row">{row.label}</th>
               <td>{row.score} / 3</td>
+              <td>{row.evidencePoints} / 3</td>
               <td>
                 <select aria-label={`Your rating for ${row.label}`} value={row.rating === null ? '' : String(row.rating)}
                   onchange={(event) => {
                     const value = (event.currentTarget as HTMLSelectElement).value;
-                    if (value !== '') onInterview(rate(interview!, row.dimension as Dimension, Number(value)));
+                    onInterview(rate(interview!, row.dimension as Dimension, value === '' ? null : Number(value)));
                   }}>
                   <option value="">—</option>
                   {#each [0, 1, 2, 3] as score (score)}<option value={String(score)}>{score}</option>{/each}
@@ -166,7 +175,7 @@
       <p><strong>Strengths:</strong> {result.strengths.length > 0 ? result.strengths.join(', ') : 'none yet'}</p>
       <p><strong>Gaps:</strong> {result.gaps.length > 0 ? result.gaps.join(', ') : 'none'}</p>
       <p><strong>Next practice:</strong> {result.nextObjective}</p>
-      <p class="interview-note">A score is the higher of your rating and what your work shows; both are listed.</p>
+      <p class="interview-note">A score is the higher of your rating and what your work shows; both are listed. Strengths and gaps follow your work only.</p>
     {/if}
     <button type="button" onclick={() => onInterview(undefined)}>Discard interview</button>
   {/if}

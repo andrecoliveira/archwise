@@ -10,7 +10,7 @@
   import SimulationPanel from './SimulationPanel.svelte';
   import ScenarioWorkbench from './ScenarioWorkbench.svelte';
   import { DEFAULT_SETTINGS, pruneSettings, type SimulationSettings } from './scenario-adapter.js';
-  import type { InterviewState } from '@archwise/interviewer';
+  import { answeredCount, type InterviewState } from '@archwise/interviewer';
   import InterviewPanel from './InterviewPanel.svelte';
   import { interviewFacts } from './interview-facts.js';
   import ArchitectureNode from './ArchitectureNode.svelte';
@@ -188,7 +188,8 @@
     if (!interviewOpen || mode !== 'sandbox') return null;
     return interviewFacts({
       graph,
-      rejected,
+      // Discovered components the Sandbox removes are not part of the design under discussion.
+      rejected: new Set([...rejected, ...proposal.removed.nodes, ...proposal.removed.edges]),
       document: currentDocument,
       comparison: compareSandbox(comparisonBase(), proposal),
       notes: proposal.annotations.length,
@@ -1012,7 +1013,7 @@
       </form>
     </details>
     <details class="interview-details" ontoggle={(event) => (interviewOpen = (event.currentTarget as HTMLDetailsElement).open)}>
-      <summary>Interview practice{history.interview ? ` · ${Object.keys(history.interview.answers).length} answered` : ''}</summary>
+      <summary>Interview practice{history.interview ? ` · ${answeredCount(history.interview)} answered` : ''}</summary>
       {#if facts}
         <InterviewPanel {facts} interview={history.interview} onInterview={updateInterview} />
       {/if}

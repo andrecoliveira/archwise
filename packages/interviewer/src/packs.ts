@@ -151,13 +151,16 @@ export const QUESTIONS: readonly Question[] = [
       'Classify the main entities as strongly or eventually consistent and note who writes each.',
     ],
     trigger: (facts) =>
-      (facts.kinds.datastore ?? 0) > 0 ? `${facts.kinds.datastore} datastores discovered` : null,
+      (facts.kinds.datastore ?? 0) > 0
+        ? `${facts.kinds.datastore} datastores in the project or the proposal`
+        : null,
   },
   {
     id: 'data-no-store',
     dimension: 'data-model',
     difficulty: 'intro',
-    prompt: 'Where does the system keep its state? Nothing here looks like a datastore.',
+    prompt:
+      'Where does the system keep its state? Nothing discovered or proposed looks like a datastore.',
     hints: [
       'Is the state in memory, in a managed service, or not discovered?',
       'Stateless services scale easily; the state still lives somewhere and limits you there.',
@@ -165,7 +168,7 @@ export const QUESTIONS: readonly Question[] = [
     ],
     trigger: (facts) =>
       facts.discovered.components > 0 && (facts.kinds.datastore ?? 0) === 0
-        ? 'no datastore discovered'
+        ? 'no datastore discovered or proposed'
         : null,
   },
   {

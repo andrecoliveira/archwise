@@ -24,7 +24,16 @@ import { parseInterview, type InterviewState } from '@archwise/interviewer';
 /** A saved interview that no longer reads is dropped; the Sandbox itself still opens. */
 function interviewOf(value: unknown): { interview?: InterviewState } {
   const interview = value === undefined ? null : parseInterview(value);
-  return interview ? { interview } : {};
+  if (!interview) return {};
+  // An answer that slipped past the panel's check (a crafted file) is blanked, never kept: it
+  // would otherwise block every later export of the whole Sandbox.
+  const answers = Object.fromEntries(
+    Object.entries(interview.answers).map(([id, text]) => [
+      id,
+      containsSecretPattern(text) || containsHomePath(text) ? '' : text,
+    ]),
+  );
+  return { interview: { ...interview, answers } };
 }
 
 /*

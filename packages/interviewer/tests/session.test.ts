@@ -3,6 +3,7 @@ import {
   DIMENSIONS,
   QUESTIONS,
   answer,
+  answeredCount,
   ask,
   evidenceScores,
   newInterview,
@@ -173,12 +174,12 @@ describe('the review', () => {
     expect(review(state, facts)).toEqual(first);
     const reliability = first.dimensions.find((d) => d.dimension === 'reliability')!;
     expect(reliability.score).toBe(3);
-    expect(reliability.evidence).toContain('no single point of failure');
-    expect(first.dimensions.find((d) => d.dimension === 'scalability')!.score).toBe(2);
+    expect(reliability.evidence[0]).toMatch(/adds no single point of failure/);
+    expect(first.dimensions.find((d) => d.dimension === 'scalability')!.score).toBe(3);
     expect(first.strengths).toContain('Reliability');
-    expect(first.dimensions.find((d) => d.dimension === 'communication')!.evidence[0]).toMatch(
-      /questions answered/,
-    );
+    expect(
+      first.dimensions.find((d) => d.dimension === 'communication')!.evidence.join(' '),
+    ).toMatch(/questions answered/);
   });
 
   test('the self-rating shows beside the evidence; gaps lead to one next objective', () => {
@@ -220,5 +221,39 @@ describe('saved sessions', () => {
     expect(parseInterview({ ...state, mode: 'oracle' })).toBeNull();
     expect(parseInterview({ ...state, version: 2 })).toBeNull();
     expect(parseInterview(null)).toBeNull();
+  });
+});
+
+describe('review honesty', () => {
+  test('facts that hold for any project earn nothing', () => {
+    const scan: InterviewFacts = {
+      ...empty,
+      discovered: { components: 9, relations: 12, gaps: 0 },
+      kinds: { datastore: 1 },
+    };
+    const result = review(newInterview('reviewer', 'core'), scan);
+    expect(result.dimensions.every((d) => d.evidencePoints === 0)).toBe(true);
+    expect(result.strengths).toEqual([]);
+  });
+
+  test('a self-rating alone never makes a strength, and can be cleared', () => {
+    let state = rate(newInterview('reviewer', 'core'), 'cost', 3);
+    expect(review(state, empty).strengths).toEqual([]);
+    expect(review(state, empty).dimensions.find((d) => d.dimension === 'cost')).toMatchObject({
+      score: 3,
+      evidencePoints: 0,
+    });
+    state = rate(state, 'cost', null);
+    expect(state.ratings.cost).toBeUndefined();
+  });
+
+  test('a skip is not an answer, and the next practice is never a question already asked', () => {
+    const state = answer(
+      ask(newInterview('interviewer', 'intro'), 'req-critical-flow'),
+      'req-critical-flow',
+      '  ',
+    );
+    expect(answeredCount(state)).toBe(0);
+    expect(review(state, empty).nextObjective).not.toMatch(/critical user flow/);
   });
 });

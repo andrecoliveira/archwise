@@ -32,7 +32,9 @@ Archwise persists **only hypothetical Sandbox content**, as a versioned JSON doc
 - the questions asked, the answers (each at most 2,000 characters; an answer that looks like a credential or a home-folder path is refused before it is saved);
 - the hints revealed and the self-ratings.
 
-An interview that no longer reads is dropped, and the Sandbox still opens. It also holds the current step, the checkpoints and the saved A/B snapshots.
+An interview that no longer reads is dropped, and the Sandbox still opens. An imported answer that looks like a credential or a home-folder path is blanked, so it can never block an export. The answers stay well inside the history's size budget (48 KiB in all). **Discard** clears the interview with the rest of the Sandbox.
+
+The history also holds the current step, the checkpoints and the saved A/B snapshots.
 9. Select **Import JSON** to choose the file. An export carries `status: "proposal"`, its `baseRevisionId` and a `sha256` checksum of everything else (canonical JSON). A file changed after export, or one whose checksum was removed, is refused before anything is replaced. The checksum guards against accidental edits, not deliberate forgery. Exports never carry a home-folder path or credential-like text, and re-exporting an imported file gives the same bytes. Files exported before Phase 7 (`archwise-sandbox` version 1) are still accepted; they become a one-step history. The import validates format, version, project signature, IDs, bounds, numeric values and simulated topology *before replacing the current Sandbox*. If validation fails, nothing is replaced.
 10. **Clear canvas** clears current hypothetical components and simulation inputs but intentionally retains saved A/B snapshots for later comparison. Use **Clear snapshots** in the Simulation panel to clear those too.
 

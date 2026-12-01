@@ -342,6 +342,15 @@ try {
     return route.abort();
   };
   await page.route('**/*', denyRemote);
+  // page.route sees HTTP only; WebSockets need their own route.
+  const denyRemoteSocket = (socket) => {
+    const host = new URL(socket.url()).hostname;
+    if (host === '127.0.0.1' || host === 'localhost' || host === '[::1]')
+      return socket.connectToServer();
+    offMachine.push(host);
+    return socket.close();
+  };
+  await page.routeWebSocket(/.*/, denyRemoteSocket);
   await page.locator('summary', { hasText: 'Interview practice' }).click();
   const interview = page.getByRole('region', { name: 'Interview practice' });
   await interview.getByRole('button', { name: 'Start interview' }).click();
@@ -358,6 +367,7 @@ try {
   await interview.getByText(/Next practice:/).waitFor();
   assert.deepEqual(offMachine, [], 'The interview made no request off the machine');
   await page.unroute('**/*', denyRemote);
+  await page.unrouteAll?.({ behavior: 'wait' });
   await page.locator('summary', { hasText: 'Interview practice' }).click();
 
   // The Sandbox autosaves to the local session store; read it back through the API. Since

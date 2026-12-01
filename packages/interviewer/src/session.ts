@@ -43,7 +43,10 @@ export interface AskedQuestion {
 export interface DimensionReview {
   readonly dimension: Dimension;
   readonly label: string;
+  /** The higher of `evidencePoints` and `rating`. */
   readonly score: number;
+  /** Points from what the work and the answers show, 0–3. */
+  readonly evidencePoints: number;
   readonly rating: number | null;
   readonly evidence: readonly string[];
   readonly hintsUsed: number;
@@ -131,7 +134,23 @@ export function answer(state: InterviewState, id: string, text: string): Intervi
   return { ...state, answers: { ...state.answers, [id]: text.slice(0, MAX_ANSWER_LENGTH) } };
 }
 
-export function rate(state: InterviewState, dimension: Dimension, value: number): InterviewState {
+/** Questions with a non-empty answer; a skip is not an answer. */
+export function answeredCount(state: InterviewState): number {
+  return Object.values(state.answers).filter((text) => text.trim().length > 0).length;
+}
+
+/** A rating of null clears it. */
+export function rate(
+  state: InterviewState,
+  dimension: Dimension,
+  value: number | null,
+): InterviewState {
+  if (value === null) {
+    const ratings = Object.fromEntries(
+      Object.entries(state.ratings).filter(([key]) => key !== dimension),
+    );
+    return { ...state, ratings };
+  }
   const clamped = Math.max(0, Math.min(3, Math.round(value)));
   return { ...state, ratings: { ...state.ratings, [dimension]: clamped } };
 }
@@ -149,26 +168,37 @@ export function evidenceScores(
     scores[dimension].evidence.push(reason);
   };
   const sim = facts.simulation;
+  // Only what the user's own work shows: the proposal, its notes and the scenario model built on
+  // it. Facts that hold for any project (a scan with relations, a model that merely ran) earn nothing.
+  const designed = facts.proposal.components > 0;
   if (facts.proposal.notes > 0)
     add('requirements', 'decisions or questions are noted in the Sandbox');
-  if (facts.proposal.components + facts.discovered.components >= 2)
-    add('decomposition', 'the design has separate components');
-  if ((facts.kinds.datastore ?? 0) > 0) add('data-model', 'the datastores are identified');
-  if (facts.crossRepositoryRelations === 0 && facts.discovered.relations > 0)
-    add('interfaces', 'relations stay within repositories');
-  if (sim) add('interfaces', 'the proposal’s connections are modeled');
-  if (sim && sim.droppedRps === 0) add('scalability', 'nothing is dropped at today’s traffic');
-  if (sim && sim.droppedAtGrowth === 0) add('scalability', 'nothing is dropped at 10× traffic');
-  if (facts.proposal.components > 0 && facts.singlePointsOfFailure.length === 0)
-    add('reliability', 'no single point of failure');
-  if (sim && sim.availability >= 0.999)
-    add('reliability', 'modeled availability is at least 99.9 %');
-  if (facts.cycles === 0 && facts.proposal.components > 0)
-    add('reliability', 'no dependency cycle');
-  if (sim) add('cost', 'relative cost is modeled');
+  if (facts.proposal.components >= 2) add('decomposition', 'the proposal has separate components');
+  if (designed && (facts.kinds.datastore ?? 0) > 0)
+    add('data-model', 'the design names where its data lives');
+  if (sim && sim.droppedRps === 0)
+    add('scalability', 'the scenario model drops nothing at today’s traffic');
+  if (sim && sim.droppedAtGrowth === 0)
+    add('scalability', 'the scenario model drops nothing at 10× traffic');
+  if (designed && sim && facts.singlePointsOfFailure.length === 0 && sim.availability >= 0.999)
+    add(
+      'reliability',
+      'the proposal adds no single point of failure and models at least 99.9 % availability',
+    );
+  if (designed && sim && sim.availability >= 0.999 && sim.unknownInputs === 0)
+    add('reliability', 'that availability rests on stated inputs, not defaults');
   if (sim && sim.unknownInputs === 0) add('trade-offs', 'no scenario input is left unknown');
   if (facts.proposal.notes > 0) add('trade-offs', 'trade-offs are written down');
-  const answered = Object.values(state.answers).filter((text) => text.trim().length > 0).length;
+  // Answering a topic's question is evidence of having thought about it.
+  for (const dimension of DIMENSIONS) {
+    const answeredHere = state.asked.some(
+      (id) =>
+        QUESTIONS.find((q) => q.id === id)?.dimension === dimension &&
+        (state.answers[id] ?? '').trim().length > 0,
+    );
+    if (answeredHere) add(dimension, 'you answered a question on this topic');
+  }
+  const answered = answeredCount(state);
   if (answered >= 3) add('communication', `${answered} questions answered`);
   return scores;
 }
@@ -186,13 +216,15 @@ export function review(state: InterviewState, facts: InterviewFacts): Review {
       label: DIMENSION_LABELS[dimension],
       // The higher of what the work shows and what the user claims, both shown side by side.
       score: Math.max(scores[dimension].points, rating ?? 0),
+      evidencePoints: scores[dimension].points,
       rating,
       evidence: scores[dimension].evidence,
       hintsUsed: asked.reduce((sum, id) => sum + (state.hints[id] ?? 0), 0),
     };
   });
-  const strengths = dimensions.filter((d) => d.score >= 2).map((d) => d.label);
-  const weakest = dimensions.filter((d) => d.score <= 1);
+  // Strengths and gaps follow the evidence; a self-rating alone never makes a strength.
+  const strengths = dimensions.filter((d) => d.evidencePoints >= 2).map((d) => d.label);
+  const weakest = dimensions.filter((d) => d.evidencePoints <= 1);
   const gaps = weakest.map((d) => d.label);
   const target = weakest[0];
   const next = target
@@ -200,7 +232,8 @@ export function review(state: InterviewState, facts: InterviewFacts): Review {
         (q) =>
           q.dimension === target.dimension &&
           rank(q.difficulty) <= rank(state.difficulty) &&
-          !q.trigger,
+          !q.trigger &&
+          !state.asked.includes(q.id),
       )
     : undefined;
   const harder = DIFFICULTIES[Math.min(DIFFICULTIES.length - 1, rank(state.difficulty) + 1)]!;

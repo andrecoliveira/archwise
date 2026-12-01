@@ -308,3 +308,16 @@ test('the interview is saved with the history; one that no longer reads is dropp
   expect(parsed.interview).toBeUndefined();
   expect(parsed.edits).toHaveLength(history.edits.length);
 });
+
+test('an imported answer that looks like a credential is blanked, so exports still work', async () => {
+  const { answer, ask, newInterview } = await import('@archwise/interviewer');
+  const token = ['ghp', '_', 'b'.repeat(36)].join('');
+  const interview = answer(
+    ask(newInterview('coach', 'core'), 'obs-signals'),
+    'obs-signals',
+    `key ${token}`,
+  );
+  const history = { ...step(emptyHistory(SIG), ['Api']), interview };
+  const parsed = parseSandboxText(serializeHistory(history), SIG, base);
+  expect(parsed.interview!.answers['obs-signals']).toBe('');
+});
