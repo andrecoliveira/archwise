@@ -8,6 +8,7 @@ import { json } from './http.js';
 import type { ExcerptSource } from './excerpt-source.js';
 import { StudioFeed, type FeedEvent } from './feed.js';
 import { handleSessionRoute, isSessionRoute } from './session-routes.js';
+import { handleControlRoute, isControlRoute, type WatchControl } from './control-routes.js';
 
 const HOST = '127.0.0.1';
 const MAX_PATH_LENGTH = 2048;
@@ -45,6 +46,8 @@ export interface ServerOptions {
 /** Options of the live server; the graph, scan, excerpts and sessions come from the feed. */
 export interface StudioServerOptions {
   readonly webDistPath?: string;
+  /** Watch-mode controls behind `/api/v1/watch` and `/api/v1/rescan`; absent answers 404. */
+  readonly control?: WatchControl;
   /** Milliseconds between `ping` events on open streams (default 15 s). */
   readonly heartbeatMs?: number;
   /** Concurrent event streams; more are refused with 429 (default 8). */
@@ -182,12 +185,20 @@ export async function startStudioServer(
   let eventId = 0;
   const frame = (event: string, data: unknown): string =>
     `id: ${++eventId}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  const frameOf = (event: FeedEvent): string =>
-    event.type === 'progress'
-      ? frame('progress', event.progress)
-      : event.type === 'graph'
-        ? frame('graph', { number: event.number, stage: event.stage, changes: event.changes })
-        : frame('done', event.outcome);
+  const frameOf = (event: FeedEvent): string => {
+    switch (event.type) {
+      case 'progress':
+        return frame('progress', event.progress);
+      case 'graph':
+        return frame('graph', { number: event.number, stage: event.stage, changes: event.changes });
+      case 'done':
+        return frame('done', event.outcome);
+      case 'begin':
+        return frame('begin', {});
+      case 'watch':
+        return frame('watch', event.watch);
+    }
+  };
   const stream = (req: IncomingMessage, res: ServerResponse): void => {
     if (streams.size >= maxStreams) {
       json(res, 429, { error: 'Too many event streams' });
@@ -211,6 +222,7 @@ export async function startStudioServer(
     if (progress) res.write(frame('progress', progress));
     const outcome = feed.outcome();
     if (outcome) res.write(frame('done', outcome));
+    res.write(frame('watch', feed.watch()));
     let ended = false;
     const end = (): void => {
       if (ended) return;
@@ -267,7 +279,8 @@ export async function startStudioServer(
         return;
       }
       const sessionRoute = isSessionRoute(url.pathname);
-      if (req.method !== 'GET' && !head && !sessionRoute) {
+      const controlRoute = isControlRoute(url.pathname);
+      if (req.method !== 'GET' && !head && !sessionRoute && !controlRoute) {
         json(res, 405, { error: 'Method not allowed' });
         return;
       }
@@ -300,6 +313,13 @@ export async function startStudioServer(
         json(res, 400, { error: 'Query parameters not supported' }, head);
         return;
       }
+      if (controlRoute) {
+        await handleControlRoute(req, res, url.pathname, {
+          control: options.control ?? null,
+          origin: `http://${address}`,
+        });
+        return;
+      }
       if (sessionRoute) {
         await handleSessionRoute(req, res, url.pathname, {
           sessions: feed.state().sessions,
@@ -324,6 +344,7 @@ export async function startStudioServer(
             },
             progress: feed.progress(),
             done: feed.outcome(),
+            watch: feed.watch(),
           },
           head,
         );

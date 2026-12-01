@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { resolveDataDir, StoreUnavailableError } from '@archwise/storage';
+import type { SessionService } from '@archwise/application';
 import { filesystemInventory, resolveRoots } from '@archwise/discovery';
 import {
   DEFAULT_BUDGETS,
@@ -14,10 +15,11 @@ import {
   runAnalyzers,
   type AnalysisResult,
   type InventoryProgress,
+  type InventoryResult,
   type RootRequest,
 } from '@archwise/application';
 import { BUILTIN_ANALYZERS } from '@archwise/analyzers';
-import { buildArchitectureGraph } from './graph.js';
+import { buildArchitectureGraph, type ArchitectureGraph } from './graph.js';
 import {
   formatInventorySummary,
   portableInventory,
@@ -29,12 +31,14 @@ import {
 import { parseCli } from './index.js';
 import { WorkspaceFileError, loadWorkspaceFile } from './workspace-file.js';
 import { StudioFeed, startLocalGraphServer, startStudioServer } from '@archwise/server';
-import { runLiveScan } from './serve.js';
+import { runLiveScan, type LiveScanOutcome } from './serve.js';
+import { createWatchMode } from './watch-mode.js';
 import { buildExcerptIndex, excerptSource } from './excerpts.js';
 import {
   applyResume,
   formatSessionList,
   openScanStore,
+  type ScanStore,
   probeStore,
   recordDiscovery,
   scanCache,
@@ -122,81 +126,132 @@ if (command.kind === 'output') {
         : [];
       for (const notice of probeNotices) process.stderr.write(`${notice}\n`);
       const feed = new StudioFeed();
-      const assets = await studioAssets();
-      const server = await startStudioServer(feed, assets ? { webDistPath: assets } : {});
-      process.stdout.write(`Archwise API listening at ${server.address}\n`);
-      process.stdout.write(`Local session URL: ${server.bootstrapUrl}\n`);
-      if (command.open && assets) openBrowser(server.bootstrapUrl);
-      let closing = false;
-      process.once('SIGINT', () => {
-        closing = true;
-        process.stderr.write('Scan cancelled.\n');
-        controller.abort();
-        void server.close().finally(() => process.exit(130));
-      });
-      const outcome = await runLiveScan(feed, {
-        inventory: filesystemInventory,
-        request: { roots, knownHomes, inputs: analyzerInputs(BUILTIN_ANALYZERS) },
-        analyzers: BUILTIN_ANALYZERS,
-        signal: controller.signal,
-        startedAt,
-        bytesPerFile: DEFAULT_BUDGETS.bytesPerFile,
-        openStore: async (result) => {
-          const opened = await openScanStore({
-            enabled: command.store,
-            dataDir,
-            rootPaths: result.roots,
-          }).catch((error: unknown) => {
-            if (error instanceof StoreUnavailableError) {
-              return {
-                kind: 'disabled' as const,
-                notices: [storeUnavailableMessage(error.reason, dataDir)],
-              };
+      // One store for the whole process: a watch-mode rescan reuses it (and its cache).
+      let shared: ScanStore | null = null;
+      let served = false;
+      let lastService: SessionService | null = null;
+      const openLiveStore = async (result: InventoryResult, fresh: boolean) => {
+        shared ??= await openScanStore({
+          enabled: command.store,
+          dataDir,
+          rootPaths: result.roots,
+        }).catch((error: unknown): ScanStore => {
+          if (error instanceof StoreUnavailableError) {
+            return { kind: 'disabled', notices: [storeUnavailableMessage(error.reason, dataDir)] };
+          }
+          throw error;
+        });
+        const opened = shared;
+        // Open notices (quarantine, backup, disabled) are printed once.
+        shared = { ...opened, notices: [] };
+        return {
+          cache: scanCache(opened, fresh),
+          record: (scan: {
+            record: ReturnType<typeof scanRecord>;
+            graph: ArchitectureGraph;
+            analysis: AnalysisResult;
+          }) => {
+            const runtime = recordDiscovery(opened, {
+              rootPaths: result.roots,
+              scan: result,
+              scanRecord: scan.record,
+              graph: scan.graph,
+              analysis: scan.analysis,
+              keepOpen: served,
+            });
+            const firstRecord = !served;
+            if (runtime.kind === 'ready') {
+              // A rescan keeps the Sandbox session the Studio is editing (on its own base).
+              if (lastService) runtime.service.continueFrom(lastService);
+              lastService = runtime.service;
+              served = true;
+            } else if (!served) shared = { kind: 'disabled', notices: [] };
+            return {
+              // A rescan that could not be recorded keeps serving the sessions that work.
+              sessions: runtime.kind === 'ready' ? runtime.service : lastService,
+              changes: runtime.kind === 'ready' ? runtime.changes : null,
+              notices: firstRecord
+                ? [
+                    ...runtime.notices,
+                    runtime.kind === 'ready'
+                      ? 'Local session store ready (outside the project). List saved sessions with --sessions.'
+                      : 'Local session store disabled for this run.',
+                  ]
+                : runtime.notices,
+            };
+          },
+          abandon: () => {
+            if (!served && opened.kind === 'open') {
+              opened.store.close();
+              shared = null;
             }
-            throw error;
-          });
-          return {
-            cache: scanCache(opened, command.fresh),
-            record: (scan) => {
-              const runtime = recordDiscovery(opened, {
-                rootPaths: result.roots,
-                scan: result,
-                scanRecord: scan.record,
-                graph: scan.graph,
-                analysis: scan.analysis,
-              });
-              return {
-                sessions: runtime.kind === 'ready' ? runtime.service : null,
-                changes: runtime.kind === 'ready' ? runtime.changes : null,
-                notices: [
-                  ...runtime.notices,
-                  runtime.kind === 'ready'
-                    ? 'Local session store ready (outside the project). List saved sessions with --sessions.'
-                    : 'Local session store disabled for this run.',
-                ],
-              };
-            },
-            abandon: () => {
-              if (opened.kind === 'open') opened.store.close();
-              return opened.notices;
-            },
-          };
-        },
-        describeError: (error) => ({
-          terminal:
-            rootErrorMessage(error, rootInputs) ??
-            `Unable to inspect workspace: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          browser: 'The scan failed; see the terminal for details.',
-        }),
-      });
-      if (!closing) {
+            return opened.notices;
+          },
+        };
+      };
+      const scanOnce = (options: { preliminary: boolean; fresh: boolean }) =>
+        runLiveScan(feed, {
+          inventory: filesystemInventory,
+          request: { roots, knownHomes, inputs: analyzerInputs(BUILTIN_ANALYZERS) },
+          analyzers: BUILTIN_ANALYZERS,
+          signal: controller.signal,
+          startedAt: new Date().toISOString(),
+          bytesPerFile: DEFAULT_BUDGETS.bytesPerFile,
+          preliminary: options.preliminary,
+          openStore: (result) => openLiveStore(result, options.fresh),
+          describeError: (error) => ({
+            terminal:
+              rootErrorMessage(error, rootInputs) ??
+              `Unable to inspect workspace: ${error instanceof Error ? error.message : 'Unknown error'}`,
+            browser: 'The scan failed; see the terminal for details.',
+          }),
+        });
+      let closing = false;
+      const report = (outcome: LiveScanOutcome): void => {
+        if (closing) return;
         if (outcome.kind === 'complete') {
           for (const notice of outcome.notices) process.stderr.write(`${notice}\n`);
         } else if (outcome.kind === 'failed') {
           for (const notice of outcome.notices) process.stderr.write(`${notice}\n`);
           process.stderr.write(`${outcome.message}\n`);
         }
-        process.stdout.write('Press Ctrl+C to stop.\n');
+      };
+      const watchMode = command.watch
+        ? createWatchMode({
+            feed,
+            roots: resolvedRoots.map((root) => root.absolute),
+            scan: async (request) => {
+              if (!request.first) process.stderr.write(`Rescanning (${request.reason})…\n`);
+              // `--fresh` applies to the first scan only; Clean rescan asks for it again.
+              const fresh = request.fresh || (request.first && command.fresh);
+              report(await scanOnce({ preliminary: request.first, fresh }));
+            },
+            notify: (message) => process.stderr.write(`${message}\n`),
+          })
+        : null;
+      const assets = await studioAssets();
+      const server = await startStudioServer(feed, {
+        ...(assets ? { webDistPath: assets } : {}),
+        ...(watchMode ? { control: watchMode.control } : {}),
+      });
+      process.stdout.write(`Archwise API listening at ${server.address}\n`);
+      process.stdout.write(`Local session URL: ${server.bootstrapUrl}\n`);
+      if (command.open && assets) openBrowser(server.bootstrapUrl);
+      process.once('SIGINT', () => {
+        closing = true;
+        process.stderr.write(watchMode ? 'Stopped.\n' : 'Scan cancelled.\n');
+        watchMode?.stop();
+        controller.abort();
+        void server.close().finally(() => process.exit(130));
+      });
+      if (watchMode) {
+        await watchMode.start();
+        if (!closing) {
+          process.stdout.write('Watching for changes. Press Ctrl+C to stop.\n');
+        }
+      } else {
+        report(await scanOnce({ preliminary: true, fresh: command.fresh }));
+        if (!closing) process.stdout.write('Press Ctrl+C to stop.\n');
       }
     } else {
       process.once('SIGINT', cancel);

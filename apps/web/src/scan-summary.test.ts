@@ -61,6 +61,23 @@ test('repository lines show counts or that a budget ran out first', () => {
   ]);
 });
 
+test('repository lines name the checked-out branch when known', () => {
+  const [api, web] = summary.repositories;
+  const branched = {
+    ...summary,
+    repositories: [
+      { ...api!, branch: 'main' },
+      { ...web!, branch: null },
+    ],
+  };
+  expect(isScanSummary(branched)).toBe(true);
+  expect(isScanSummary({ ...summary, repositories: [{ ...api!, branch: 7 }] })).toBe(false);
+  expect(repositoryLines(branched)).toEqual([
+    'api (main): 1 manifest, 80 entries',
+    'web: not scanned, a budget ran out first',
+  ]);
+});
+
 test('the skipped line lists reasons in a stable order', () => {
   expect(skippedLine(summary)).toBe('Skipped: ignored-builtin 3, symlink 1');
   expect(skippedLine({ ...summary, skipped: {} })).toBeNull();

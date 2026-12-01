@@ -14,6 +14,7 @@ test('defaults to read-only inspection of current directory', () => {
     store: true,
     resume: null,
     fresh: false,
+    watch: false,
   });
 });
 
@@ -30,6 +31,7 @@ test('accepts a workspace path and graph output', () => {
     store: true,
     resume: null,
     fresh: false,
+    watch: false,
   });
 });
 
@@ -56,6 +58,7 @@ test('prints help and rejects unsupported or contradictory options', () => {
     store: true,
     resume: null,
     fresh: false,
+    watch: false,
   });
 });
 
@@ -153,4 +156,17 @@ test('--fresh works with --serve or --sessions, and is harmless with --no-store'
   expect(alone.stderr).toBe('--fresh requires --serve or --sessions.\n');
   expect(runCli(['--graph', '--fresh']).exitCode).toBe(2);
   expect(runCli(['--help']).stdout).toContain('--fresh');
+});
+
+test('--watch needs --serve and excludes --resume', () => {
+  expect(parseCli(['--serve', '--watch'])).toMatchObject({ serve: true, watch: true });
+  expect(parseCli(['--serve', '--watch', '--no-store'])).toMatchObject({
+    watch: true,
+    store: false,
+  });
+  expect(runCli(['--watch']).stderr).toBe(
+    '--watch requires --serve and cannot be combined with --resume.\n',
+  );
+  expect(runCli(['--serve', '--watch', '--resume', 'latest']).exitCode).toBe(2);
+  expect(runCli(['--help']).stdout).toContain('--watch');
 });

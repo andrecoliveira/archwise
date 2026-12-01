@@ -281,6 +281,7 @@ describe('several repositories', () => {
           listedEntries: 80,
           manifests: 1,
           skipped: { 'ignored-builtin': 3 },
+          branch: null,
         },
         {
           id: webId,
@@ -290,6 +291,7 @@ describe('several repositories', () => {
           listedEntries: 0,
           manifests: 0,
           skipped: {},
+          branch: null,
         },
       ],
     });

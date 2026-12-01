@@ -74,6 +74,14 @@ The server lives in `@archwise/server` (`apps/server`). It depends only on the a
 - The Studio refetches the graph on each newer `graph` event. It picks its opening mode for good only on the complete graph.
 - Sessions and revisions are recorded only for the complete graph.
 
+**Watch mode** (Phase 6b, `--serve --watch`) runs every scan, the first included, through one `RescanScheduler`. A rescan is driven by four parts:
+- **`watchRoots`** in `@archwise/discovery` triggers it.
+- **`StudioFeed.begin()`** starts it: the previous complete graph stays served, and no packages-only graph is published.
+- **The store.** The rescan reuses the process's store and cache. The new `SessionService` continues the Studio's current session.
+- **The status.** `/api/v1/status` and the `watch` event carry `{ state, reason, stale }`.
+
+`POST /api/v1/watch` with `{"paused": boolean}` and `POST /api/v1/rescan` with `{"fresh": boolean}` drive it. Both need the session, a same origin, JSON and a body of at most 1 KiB; a rescan during a scan returns 409. While the Sandbox is open, the Studio holds a new real graph until the user returns to Explore.
+
 Today it serves the view graph (`/api/v1/graph`), the scan summary (`/api/v1/scan`), health, the session routes and evidence excerpts (`/api/v1/evidence/excerpt/<id>`). The served graph's evidence items carry an `excerptId`: an opaque key for an evidence item of the latest scan, held only in server memory. An excerpt is at most 40 lines, masked and never cached. The graph stored in sessions never carries these ids. See [ADR 0008](decisions/0008-excerpts-and-stored-config-values.md) and [Security](security.md#evidence-excerpts).
 
 ### Browser workspace

@@ -136,15 +136,13 @@ The interface has a memory adapter and a SQLite adapter (migration 3, table `ana
 
 - `POST /api/v1/watch` with `{"paused": boolean}`, and `POST /api/v1/rescan` with `{"fresh": boolean}`.
 - Both need the session cookie and a same origin, take a JSON body of at most 1 KiB, and return 204. A rescan during a scan returns 409.
-- While paused, events are counted but trigger nothing. Resuming with pending events starts one rescan.
+- While paused, events trigger nothing; the scheduler only remembers that some arrived. Resuming with missed events starts one rescan.
 
 **The feed.**
 
 - `StudioFeed.begin()` starts a new scan: it clears `progress` and `done`, and keeps the current graph shown.
-- `/api/v1/status` gains:
-  - `watch: { state: 'off' | 'watching' | 'paused' | 'stopped', reason: string | null }`;
-  - `stale: boolean`.
-- A new event, `watch`, carries the watch state.
+- `/api/v1/status` gains `watch: { state: 'off' | 'watching' | 'paused' | 'stopped', reason: string | null, stale: boolean }`.
+- New events: `watch` carries that state, and `begin` marks the start of a rescan.
 
 **Store.**
 
@@ -154,7 +152,7 @@ The interface has a memory adapter and a SQLite adapter (migration 3, table `ana
 
 **Studio.**
 
-- The top bar gets a watch control (Watching, Paused or Stopped) with a pause/resume button and a "Rescan" menu offering a clean rescan.
+- A watch bar above the canvas says Watching, Paused, or why watching stopped. It has a pause/resume button and two buttons, Rescan and Clean rescan (decided during 6b: the top bar is full).
 - While the user is in Sandbox mode, a new graph is announced ("Real graph updated") and not applied until the user returns to Explore.
 
 ## 7. Branches and stale evidence (PR 6b)
@@ -163,11 +161,11 @@ The interface has a memory adapter and a SQLite adapter (migration 3, table `ana
 
 - Discovery reads `<repository>/.git/HEAD` when `.git` is a directory: at most 1 KiB, with no symlinks followed.
 - `ref: refs/heads/<name>` gives the branch. A 40- or 64-character hex id gives `detached at <first 7>`. Anything else, or a `.git` file (a worktree or submodule), gives `null`.
-- `InventoryRepository` gains `branch: string | null`. The view graph and the scan record carry it per repository.
+- `InventoryRepository` gains `branch?: string | null`. The scan summary served at `/api/v1/scan` carries it per repository; the view graph and the stored scan record do not.
 
-**On a branch change.** When a `.git/HEAD` event fires and the branch differs:
+**On a branch change.** When a `.git/HEAD` event fires:
 
-- the feed sets `stale: true` at once and the Studio shows "Branch changed to <name>; evidence may be stale until the rescan completes";
+- the feed sets `stale: true` at once and the Studio shows "The checked-out branch changed; evidence may be stale until the rescan completes";
 - the rescan runs without waiting for the debounce;
 - `stale` clears when it completes.
 
@@ -332,4 +330,11 @@ Docs move with each PR: `architecture.md`, `security.md` (cache contents, new en
 - **`--print-workspace` prints to stdout only.**
 - **The Studio's change marks are a text tag and a line in Scan details,** not a legend and a parent id on the chip (decided during 6a).
 - **Plain scans (`--graph`, `--json`, the summary) still never open the store,** so they never use the cache. Only `--serve` and `--sessions` do.
+- **A `.git/HEAD` event always marks evidence stale and rescans at once,** without comparing branch names first. The rescan itself reads the new branch (decided during 6b: simpler, and a HEAD rewrite is rare).
+- **Every scan in watch mode, the first included, runs through one scheduler,** so the Studio's Rescan never overlaps the initial scan.
+- **A rescan continues the Studio's current session** (`SessionService.continueFrom`), so autosave keeps working across revisions.
+  - A reserved one keeps its ID and the revision it was edited on.
+  - A stored one is resumed, and keeps its base. So after a saved Sandbox, Explore shows that base with the existing "Architecture changed since this session started" notice and its "Start a new session on the current graph" action, until Phase 7 adds rebasing.
+- **`--fresh --watch` reanalyzes everything on the first scan only;** Clean rescan asks for it again.
+- **A rescan that cannot be recorded keeps serving the previous session service.**
 - **Three PRs.**

@@ -29,6 +29,7 @@ import {
   resolvedHomes,
   type ResolvedRoot,
 } from './roots.js';
+import { readGitHead } from './git-head.js';
 
 export const BUILTIN_EXCLUSIONS: ReadonlySet<string> = new Set([
   '.git',
@@ -65,6 +66,8 @@ interface RepositoryState {
   readonly rootId: string;
   readonly path: string;
   readonly nested: boolean;
+  /** Absolute directory, process-local: only for reading `.git/HEAD`. */
+  readonly absolute: string;
   reached: boolean;
   listedEntries: number;
   manifests: number;
@@ -148,7 +151,7 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
   let depthReached = false;
 
   const newRepository = (
-    fields: Pick<RepositoryState, 'id' | 'label' | 'rootId' | 'path' | 'nested'>,
+    fields: Pick<RepositoryState, 'id' | 'label' | 'rootId' | 'path' | 'nested' | 'absolute'>,
   ): RepositoryState => {
     const state: RepositoryState = {
       ...fields,
@@ -299,6 +302,7 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
               rootId: frame.root.id,
               path: childRoot,
               nested: true,
+              absolute: childAbsolute,
             });
             repository.reached = true;
             entered = true;
@@ -443,6 +447,7 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
       rootId: root.id,
       path: '',
       nested: false,
+      absolute: root.absolute,
     });
     if (truncated !== null) continue;
     progress(root.label);
@@ -475,6 +480,11 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
   );
   repositories.forEach((repository, index) => (repository.label = labels[index]!));
 
+  const branches = await Promise.all(
+    repositories.map((repository) => readGitHead(repository.absolute)),
+  );
+  const branchOf = new Map(repositories.map((repository, index) => [repository, branches[index]!]));
+
   const skipped: Partial<Record<SkipReason, SkipSummary>> = {};
   for (const [reason, entry] of [...skips].sort(([a], [b]) => compareCodeUnits(a, b))) {
     skipped[reason] = {
@@ -500,6 +510,7 @@ export async function walkWorkspace(request: InventoryRequest): Promise<Inventor
         listedEntries: state.listedEntries,
         manifests: state.manifests,
         skipped: Object.fromEntries([...state.skipped].sort(([a], [b]) => compareCodeUnits(a, b))),
+        branch: branchOf.get(state) ?? null,
       }))
       .sort(byRootThenPath),
     manifests: manifests.sort(byRootThenPath),

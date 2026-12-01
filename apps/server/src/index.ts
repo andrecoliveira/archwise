@@ -16,6 +16,8 @@ export {
   StudioFeed,
   type ChangeTotals,
   type FeedEvent,
+  type WatchStatus,
+  WATCH_OFF,
   type GraphStage,
   type ScanOutcome,
   type ScanProgress,
@@ -23,6 +25,12 @@ export {
 } from './feed.js';
 export type { ExcerptSource } from './excerpt-source.js';
 export { json } from './http.js';
+export {
+  MAX_CONTROL_BODY_BYTES,
+  handleControlRoute,
+  isControlRoute,
+  type WatchControl,
+} from './control-routes.js';
 export { handleSessionRoute, isSessionRoute } from './session-routes.js';
 
 /** Metadata only: importing this module never opens a listener. */

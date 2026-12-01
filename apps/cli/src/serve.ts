@@ -30,6 +30,11 @@ export interface LiveScanDeps {
   /** Per-file limit for evidence excerpts. */
   readonly bytesPerFile: number;
   /**
+   * Publish the packages graph after the inventory (default). A rescan does not: the Studio
+   * keeps the previous complete graph until the next one is ready.
+   */
+  readonly preliminary?: boolean;
+  /**
    * Opens the store after the inventory, before the analyzers: its cache serves the analysis,
    * and `record` stores the complete graph and returns the sessions to serve.
    */
@@ -90,7 +95,9 @@ export async function runLiveScan(feed: StudioFeed, deps: LiveScanDeps): Promise
     if (outcome.kind === 'cancelled') return cancelled();
     const result = outcome.result;
     const summary = scanSummary(result, deps.startedAt);
-    feed.publish({ graph: buildArchitectureGraph(result), stage: 'packages', scan: summary });
+    if (deps.preliminary !== false) {
+      feed.publish({ graph: buildArchitectureGraph(result), stage: 'packages', scan: summary });
+    }
     const progress = (phase: 'analysis' | 'resolve'): void =>
       feed.report({
         phase,

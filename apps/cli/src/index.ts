@@ -34,6 +34,8 @@ export type CliCommand =
       readonly resume: string | null;
       /** Ignore cached analyzer outputs for this run (`--fresh`); they are still refreshed. */
       readonly fresh: boolean;
+      /** Rescan when files change (`--watch`, with `--serve`). */
+      readonly watch: boolean;
     };
 
 /** Parse arguments without touching the filesystem or executing project code. */
@@ -47,14 +49,15 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
       result: {
         exitCode: 0,
         stdout:
-          'Usage: archwise [--path DIRECTORY | --repo DIRECTORY... | --workspace FILE] [--json | --graph | --sessions | --serve [--no-open] [--no-store | --resume latest|SESSION_ID]] [--fresh] [--help | --version]\n' +
+          'Usage: archwise [--path DIRECTORY | --repo DIRECTORY... | --workspace FILE] [--json | --graph | --sessions | --serve [--no-open] [--watch] [--no-store | --resume latest|SESSION_ID]] [--fresh] [--help | --version]\n' +
           'Read-only architecture discovery: package manifests, workspaces, Docker Compose and Prisma. --graph emits a deterministic evidence-backed graph.\n' +
           '--repo may repeat to compose several repositories into one workspace (--path is an alias).\n' +
           '--workspace reads a reviewed archwise.workspace JSON file that lists the repositories.\n' +
           '--sessions lists saved Sandbox sessions for this project. --serve opens the local Studio and records\n' +
           'the discovered graph in the local store outside the project; --no-store disables the store.\n' +
           '--resume continues the newest (latest) or a specific saved session instead of a fresh one.\n' +
-          'With the store, unchanged analyses reuse cached results; --fresh reanalyzes everything once.\n',
+          'With the store, unchanged analyses reuse cached results; --fresh reanalyzes everything once.\n' +
+          '--watch keeps the Studio current: it rescans when files change or the branch switches.\n',
         stderr: '',
       },
     };
@@ -69,6 +72,7 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
   let store = true;
   let resume: string | null = null;
   let fresh = false;
+  let watch = false;
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (flag === '--path' || flag === '--repo' || flag === '--workspace') {
@@ -95,6 +99,8 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
       store = false;
     } else if (args[i] === '--fresh') {
       fresh = true;
+    } else if (args[i] === '--watch') {
+      watch = true;
     } else if (args[i] === '--resume') {
       const value = args[i + 1];
       if (!value || !(value === 'latest' || /^ses-[0-9a-f]{24}$/.test(value))) {
@@ -148,6 +154,9 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
   if (fresh && !serve && !sessions) {
     return usageError('--fresh requires --serve or --sessions.\n');
   }
+  if (watch && (!serve || resume !== null)) {
+    return usageError('--watch requires --serve and cannot be combined with --resume.\n');
+  }
   if (resume !== null && (!serve || !store)) {
     return {
       kind: 'output',
@@ -171,6 +180,7 @@ export function parseCli(args: readonly string[], version = 'development'): CliC
     store,
     resume,
     fresh,
+    watch,
   };
 }
 

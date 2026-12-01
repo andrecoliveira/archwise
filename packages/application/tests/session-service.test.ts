@@ -232,3 +232,30 @@ test('a scan is recorded against the resolved revision, new or reused', () => {
     revisionId: service.currentRevisionId,
   });
 });
+
+test('a new service continues the previous current session, reserved or stored', () => {
+  const d = deps();
+  const first = open(d, 1);
+  const reserved = first.current();
+  const second = open(d, 2);
+  second.continueFrom(first);
+  expect(second.current()).toEqual(reserved);
+  const third = open(d, 3);
+  third.continueFrom(second);
+  // A reserved session keeps the revision it was edited on, across several rescans.
+  expect(third.saveSandbox(reserved.id, sandboxDoc(1)).ok).toBe(true);
+  const stored = d.store.sessions.get(third.workspaceId, reserved.id)!;
+  expect(stored.baseRevisionId).toBe(first.currentRevisionId);
+  const fourth = open(d, 4);
+  fourth.continueFrom(third);
+  expect(fourth.current()).toEqual({ id: reserved.id, persisted: true });
+  expect(fourth.get(reserved.id).ok && fourth.get(reserved.id)).toMatchObject({
+    value: { baseIsCurrent: false },
+  });
+  fourth.startNew();
+  const fresh = fourth.current();
+  expect(fourth.saveSandbox(fresh.id, sandboxDoc(1)).ok).toBe(true);
+  expect(d.store.sessions.get(fourth.workspaceId, fresh.id)!.baseRevisionId).toBe(
+    fourth.currentRevisionId,
+  );
+});

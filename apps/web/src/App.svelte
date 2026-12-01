@@ -43,11 +43,13 @@
     connectionLine,
     isLiveStatus,
     isPreliminary,
+    isRescanning,
     liveBanner,
     liveLine,
     type LiveStatus,
   } from './live-scan.js';
   import { changesLine, fetchChanges, markedComponents, type GraphChanges } from './changes-client.js';
+  import WatchBar from './WatchBar.svelte';
   import './studio.css';
 
   let graphData = $state<Graph | null>(null);
@@ -77,8 +79,17 @@
   function chooseMode(mode: StudioMode): void {
     studioMode = mode;
     modeTouched = true;
+    // A rescan's graph waited while the Sandbox was open (Phase 6b): show it now.
+    if (mode === 'explore' && pendingGraph !== null) {
+      const number = pendingGraph;
+      pendingGraph = null;
+      void loadLive(number);
+    }
   }
   let loadedNumber = 0;
+  /** A newer complete graph not applied yet because the Sandbox is open. */
+  let pendingGraph = $state<number | null>(null);
+  let completeLoaded = false;
   let stopLive: (() => void) | null = null;
 
   /** Follows `/api/v1/events` when the server offers it; otherwise loads the graph once. */
@@ -95,17 +106,33 @@
       return;
     }
     live = initial;
+    if (initial.graph.stage === 'complete') completeLoaded = true;
     if (initial.graph.stage !== 'scanning') void loadLive(initial.graph.number);
     stopLive = connectLive({
       onGraph: (next) => {
         if (live) live = { ...live, graph: next };
-        if (next.stage !== 'scanning' && next.number > loadedNumber) void loadLive(next.number);
+        if (next.stage === 'scanning' || next.number <= loadedNumber) return;
+        if (next.stage === 'complete') {
+          // Never swap the real graph under someone editing the Sandbox.
+          if (completeLoaded && studioMode === 'sandbox') {
+            pendingGraph = next.number;
+            return;
+          }
+          completeLoaded = true;
+        }
+        void loadLive(next.number);
+      },
+      onBegin: () => {
+        if (live) live = { ...live, progress: null, done: null, rescanning: true };
+      },
+      onWatch: (watch) => {
+        if (live) live = { ...live, watch };
       },
       onProgress: (progress) => {
         if (live) live = { ...live, progress };
       },
       onDone: (done) => {
-        if (live) live = { ...live, done };
+        if (live) live = { ...live, done, rescanning: false };
       },
       onConnection: (state) => (connection = state),
     });
@@ -322,6 +349,8 @@
         graphData = chosen.graph;
         expandedGroups = new Set();
         latestGraph = payload;
+        // Any load fetches the newest graph, so nothing waits any more.
+        pendingGraph = null;
         graphView = initialView(chosen.graph);
         // Only the first complete load picks the mode for good; a preliminary packages graph
         // picks one that the complete graph may still change. Later reloads keep the choice.
@@ -513,6 +542,12 @@
       {/if}
       {#if studioMode === 'explore'}
         <LibraryNote connections={libraryNotes} onShowAll={() => (graphView = 'all')} />
+      {/if}
+      {#if live?.watch && live.watch.state !== 'off'}
+        <WatchBar watch={live.watch} rescanning={isRescanning(live)} />
+      {/if}
+      {#if pendingGraph !== null}
+        <p class="view-notice" role="status">The real graph was updated; it loads when you return to Explore. A saved Sandbox stays on the revision it started from, so the Studio then offers a new session on the current graph.</p>
       {/if}
       {#if connectionLine(connection)}
         <p class="view-notice" role={connection === 'closed' ? 'alert' : 'status'}>{connectionLine(connection)}</p>

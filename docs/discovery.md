@@ -269,7 +269,21 @@ Repository-specific configuration lives in the Archwise application store by def
 
 ## Incremental rescans
 
-File hashes and analyzer versions form the cache key. A watcher batches filesystem events, re-runs only affected analyzers, and creates a new graph revision atomically. Git branch changes or large event bursts trigger a consistency rescan. Users can pause watching, request a clean scan, and inspect why an item changed.
+**Implemented (Phase 6a and 6b).**
+
+- **The cache key.** It is made of the content hashes of an analysis's inputs, the analyzer version, its declared inputs and budget, and a cache format. Only analyses whose inputs changed rerun (see [Architecture](architecture.md#local-persistence)).
+- **`--serve --watch`** keeps the Studio current. One recursive watcher per root triggers rescans and reads no file. It ignores built-in excluded directories (`node_modules`, `dist`, `.git`, and the rest), except a repository's `.git/HEAD`.
+- **Timing.** Events are batched: a rescan starts after 400 ms of quiet, and at most 5 s after the first event. Rescans never overlap.
+- **Consistency scans.** Every rescan walks the roots in full; this is the consistency scan, and the content-keyed cache keeps it cheap.
+- **Branch switches.** A change to `.git/HEAD` rescans at once and marks evidence stale until the rescan completes.
+- **Lost events.** More than 10,000 events in one window, or a watcher error such as `EMFILE` or `ENOSPC`, count as lost events. The watcher restarts once and Archwise rescans. A second failure stops watching, and rescans stay available from the Studio.
+- **In the Studio,** users can pause and resume watching, or request a rescan or a clean rescan that ignores cached results. Each recorded rescan is a child revision that says what changed.
+
+**Branches.** Discovery reads each repository's `.git/HEAD`. It never runs `git`.
+- It reads `HEAD` only when `.git` is a directory, and only when `HEAD` is a regular file under 1 KiB; it never follows a symlink.
+- `ref: refs/heads/<name>` gives the branch, and a commit id gives `detached at <7 characters>`.
+- A worktree or submodule (a `.git` file) reports no branch.
+- **Scan details** in the Studio names each repository's branch.
 
 ## Evidence and confidence
 

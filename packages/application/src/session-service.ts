@@ -104,6 +104,8 @@ export class SessionService {
   readonly currentRevisionId: string;
   readonly #deps: SessionServiceDeps;
   #current: { id: string; persisted: boolean };
+  /** The revision a continued reserved session was started on; null for this one's own. */
+  #reservedBase: string | null = null;
 
   private constructor(deps: SessionServiceDeps, workspaceId: string, revisionId: string) {
     this.#deps = deps;
@@ -162,6 +164,7 @@ export class SessionService {
   /** Reserves a fresh, unpersisted session as current (e.g. "New session" in the Studio). */
   startNew(): { readonly id: string; readonly persisted: boolean } {
     this.#current = { id: this.#deps.ids.next('ses'), persisted: false };
+    this.#reservedBase = null;
     return { ...this.#current };
   }
 
@@ -180,12 +183,30 @@ export class SessionService {
   }
 
   /**
+   * Continues the current session of another service of this workspace (a watch-mode rescan
+   * opens a new service per revision): a stored one is resumed in place; a reserved one keeps
+   * its ID and its base revision, so the Studio's next save lands on the graph it was edited on.
+   */
+  continueFrom(previous: SessionService): void {
+    const current = previous.current();
+    if (current.persisted) {
+      this.resume(current.id);
+    } else {
+      this.#current = { id: current.id, persisted: false };
+      this.#reservedBase = previous.#reservedBase ?? previous.currentRevisionId;
+    }
+  }
+
+  /**
    * Continues a stored session in place. A reserved, never-persisted current ID is discarded:
    * nothing was stored under it, and later saves to it are rejected as not-found.
    */
   resume(id: string): ServiceResult<SessionDetail> {
     const detail = this.get(id);
-    if (detail.ok) this.#current = { id, persisted: true };
+    if (detail.ok) {
+      this.#current = { id, persisted: true };
+      this.#reservedBase = null;
+    }
     return detail;
   }
 
@@ -200,7 +221,7 @@ export class SessionService {
       this.#deps.store.sessions.insert({
         id,
         workspaceId: this.workspaceId,
-        baseRevisionId: this.currentRevisionId,
+        baseRevisionId: this.#reservedBase ?? this.currentRevisionId,
         createdAt: now,
         updatedAt: now,
         label: defaultLabel(inspection.summary.componentCount),

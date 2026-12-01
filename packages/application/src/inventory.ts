@@ -57,6 +57,11 @@ export interface InventoryRepository {
   readonly listedEntries: number;
   readonly manifests: number;
   readonly skipped: Readonly<Partial<Record<SkipReason, number>>>;
+  /**
+   * The checked-out branch (`main`, `detached at 1a2b3c4`) read from `.git/HEAD`; null when not
+   * a Git directory checkout; absent from adapters that do not read it.
+   */
+  readonly branch?: string | null;
 }
 
 export interface InventoryManifest {

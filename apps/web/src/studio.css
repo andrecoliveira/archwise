@@ -1157,6 +1157,21 @@ aside {
 .view-notice {
   margin: 0 16px 8px;
 }
+/* Watch mode (Phase 6b): state, pause or resume, and rescans, in one quiet row. */
+.watch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 16px 8px;
+  color: var(--ink-2);
+}
+.watch-bar[data-state='stopped'] .watch-state {
+  color: var(--ink);
+}
+.watch-refused {
+  color: var(--ink);
+}
 .library-note ul {
   margin: 4px 0 8px;
   padding-left: 20px;
