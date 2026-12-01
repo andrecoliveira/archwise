@@ -222,7 +222,7 @@ const IN_PROCESS = {
 
 /** Scenarios that time the CLI as a user runs it. */
 const CHILD = {
-  async scan(fixture) {
+  async scan(fixture, budget) {
     const started = performance.now();
     const run = spawnSync(
       process.execPath,
@@ -231,15 +231,27 @@ const CHILD = {
     );
     const ms = performance.now() - started;
     if (run.status !== 0) throw new Error(`scan exited ${run.status}: ${run.stderr.slice(0, 500)}`);
-    return { ms, rss: Number(/ARCHWISE_MAXRSS=(\d+)/.exec(run.stderr)?.[1] ?? 0) };
+    const rss = /ARCHWISE_MAXRSS=(\d+)/.exec(run.stderr)?.[1];
+    // A memory budget that measured nothing must not pass.
+    if (rss === undefined && budget.rssMiB)
+      throw new Error('scan: the memory probe reported nothing');
+    return { ms, rss: Number(rss ?? 0) };
   },
-  async startup(fixture) {
+  async startup(fixture, budget) {
     const started = performance.now();
+    // stderr is not read, so it must not be piped: a full pipe would block the child.
     const child = spawn(
       process.execPath,
       [CLI, '--path', fixture, '--serve', '--no-open', '--no-store'],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      { stdio: ['ignore', 'pipe', 'ignore'] },
     );
+    // Never hang a CI job: give up at 4× the budget.
+    const deadline = started + budget.ms * 4;
+    const timeLeft = () => {
+      if (performance.now() > deadline) {
+        throw new Error(`startup: no complete graph within ${budget.ms * 4} ms`);
+      }
+    };
     try {
       const url = await new Promise((resolve, reject) => {
         let out = '';
@@ -249,6 +261,10 @@ const CHILD = {
           if (match) resolve(match[1]);
         });
         child.once('exit', (code) => reject(new Error(`serve exited ${code}`)));
+        setTimeout(
+          () => reject(new Error('startup: no session URL in time')),
+          budget.ms * 4,
+        ).unref();
       });
       const bootstrap = await fetch(url, { redirect: 'manual' });
       const cookie = bootstrap.headers.get('set-cookie').split(';')[0];
@@ -258,6 +274,7 @@ const CHILD = {
           await fetch(`${origin}/api/v1/status`, { headers: { cookie } })
         ).json();
         if (status.graph.stage === 'complete') break;
+        timeLeft();
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
       return { ms: performance.now() - started, rss: 0 };
@@ -289,7 +306,7 @@ try {
     if (only && name !== only) continue;
     let result;
     if (CHILD[name]) {
-      result = await CHILD[name](fixture);
+      result = await CHILD[name](fixture, budget);
     } else {
       const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--run', name], {
         encoding: 'utf8',

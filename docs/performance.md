@@ -1,6 +1,6 @@
 # Performance and reliability budgets
 
-Archwise measures before it optimizes. These budgets are checked on every CI run (Phase 10b).
+Archwise measures before it optimizes. The budgets below run on every CI run (Phase 10b). The Studio's large-graph budget runs in the browser smoke workflow, which runs when the Studio, the server or the smoke changes.
 
 ## Budgets
 
@@ -10,16 +10,16 @@ Archwise measures before it optimizes. These budgets are checked on every CI run
 - Dockerfiles;
 - a Prisma schema.
 
-Each scenario runs in its own process and reports its time and peak memory. The budgets live in `scripts/budgets.json`. In CI (`--ci`), a scenario fails only beyond **2× its budget**, so shared runners do not flake.
+Each scenario runs in its own process and reports its time and peak memory. The budgets live in `scripts/budgets.json`, set at about 3 to 5 times the local measurements. In CI (`--ci`), a scenario fails only beyond **2× its budget**, so shared runners do not flake. The startup scenario gives up at 4× its budget, so a CI job never hangs, and a scan whose memory probe reports nothing fails.
 
 | Scenario | What it measures | Budget | Measured (2026 laptop) |
 |---|---|---|---|
-| `startup` | `archwise --serve` from launch to a complete first graph served at `/api/v1/status` | 5 s | 1.1 s |
-| `scan` | `archwise --graph` on the workspace: inventory, every analyzer and the revision | 5 s, 512 MiB peak | 1.1 s, 232 MiB |
-| `store` | Open the SQLite store and save 50 Sandboxes | 1 s | 14 ms |
-| `diff` | Compare two 1,500-component graphs | 200 ms | 8 ms |
-| `replay` | Replay a 2,000-operation Sandbox log (the maximum) | 300 ms | 36 ms |
-| `simulate` | One scenario-model run of 100 components, with sensitivity | 500 ms | 71 ms |
+| `startup` | `archwise --serve` from launch to a complete first graph served at `/api/v1/status` | 4 s | 1.2 s |
+| `scan` | `archwise --graph` on the workspace: inventory, every analyzer and the revision | 4 s, 512 MiB peak | 1.1 s, 232 MiB |
+| `store` | Open the SQLite store and save 50 Sandboxes | 100 ms | 9 ms |
+| `diff` | Compare two 1,500-component graphs | 50 ms | 8 ms |
+| `replay` | Replay a 2,000-operation Sandbox log (the maximum) | 150 ms | 35 ms |
+| `simulate` | One scenario-model run of 100 components, with sensitivity | 300 ms | 70 ms |
 
 The Studio's own budget for large graphs is checked by the browser smoke: 1,500 libraries and 4,000 dependencies, the first view under 5 s and a selection under 500 ms. See [Architecture](architecture.md) (Large graphs).
 
@@ -27,17 +27,17 @@ To change a budget, change `scripts/budgets.json` in a pull request that says wh
 
 ## Reliability
 
-Each failure keeps the user's data and says what to do.
+Each failure keeps the user's data and says what to do. **Tested** rows are backed by a test. **By design** rows rest on how the component works, with no test of their own.
 
 | Failure | Behaviour | Evidence |
 |---|---|---|
-| The store cannot write (a full disk, a lock held past the busy timeout, a failing device) | The API answers `503 {"error":"store-unavailable"}`, never a 500, and the last good save stays intact. The Studio says "Not saved — the local store could not write (is the disk full?). Your changes stay here; retrying on next change." and saves on the next change. | `apps/cli/tests/reliability.test.ts`, `apps/web/src/autosave.test.ts` |
-| A corrupt database | It is moved aside with its WAL and shared-memory files, nothing deleted, and a fresh store starts | `packages/storage/tests/sqlite-store.test.ts` |
-| An interrupted or failing migration | It rolls back and leaves the file unchanged. A backup is written before any migration. | The same file |
-| A store from a newer Archwise | It is refused untouched. The Studio runs without persistence and says so. | The same file |
-| A locked database, or concurrent processes | WAL mode with a busy timeout. Parallel first opens and interleaved writes succeed. | The same file |
-| A corrupt analysis-cache row | It reads as a miss, and the analysis runs again | `packages/storage/tests/analysis-cache.test.ts` |
-| A port collision | It cannot happen: the server binds a free loopback port chosen by the system | `local-server.ts` |
-| A stale process holding the store | It is just another WAL reader or writer; a second Archwise process works alongside it | The concurrency tests above |
-| A crash during an autosave | SQLite commits each save in one transaction, so the previous save survives. The browser still holds the change and saves it on the next one. | The atomicity of SQLite transactions, plus the autosave tests |
-| A data directory that is a file, or unwritable | Reported as `unwritable`. The Studio runs without persistence. | `packages/storage/tests/sqlite-store.test.ts` |
+| The store cannot write (a full disk, a lock held past the busy timeout, a failing device) | **Tested.**<ul><li>A SQLite failure (`ERR_SQLITE_ERROR`) on a session or attestation route answers `503 {"error":"store-unavailable"}`, with one terminal line naming the SQLite code and no path.</li><li>A programming error is still a 500.</li><li>The Studio says "Not saved — the local store could not write (is the disk full, or another program holding it?). Your changes stay here; retrying on next change." and saves on the next change.</li></ul> | `apps/cli/tests/reliability.test.ts` (an injected failing store: the last good save stays readable and saving resumes), `apps/web/src/autosave.test.ts` |
+| A corrupt database | **Tested.** It is moved aside with its WAL and shared-memory files, nothing deleted, and a fresh store starts | `packages/storage/tests/lifecycle.test.ts` |
+| An interrupted or failing migration | **Tested.** It rolls back and leaves the file unchanged. A backup is written before any migration. | The same file |
+| A store from a newer Archwise | **Tested** (the refusal). It is refused untouched. The CLI then runs without persistence, says so in the terminal, and the Studio's save chip reads "not saved". | The same file |
+| Concurrent processes | **Tested.** WAL mode with a busy timeout. Parallel first opens and interleaved writes succeed. | The same file |
+| A corrupt analysis-cache row | **Tested.** It reads as a miss, and the analysis runs again | `packages/storage/tests/analysis-cache.test.ts` |
+| A port collision | **By design.** It cannot happen: the server binds a free loopback port chosen by the system (port 0). | `local-server.ts` |
+| A stale process holding the store | **By design.** It is just another WAL reader or writer, so a second Archwise process works alongside it. A lock held past the busy timeout is the 503 row above. | The concurrency tests above |
+| A crash during an autosave | **By design.** SQLite commits each save in one transaction, so the previous save survives. The browser still holds the change and saves it on the next one. | The atomicity of SQLite transactions; the autosave tests |
+| A data directory that is a file, or unwritable | **Tested.** Reported as `unwritable`. The Studio runs without persistence. | `packages/storage/tests/lifecycle.test.ts` |

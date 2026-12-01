@@ -77,10 +77,21 @@ function equalSecret(value: string | undefined, secret: string): boolean {
 export async function storeGuarded(res: ServerResponse, run: () => Promise<void>): Promise<void> {
   try {
     await run();
-  } catch {
+  } catch (error) {
+    // Only the store's own failures; a programming error still surfaces as a 500.
+    if (!isStoreError(error)) throw error;
+    const code = (error as { errcode?: unknown }).errcode;
+    process.stderr.write(
+      `Local store write failed (SQLite code ${typeof code === 'number' ? code : 'unknown'}).\n`,
+    );
     if (!res.headersSent) json(res, 503, { error: 'store-unavailable' });
     else res.end();
   }
+}
+
+/** node:sqlite reports every database failure (full, busy, locked, I/O) with this code. */
+function isStoreError(error: unknown): boolean {
+  return error instanceof Error && (error as { code?: unknown }).code === 'ERR_SQLITE_ERROR';
 }
 
 function securityHeaders(res: ServerResponse): void {

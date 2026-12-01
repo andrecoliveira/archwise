@@ -31,7 +31,7 @@ const FAILED: AutosaveStatus = { state: 'unsaved', message: 'Not saved — retry
 const STORE_FAILED: AutosaveStatus = {
   state: 'unsaved',
   message:
-    'Not saved — the local store could not write (is the disk full?). Your changes stay here; retrying on next change.',
+    'Not saved — the local store could not write (is the disk full, or another program holding it?). Your changes stay here; retrying on next change.',
 };
 const CONFLICT: AutosaveStatus = {
   state: 'unsaved',
