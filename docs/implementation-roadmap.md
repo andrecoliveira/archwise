@@ -34,9 +34,9 @@ Finalization does not mean development stops. It establishes a reliable open-sou
 
 ## Current state
 
-Snapshot as of 2026-12-01, after PRs #5 to #42: Phases 0 to 10 (Phase 10 with open owner actions) and the three Studio redesign PRs. Issues and milestones remain the live tracker.
+Snapshot as of 2026-12-01, after PRs #5 to #44 (including the three Studio redesign PRs): every phase's repository work is done, and 1.0.0 waits on the owner actions in Phase 11. Issues and milestones remain the live tracker.
 
-**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 completed with incremental rescans, watch mode and relations across repositories with user attestations (PRs #27–#29). Phase 7 is in progress ([spec](superpowers/specs/2026-11-30-sandbox-operations-design.md)). PR 7a made the Sandbox an operation log in `@archwise/domain`, with undo, redo, checkpoints, discard and duplicate. PR 7b added proposal states: discovered components and relations marked removed or renamed in the Sandbox, notes, and a legend. PR 7c added the structural comparison and the revision timeline. Phase 7 completed with PR 7d: rebase with explicit conflict resolution, checksummed exports and the canvas band (PRs #30–#34). Phase 8 is in progress ([spec](superpowers/specs/2026-12-01-deterministic-simulator-design.md)). PR 8a added `@archwise/simulator`: validated scenarios with provenance, the seeded engine, its envelope and the templates. Phase 8 completed with PR 8b, the Studio's scenario model (PRs #35–#36). Phase 9 is in progress ([spec](superpowers/specs/2026-12-01-interviewer-and-ai-design.md)). PR 9a added `@archwise/interviewer` and the Sandbox's offline interview practice: question packs, a hint ladder, questions that cite the user's work, and a review scored from evidence. PR 9b added `@archwise/ai` (provider-neutral contracts), the server's preview-and-consent AI routes, and the Sandbox's AI assistant with proposals that apply only on Accept. Phase 9 completed with PR 9c: the local OpenAI-compatible and remote Claude adapters, configuration from the environment, `--no-ai`, and the synthetic evaluation suite (PRs #37–#39). Phase 10 completed its automated gates with PRs #40–#42 ([spec](superpowers/specs/2026-12-01-product-hardening-design.md)): the threat-model review and fuzzing, performance budgets and reliability, accessibility, and the compatibility freeze; its owner actions are listed in the phase. Phase 11 (packaging and 1.0) is next.
+**Studio redesign (interlude before Phase 4 PR 2), done.** PR 3 added the comprehension rules: reason codes read as sentences with their file and line, a fixed inspector (text-only header, confidence band, Details, Relations and Evidence tabs), summary lines that state only claims, relation wording from the relation kind, indirect relations that keep their chain of steps, labelled counters that filter, external-system categories (Stripe as a payments terminal), stored and masked Compose properties, and bounded, masked evidence excerpts ([ADR 0008](decisions/0008-excerpts-and-stored-config-values.md)). PR 2 had added the isometric pieces with a pieces/cards toggle, focus and travelling relation dots, the canvas keyboard, and reduced-motion support. PR 1 had added design tokens with dark and light themes, the bundled font, the three-column layout with a top bar, Explore and Sandbox tabs, the revision chip, Scan notes and flat component cards. See the [spec](superpowers/specs/2026-11-23-studio-redesign-design.md). Phase 4 then completed with source analysis (PRs 2a and 2b), deployments (PR 3a) and the precision review that closed its exit gate (PR 3b). Phase 5 completed with the server package, live scans, and large graphs with accessibility checks (PRs #24–#26). Phase 6 completed with incremental rescans, watch mode and relations across repositories with user attestations (PRs #27–#29). Phase 7 ([spec](superpowers/specs/2026-11-30-sandbox-operations-design.md)). PR 7a made the Sandbox an operation log in `@archwise/domain`, with undo, redo, checkpoints, discard and duplicate. PR 7b added proposal states: discovered components and relations marked removed or renamed in the Sandbox, notes, and a legend. PR 7c added the structural comparison and the revision timeline. Phase 7 completed with PR 7d: rebase with explicit conflict resolution, checksummed exports and the canvas band (PRs #30–#34). Phase 8 ([spec](superpowers/specs/2026-12-01-deterministic-simulator-design.md)). PR 8a added `@archwise/simulator`: validated scenarios with provenance, the seeded engine, its envelope and the templates. Phase 8 completed with PR 8b, the Studio's scenario model (PRs #35–#36). Phase 9 ([spec](superpowers/specs/2026-12-01-interviewer-and-ai-design.md)). PR 9a added `@archwise/interviewer` and the Sandbox's offline interview practice: question packs, a hint ladder, questions that cite the user's work, and a review scored from evidence. PR 9b added `@archwise/ai` (provider-neutral contracts), the server's preview-and-consent AI routes, and the Sandbox's AI assistant with proposals that apply only on Accept. Phase 9 completed with PR 9c: the local OpenAI-compatible and remote Claude adapters, configuration from the environment, `--no-ai`, and the synthetic evaluation suite (PRs #37–#39). Phase 10 completed its automated gates with PRs #40–#42 ([spec](superpowers/specs/2026-12-01-product-hardening-design.md)): the threat-model review and fuzzing, performance budgets and reliability, accessibility, and the compatibility freeze; its owner actions are listed in the phase. Phase 11 completed its repository work with PRs #43–#44: the package, the signed release pipeline, and the guides and governance. 1.0.0 waits on the owner actions listed there.
 
 | Phase | State on `main` | What is missing for the exit gate |
 |---|---|---|
@@ -51,7 +51,7 @@ Snapshot as of 2026-12-01, after PRs #5 to #42: Phases 0 to 10 (Phase 10 with op
 | 8 | Complete (2026-12-01) | — |
 | 9 | Complete (2026-12-01) | — |
 | 10 | Complete for automated gates (2026-12-01) | Owner actions: assistive-technology and browser passes, desktop launch, onboarding rehearsal |
-| 11 | In progress: package, release smoke and signed release workflow (11a) | Guides and governance (11b); owner actions (accounts, public repository, the first release, the announcement) |
+| 11 | Repository work complete (2026-12-01) | Owner actions: the npm publisher, the GitHub environment, the Phase 10 passes, the live AI demonstration, the 1.0.0 release and the announcement |
 
 Alpha slices were delivered ahead of the phase order. Their placement in apps is accepted debt ([ADR 0005](decisions/0005-svelte-flow-browser-workspace.md)). Each later phase must move that logic behind package contracts.
 
@@ -629,11 +629,55 @@ Turn the complete feature set into a dependable release candidate across platfor
 
 ## Phase 11 — Packaging, community launch, and 1.0
 
-Status: in progress ([spec](superpowers/specs/2026-12-01-packaging-and-1-0-design.md)). PR 11a delivered:
-- the `archwise` npm package: the bundled CLI, the Studio and its licences;
-- the clean-install release smoke on all three systems in CI, with the licence gate;
-- the signed release workflow: SBOM, Sigstore provenance, npm trusted publishing and a GitHub Release;
+Status: everything the repository can do is done (2026-12-01, PRs #43–#44; [spec](superpowers/specs/2026-12-01-packaging-and-1-0-design.md)). **1.0.0 waits on the owner's actions below.**
+
+PR 11a delivered:
+- the `archwise` npm package: the bundled CLI, the Studio and its third-party notices;
+- the clean-install release smoke on all three systems in CI, with the licence gates;
+- the signed release workflow: SBOM, Sigstore provenance, npm trusted publishing, and a GitHub Release published only after the smoke passes on the exact tarball;
 - [Releasing](releasing.md).
+
+PR 11b delivered:
+- the [user guide](user-guide.md), [troubleshooting](troubleshooting.md) and [migrating to 1.0](migrating-to-1.0.md);
+- [writing an analyzer](analyzer-authoring.md) and the [contributor quick start](development/quick-start.md);
+- [governance](../GOVERNANCE.md): triage, release cadence, support windows, maintainer rotation and channels;
+- [after 1.0](roadmap-after-1.0.md), labelled as ideas, not commitments;
+- the README brought up to date.
+
+The supported-runtime matrix is in [platforms](platforms.md).
+
+**Definition of finalization: evidence (2026-12-01).**
+
+| Criterion | Evidence |
+|---|---|
+| Install and run on supported Linux, macOS and Windows | CI matrix (three systems, Node 24 and 26) with the release smoke: install from the tarball, scan, serve, save, uninstall |
+| `cwd` or a multi-repository workspace gives an evidence-backed graph | Discovery and analyzer tests, the precision review (Phase 4), the two-repository browser smoke |
+| The graph opens in the local Svelte Flow workspace | Browser smoke; the release smoke serves the Studio from the package |
+| Never executes analyzed code; never modifies analyzed repositories | The analyzer boundary rule (no Node built-ins), the session integration test that snapshots the analyzed tree, the threat model |
+| Revisions, Sandbox operations, comparisons, simulations and exports work offline | The browser smoke denies every off-machine request during the interview, and checks there are no remote requests overall |
+| Offline interview packs; AI only with configuration and consent | Phase 9 exit gate: the interviewer tests, the AI route tests (no request without consent), the evaluation suite |
+| Security, compatibility, accessibility, performance, packaging, contribution and release gates pass | Phase 10 exit gate; the release smoke and licence gates (11a). Owner actions are listed below. |
+| A documented compatibility policy | [Compatibility](compatibility.md) |
+| Contributors can understand, test, extend and release from the docs | The quick start, testing, writing an analyzer, releasing, governance |
+| OSI licence and community and security policies | `LICENSE` (Apache-2.0), `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `GOVERNANCE.md` |
+
+**Final gate.**
+
+| Final gate | Status |
+|---|---|
+| Finalization criteria have fresh verification evidence | The table above. CI and the browser smoke run on every pull request and on `main`. |
+| Release artifacts resolve to the tagged source and pass checksum and signature validation | Built into `release.yml`, with the commands in [releasing](releasing.md). **Owner action:** the first release run. |
+| The offline and provider-consent workflows are independently demonstrated | Automated: the browser smoke and the AI route and evaluation tests. **Owner action:** a demonstration with a real provider. |
+| `main`, the tag, packages, docs and changelog agree | The tag and version check in `release.yml`, and the fixed Changesets group. **Owner action:** a `major` changeset and the version PR for 1.0.0. |
+| A rollback or advisory process exists before the announcement | [Releasing](releasing.md) (rollback and advisories) and [governance](../GOVERNANCE.md) (security) |
+
+**Owner actions before 1.0.0:**
+1. **npm.** Trusted publishing for `archwise`; a placeholder first, if npm needs the package to exist.
+2. **GitHub.** The `release` environment with the owner as reviewer; allow Actions to create releases; confirm private vulnerability reporting; optionally, enable Discussions.
+3. **Phase 10.** The assistive-technology and browser passes, desktop launch on Linux and Windows, macOS folder permissions, the proxy check and the onboarding rehearsal.
+4. **A live AI demonstration** with a real provider.
+5. **Release.** A `major` changeset; `pnpm changeset version`, merged; tag `v1.0.0`; approve; then verify the download.
+6. **The announcement.**
 
 ### Goal
 

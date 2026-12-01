@@ -1,5 +1,8 @@
 name: Browser Studio Smoke
 on:
+  # Also on main, so the roadmap's browser evidence is fresh on the branch that releases.
+  push:
+    branches: [main]
   pull_request:
     paths:
       - 'apps/web/**'
