@@ -35,6 +35,26 @@ MVP scenarios:
 
 The engine rejects impossible values, reports missing inputs, and distinguishes `unknown` from zero. It warns when a graph lacks the detail required for a model. Property tests cover monotonic expectations (for example, increasing service time cannot improve latency with all else equal), while golden fixtures stabilize known scenarios.
 
+## Implementation status (Phase 8)
+
+`@archwise/simulator` implements this design: the validated `archwise-scenario` v1, the `archwise-sim-2` envelope and the seven templates above. The Studio's scenario model uses it. Each result carries:
+
+- the model version and the seed;
+- an input digest;
+- the formulas and the assumptions;
+- the missing inputs;
+- the warnings;
+- the three strongest sensitivity drivers;
+- the weakest provenance of the inputs behind it.
+
+Property tests and a 3,000-scenario fuzz enforce conservation (served plus dropped equals arrivals) and monotonicity:
+- more latency never lowers a percentile;
+- more capacity never lowers the load served;
+- more replicas never lower availability;
+- more retries never lower load.
+
+Not yet modeled: payload size, read/write mix, concurrency limits, percentile ranges per component, and regional topology beyond a region label per component.
+
 ## AI boundary
 
 AI may explain results, ask for missing assumptions, or suggest scenarios. It does not calculate canonical metrics. Explanations cite the deterministic result and scenario inputs; model output is labeled interpretation.

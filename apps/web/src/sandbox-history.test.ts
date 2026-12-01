@@ -276,3 +276,20 @@ test('an export whose checksum was removed is refused', async () => {
   delete stripped.checksum;
   await expect(verifySandboxText(JSON.stringify(stripped))).rejects.toThrow(/lost its checksum/);
 });
+
+test('simulation settings are saved with the history and read back defensively', () => {
+  const history = {
+    ...step(emptyHistory(SIG), ['Api']),
+    simulation: {
+      seed: 5,
+      retry: {
+        attempts: { value: 2, provenance: 'assumed' as const },
+        failureRate: { value: 0.1, provenance: 'measured' as const },
+      },
+      components: {},
+      provenance: { incomingRps: 'measured' as const },
+    },
+  };
+  const parsed = parseSandboxText(serializeHistory(history), SIG, base);
+  expect(parsed.simulation).toEqual(history.simulation);
+});

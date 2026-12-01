@@ -170,4 +170,7 @@ Every input carries its **provenance**: `measured`, `estimated`, `assumed` or `u
 - **v1 snapshots stay readable** with the v1 model, labelled.
 - **Sensitivity uses the analytic median latency,** not the sampled p95, so that 800 perturbations stay fast (decided during 8a).
 - **A queue's drain time is the seconds to drain a one-minute burst at the spare drain rate,** and null when there is no spare.
+- **The A/B snapshots and the canvas colours keep the v1 capacity model,** labelled in the docs. The scenario model compares the Sandbox with a template, side by side (decided during 8b, to keep A/B files compatible).
+- **The simulator-only inputs and every input's provenance are saved with the Sandbox, outside its history,** like the A/B snapshots: undo does not change them.
+- **The scenario model sits inside the Simulation panel,** collapsed, so the canvas keeps its space.
 - **Two PRs:** 8a (the engine and templates) and 8b (the Studio).

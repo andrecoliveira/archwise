@@ -1,14 +1,17 @@
 <script lang="ts">
   import type { Edge, Node } from '@xyflow/svelte';
+  import type { Snippet } from 'svelte';
   import type { SimulationDraft } from './sandbox-persistence.js';
   import { canScaleComponent, modeledCapacityRps } from './replica-model.js';
   import { simulateSandbox, type SimulatedKind, type SimulationReport } from './simulation.js';
   import { captureScenario, compareScenarios, type ScenarioSnapshot } from './scenario-comparison.js';
 
-  let { proposedNodes, proposedEdges, draft = $bindable() }: {
+  let { proposedNodes, proposedEdges, draft = $bindable(), children }: {
     proposedNodes: readonly Node[];
     proposedEdges: readonly Edge[];
     draft: SimulationDraft;
+    /** The scenario model (Phase 8b), shown inside this panel. */
+    children?: Snippet;
   } = $props();
 
   let snapshotError = $state<string | null>(null);
@@ -259,4 +262,5 @@
       </div>
     {/if}
   {/if}
+  {@render children?.()}
 </details>

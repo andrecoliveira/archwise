@@ -317,6 +317,21 @@ try {
   await simulation.getByRole('button', { name: 'Save current as B' }).click();
   await simulation.getByText('A → B: +75.0 completed requests/second').waitFor();
 
+  // Phase 8b: the scenario model runs the same Sandbox with provenance-labelled results; a
+  // template adds its own column and warnings, and nothing claims to be measured.
+  await page.getByText('Scenario model: latency, availability, retries, queues and cost').click();
+  const workbench = page.getByRole('region', { name: 'Scenario model' });
+  await workbench.getByRole('table', { name: 'Results (estimates)' }).waitFor();
+  assert.ok(
+    (await workbench.getByText('estimated from defaults').count()) > 0,
+    'Results built on defaults say so',
+  );
+  await workbench.getByLabel('Template').selectOption('growth-10x');
+  await workbench.getByRole('columnheader', { name: '10× traffic growth' }).waitFor();
+  await workbench.getByRole('list', { name: 'Warnings for 10× traffic growth' }).waitFor();
+  await workbench.getByLabel('Template').selectOption('baseline');
+  await page.getByText('Scenario model: latency, availability, retries, queues and cost').click();
+
   // The Sandbox autosaves to the local session store; read it back through the API. Since
   // Phase 7a it is an operation log: the smoke replays it (domain build) to the state shown.
   const { replay } = await import(
@@ -1495,7 +1510,7 @@ try {
 
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');
   console.log(
-    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal, notes and comparison, the proposal band and a rebase, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
+    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal, notes and comparison, the proposal band and a rebase, the scenario model with a template, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
   );
 } finally {
   await browser?.close();

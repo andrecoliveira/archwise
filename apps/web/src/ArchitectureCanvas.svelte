@@ -8,6 +8,8 @@
   import { getCanvasFeedback } from './canvas-feedback.js';
   import { findCatalogComponent } from './component-catalog.js';
   import SimulationPanel from './SimulationPanel.svelte';
+  import ScenarioWorkbench from './ScenarioWorkbench.svelte';
+  import { DEFAULT_SETTINGS, pruneSettings, type SimulationSettings } from './scenario-adapter.js';
   import ArchitectureNode from './ArchitectureNode.svelte';
   import DiscoveredNode from './DiscoveredNode.svelte';
   import IsoNode from './IsoNode.svelte';
@@ -176,6 +178,15 @@
   let noteKind = $state<AnnotationKind>('question');
   let noteText = $state('');
   let noteOnSelection = $state(true);
+
+  /** The Sandbox as the simulator sees it (Phase 8b). */
+  const currentDocument = $derived(createDocument());
+  /** Simulation-only inputs and provenance: saved with the Sandbox, outside its history. */
+  let scenarioOpen = $state(false);
+  function updateSimulationSettings(next: SimulationSettings): void {
+    history = { ...history, simulation: pruneSettings(next, new Set(proposedNodes.map((node) => node.id))) };
+    onDocumentChange(serializeHistory(history));
+  }
 
   /** Applies operations the user chose (mark removed, rename, annotate) as one history step. */
   function propose(operations: SandboxOperation[]): boolean {
@@ -497,7 +508,12 @@
         if (outcome.compacted) {
           persistenceStatus = 'The Sandbox history was long, so its older steps were merged into one.';
         }
-        const next = outcome.history;
+        // Settings of removed components go too, so a reused id never inherits them.
+        const ids = new Set(doc.nodes.map((node) => node.id));
+        const next =
+          outcome.history.simulation === undefined
+            ? outcome.history
+            : { ...outcome.history, simulation: pruneSettings(outcome.history.simulation, ids) };
         const scenarios = { savedA: doc.draft.savedA, savedB: doc.draft.savedB };
         history =
           next.scenarios.savedA === scenarios.savedA && next.scenarios.savedB === scenarios.savedB
@@ -1089,5 +1105,14 @@
 </div>
 <!-- Keep the simulation mounted when exploring, preserving A/B snapshots. -->
 <div hidden={mode !== 'sandbox'} class="simulation-drawer">
-  <SimulationPanel {proposedNodes} {proposedEdges} bind:draft />
+  <SimulationPanel {proposedNodes} {proposedEdges} bind:draft>
+    <details class="scenario-details" bind:open={scenarioOpen}>
+      <summary>Scenario model: latency, availability, retries, queues and cost</summary>
+      <!-- Mounted only while open: the model runs on every Sandbox change. -->
+      {#if scenarioOpen}
+        <ScenarioWorkbench document={currentDocument} settings={history.simulation ?? DEFAULT_SETTINGS}
+          onSettings={updateSimulationSettings} />
+      {/if}
+    </details>
+  </SimulationPanel>
 </div>

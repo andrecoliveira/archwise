@@ -1960,3 +1960,36 @@ aside {
   font-size: 12px;
   pointer-events: none;
 }
+
+/* Phase 8b: the scenario model. Each result names its basis in words; never colour alone. */
+.scenario-workbench {
+  margin: 12px 0;
+}
+.scenario-controls,
+.scenario-component {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.scenario-results {
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+.scenario-results th,
+.scenario-results td {
+  padding: 2px 8px;
+  text-align: left;
+}
+.basis {
+  font-size: 11px;
+  border: 1px solid var(--ink-2);
+  border-radius: 6px;
+  padding: 0 6px;
+}
+.basis-unknown {
+  border-style: dashed;
+}
+.scenario-footer {
+  color: var(--ink-2);
+}
