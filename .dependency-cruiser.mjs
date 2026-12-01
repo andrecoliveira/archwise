@@ -68,6 +68,13 @@ export default {
       to: { pathNot: '^packages/simulator/src/' },
     },
     {
+      // AI contracts are provider-neutral: they may use the domain, nothing else.
+      name: 'ai-contracts-core-only',
+      severity: 'error',
+      from: { path: '^packages/ai/src/' },
+      to: { pathNot: '^packages/(ai|domain)/' },
+    },
+    {
       // The interviewer is pure rules over a summary of the work: no AI, network or app code.
       name: 'interviewer-inward-only',
       severity: 'error',
@@ -76,10 +83,11 @@ export default {
     },
     {
       name: 'server-inward-only',
-      comment: 'The loopback server depends only on contracts; files are read by its caller.',
+      comment:
+        'The loopback server depends only on contracts (AI contracts included); files are read by its caller.',
       severity: 'error',
       from: { path: '^apps/server/src/' },
-      to: { path: '^(apps/(?!server/)|packages/(?!application/|domain/|schemas/))' },
+      to: { path: '^(apps/(?!server/)|packages/(?!application/|domain/|schemas/|ai/))' },
     },
     {
       name: 'schemas-inward-only',

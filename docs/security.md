@@ -78,11 +78,34 @@ Pattern matching is defense in depth. It does not prove that text is free of sen
 
 ## Secret handling
 
-Archwise inventories the existence of sensitive configuration only when useful; it does not read `.env` values, private keys, credential directories, or known secret files by default. Provider keys live in the OS credential store where supported. Diagnostic bundles require preview and explicit export, with a second redaction pass.
+Archwise inventories the existence of sensitive configuration only when useful; it does not read `.env` values, private keys, credential directories, or known secret files by default. Provider credentials come from the process environment only (Phase 9); the OS credential store is deferred. The browser never receives a credential. Diagnostic bundles require preview and explicit export, with a second redaction pass.
 
 ## Remote providers
 
 Remote transmission is deny-by-default. Enabling a provider does not enable source sharing. Each provider adapter documents endpoint, retention assumptions, supported data controls, and exact data categories sent. Enterprise proxies and local endpoints are configuration choices, not separate core behavior.
+
+Implemented (Phase 9b): `/api/v1/ai/*` on the loopback server, behind the session capability, a same `Origin`, JSON and a 64 KiB body limit.
+- **Nothing is sent before all four checks pass.** `ask` refuses unless:
+  - a provider is configured;
+  - AI is not disabled (`disable`, or `--no-ai`);
+  - the request names a preview made in the last 10 minutes;
+  - this process holds the user's consent for that provider and every data category in the preview.
+
+  Consent lives in memory and is never persisted.
+- **Context.** The context is plain lines in five categories:
+  - discovered names and kinds;
+  - the Sandbox and its notes;
+  - scenario results;
+  - the interview;
+  - workspace-relative evidence paths.
+
+  Each line passes `redactSensitiveText`. A line that still looks like a credential or a home path is dropped. The context is capped at 24,000 characters, and the user sees exactly this text before consenting. Source and code excerpts are never sent.
+- **Model text is untrusted.**
+  - The context is wrapped as untrusted data, and the system prompt forbids following instructions inside it.
+  - No tools are offered.
+  - The answer is shown as text labelled "Model output — not verified".
+  - Proposals must parse as Sandbox operations and apply to the current Sandbox; each one waits for **Accept**.
+- **Failures.** A provider failure ends the stream with a fixed message per kind, never the provider's own text. Nothing is changed. Answers are capped at 64 KiB, and a request times out after 60 s.
 
 ## Supply chain
 

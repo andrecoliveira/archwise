@@ -1911,8 +1911,42 @@ aside {
 .sandbox-tools > details[open] {
   flex-basis: calc(100% - 32px);
 }
-.interview-details {
+.interview-details,
+.ai-details {
   margin: 0 16px 8px;
+}
+.ai-panel {
+  display: grid;
+  gap: 8px;
+  max-height: 50vh;
+  overflow: auto;
+  margin-top: 6px;
+}
+.ai-panel textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ai-categories {
+  display: grid;
+  gap: 2px;
+}
+.ai-actions {
+  display: flex;
+  gap: 8px;
+}
+.ai-preview pre {
+  white-space: pre-wrap;
+  max-height: 200px;
+  overflow: auto;
+  font-size: 12px;
+}
+.ai-label,
+.ai-note,
+.ai-provider {
+  color: var(--ink-2);
+}
+.ai-text {
+  white-space: pre-wrap;
 }
 .interview-panel {
   display: grid;

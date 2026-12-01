@@ -75,12 +75,21 @@ importers:
 
   apps/server:
     dependencies:
+      '@archwise/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@archwise/application':
         specifier: workspace:*
         version: link:../../packages/application
+      '@archwise/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
 
   apps/web:
     dependencies:
+      '@archwise/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@archwise/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -121,6 +130,12 @@ importers:
       vite:
         specifier: 8.3.7
         version: 8.3.7(@types/node@24.19.2)(yaml@2.9.1)
+
+  packages/ai:
+    dependencies:
+      '@archwise/domain':
+        specifier: workspace:*
+        version: link:../domain
 
   packages/analyzers:
     dependencies:

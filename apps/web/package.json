@@ -11,6 +11,7 @@
     "dev": "vite --host 127.0.0.1"
   },
   "dependencies": {
+    "@archwise/ai": "workspace:*",
     "@archwise/domain": "workspace:*",
     "@archwise/interviewer": "workspace:*",
     "@archwise/simulator": "workspace:*",

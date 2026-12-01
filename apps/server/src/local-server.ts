@@ -10,6 +10,7 @@ import { StudioFeed, type FeedEvent } from './feed.js';
 import { handleSessionRoute, isSessionRoute } from './session-routes.js';
 import { handleControlRoute, isControlRoute, type WatchControl } from './control-routes.js';
 import { handleAttestationRoute, isAttestationRoute } from './attestation-routes.js';
+import { AiRoutes, isAiRoute, type AiOptions } from './ai-routes.js';
 
 const HOST = '127.0.0.1';
 const MAX_PATH_LENGTH = 2048;
@@ -53,6 +54,8 @@ export interface StudioServerOptions {
   readonly heartbeatMs?: number;
   /** Concurrent event streams; more are refused with 429 (default 8). */
   readonly maxStreams?: number;
+  /** Optional AI behind `/api/v1/ai/*`; absent reports no provider configured. */
+  readonly ai?: AiOptions;
 }
 
 const EXCERPT_ROUTE = /^\/api\/v1\/evidence\/excerpt\/([0-9a-f]{64})$/;
@@ -247,6 +250,7 @@ export async function startStudioServer(
     req.once('close', end);
     res.once('close', end);
   };
+  const ai = new AiRoutes(options.ai ?? { provider: null });
   const session = randomBytes(32).toString('hex');
   const bootstrap = randomBytes(32).toString('hex');
   let bootstrapUsed = false;
@@ -282,7 +286,15 @@ export async function startStudioServer(
       const sessionRoute = isSessionRoute(url.pathname);
       const controlRoute = isControlRoute(url.pathname);
       const attestationRoute = isAttestationRoute(url.pathname);
-      if (req.method !== 'GET' && !head && !sessionRoute && !controlRoute && !attestationRoute) {
+      const aiRoute = isAiRoute(url.pathname);
+      if (
+        req.method !== 'GET' &&
+        !head &&
+        !sessionRoute &&
+        !controlRoute &&
+        !attestationRoute &&
+        !aiRoute
+      ) {
         json(res, 405, { error: 'Method not allowed' });
         return;
       }
@@ -313,6 +325,13 @@ export async function startStudioServer(
       }
       if (url.search) {
         json(res, 400, { error: 'Query parameters not supported' }, head);
+        return;
+      }
+      if (aiRoute) {
+        await ai.handle(req, res, url.pathname, {
+          graph: servedGraph,
+          origin: `http://${address}`,
+        });
         return;
       }
       if (attestationRoute) {
