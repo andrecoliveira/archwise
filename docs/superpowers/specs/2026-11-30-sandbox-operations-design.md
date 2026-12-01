@@ -110,17 +110,18 @@ The v2 document is:
   format: 'archwise-sandbox',
   version: 2,
   projectSignature,
-  baseRevisionId | null,
-  operations,
+  edits: [{ operations }],
   cursor,
   checkpoints: [{ name, at }],
   scenarios: { savedA, savedB },
 }
 ```
 
-- The current state is `replay(operations.slice(0, cursor))`.
-- Undo moves the cursor back, and redo moves it forward.
-- A new edit after an undo drops the redo tail.
+- An **edit** is the group of operations that one user change produced (decided during 7a: undo steps back one change, not one operation).
+- The current state is the replay of the operations of `edits.slice(0, cursor)`.
+- Undo moves the cursor back by one edit, and redo moves it forward.
+- A new edit after an undo drops the redo tail, and the checkpoints beyond it.
+- The base revision id joins the document in 7d, with export.
 - `migrateV1(document)` gives v1 nodes, links and draft values as operations, and the cursor sits at the end.
 
 ### Server
@@ -267,4 +268,6 @@ A canvas export or screenshot in Sandbox mode carries the band "Sandbox proposal
 - **Rebase offers keep, accept or discard,** without retargeting; every choice is recorded as an annotation.
 - **The comparison metrics are structural** (cycles, single points of failure, crossings). Cost and latency are Phase 8.
 - **The timeline is read-only** and labelled from stored scan records.
+- **One undo step is one user change** (an edit of several operations), not one operation.
+- **The browser smoke reads a v2 history by replaying it with the domain build.**
 - **Four PRs:** 7a (log, undo, checkpoints, duplicate), 7b (states and annotations), 7c (comparison and timeline), 7d (rebase, export, band).
