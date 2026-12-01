@@ -580,7 +580,7 @@ PR 10b delivered:
 - the reliability table.
 
 PR 10c delivered:
-- the [accessibility review](accessibility.md): axe-core on six Studio surfaces in both themes in the browser smoke, no violations, and three fixes (label in name, 24 px summaries, Shift+Arrow component moves);
+- the [accessibility review](accessibility.md): axe-core in the browser smoke on six Studio surfaces (the System view in both themes), failing on any violation; none remain. It also brought three fixes: label in name, 24 px summaries, and Shift+Arrow component moves;
 - [platforms](platforms.md);
 - the [compatibility freeze](compatibility.md), with its deprecation policy;
 - [operations](operations.md): data location, backup, recovery, upgrade and downgrade limits, uninstall;
@@ -592,7 +592,7 @@ Exit-gate evidence:
 |---|---|
 | No open critical/high security findings; accepted lower risks have owners and rationale | [Threat-model review](threat-model.md): F-1 to F-10. None is critical or high; two are scheduled for Phase 11 (signing, the licence gate). |
 | Performance and reliability suites pass on release fixtures | `scripts/bench-budgets.mjs --ci` on every CI run, on all three systems; [reliability table](performance.md#reliability) |
-| Accessibility review has no blocking defects | axe in the browser smoke (zero violations on six surfaces) and the manual WCAG 2.2 AA table in [Accessibility](accessibility.md) |
+| Accessibility review has no blocking defects | axe in the browser smoke, failing on any violation, on six surfaces; and the manual WCAG 2.2 AA table in [Accessibility](accessibility.md) |
 | Upgrade, downgrade limits, backup, recovery, uninstall, and data-location behavior are documented | [Operations](operations.md), [Compatibility](compatibility.md) |
 
 **Owner actions (open):**

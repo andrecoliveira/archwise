@@ -339,7 +339,8 @@
       event.preventDefault();
       event.stopPropagation();
       const target = proposedNodes.find((item) => item.id === selectedId);
-      if (target) {
+      // One step per press: a held key's auto-repeat would flood the 2,000-step history.
+      if (target && !event.repeat) {
         rememberDragPosition({ ...target, position: { x: target.position.x + move[0], y: target.position.y + move[1] } });
       }
       return;

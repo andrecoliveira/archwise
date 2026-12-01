@@ -19,12 +19,16 @@ The directory holds:
 
 What the store holds, and what it never holds, is listed in [Sessions](sessions.md#what-is-stored-and-where) and [Security](security.md#local-store).
 
-Nothing else is kept. Sandbox exports and simulation results are files you save yourself. Optional AI keeps consent in memory only, and its credentials stay in your environment.
+Nothing else is kept on disk. Sandbox exports and simulation results are files you save yourself. Optional AI keeps consent in memory only, and its credentials stay in your environment. The browser keeps two Studio preferences in its local storage for the Studio's page: the theme (`archwise.theme`) and the component style per view (`archwise.nodeStyle.<view>`).
 
 ## Back up and restore
 
-- **Back up:** stop every `archwise --serve` first, so the WAL is folded into the main file, then copy `archwise.db`. If a process is still running, copy `archwise.db`, `archwise.db-wal` and `archwise.db-shm` together.
-- **Restore:** stop Archwise, then replace `archwise.db` with the copy and delete any stale `-wal` and `-shm` files.
+- **Back up:**
+  1. Stop every `archwise --serve` with Ctrl+C. Closing folds the write-ahead log into `archwise.db`; a test checks that no `-wal` is left.
+  2. Copy `archwise.db`.
+
+  If a process may still be running, or was killed rather than stopped, copy `archwise.db`, `archwise.db-wal` and `archwise.db-shm` together. Or, with the SQLite shell, run `sqlite3 archwise.db ".backup backup.db"`, which is safe while Archwise runs.
+- **Restore:** stop Archwise, delete any `-wal` and `-shm` files, then put back the backup: `archwise.db` alone, or all three files if that is what you copied.
 - **Per Sandbox:** **Export JSON** in the Studio writes a checksummed, self-contained file that any Archwise of the same or a newer version imports.
 
 ## Recovery
@@ -61,4 +65,4 @@ More detail, with evidence: [Performance and reliability](performance.md#reliabi
 
 1. Stop any running `archwise --serve`.
 2. Remove the program (`npm uninstall -g archwise` once packages are published, which is Phase 11).
-3. Delete the data directory above to remove every saved session, revision and cache. Nothing else is stored anywhere: no registry entries, services or caches elsewhere.
+3. Delete the data directory above to remove every saved session, revision and cache. Archwise has no registry entries, services or caches elsewhere. The browser's two Studio preferences go when you clear that site's data in the browser.

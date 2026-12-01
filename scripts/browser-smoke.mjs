@@ -11,8 +11,8 @@ if (!modulePath)
 const { chromium } = await import(pathToFileURL(modulePath).href);
 
 // WCAG 2.2 AA (Phase 10c): axe-core, installed beside Playwright, checks each Studio surface.
-// It is evaluated through the DevTools protocol, so the Studio's CSP stays on. Serious and
-// critical violations fail the smoke; set ARCHWISE_A11Y_REPORT=1 to print every violation.
+// It is evaluated through the DevTools protocol, so the Studio's CSP stays on. Any violation
+// fails the smoke; set ARCHWISE_A11Y_REPORT=1 to print them all.
 const axePath = process.env.ARCHWISE_AXE_PATH;
 const axeSource = axePath ? await readFile(axePath, 'utf8') : null;
 if (!axeSource && process.env.CI)
@@ -34,8 +34,8 @@ async function checkA11y(page, label) {
     }));
   });
   if (process.env.ARCHWISE_A11Y_REPORT) console.log(label, JSON.stringify(violations, null, 2));
-  const blocking = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  assert.deepEqual(blocking, [], `Accessibility (${label}): no serious or critical WCAG violation`);
+  // Every violation fails, at any impact: the release candidate has none, and must keep it so.
+  assert.deepEqual(violations, [], `Accessibility (${label}): no WCAG violation`);
   a11yChecked.push(label);
 }
 

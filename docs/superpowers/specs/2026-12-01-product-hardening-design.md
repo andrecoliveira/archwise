@@ -70,7 +70,7 @@ The PRs ship the checklists and record each such item as **owner action** in the
 ### PR 10c: accessibility, platforms, freeze and operations docs
 
 - **WCAG 2.2 AA review** (`docs/accessibility.md`).
-  - An automated check runs in the browser smoke on each Studio surface, using `axe-core` vendored at a pinned version as a dev-only script asset. It has no runtime dependency, and the smoke fails on any serious or critical violation.
+  - An automated check runs in the browser smoke on each Studio surface, using `axe-core` at a pinned version, installed only for the smoke. It has no runtime dependency, and the smoke fails on any violation.
   - A manual checklist covers keyboard, focus, target size, reflow, contrast in both themes, reduced motion and status messages.
   - A supported browser and assistive-technology matrix lists screen-reader passes as owner actions.
 - **Platforms** (`docs/platforms.md`):

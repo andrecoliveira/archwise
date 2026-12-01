@@ -7,7 +7,7 @@ From the release candidate (Phase 10c), these are Archwise's **public contracts*
 | Contract | Frozen form |
 |---|---|
 | Flags | `--path`, `--repo` (repeatable), `--workspace FILE`, `--json`, `--graph`, `--sessions`, `--print-workspace`, `--serve`, `--no-open`, `--watch`, `--no-store`, `--resume latest\|SESSION_ID`, `--fresh`, `--no-ai`, `--help`, `--version`; the combinations `--help` lists |
-| Exit codes | `0` success. `1` the workspace could not be inspected, or `--sessions` without a usable store. `2` a usage error, or a store refused (newer schema, failed upgrade, unwritable). `130` cancelled (Ctrl+C). |
+| Exit codes | <ul><li>`0`: success.</li><li>`1`: the workspace could not be inspected, or `--sessions` with the data directory inside the project.</li><li>`2`: a usage error; a missing or invalid root or workspace file; an unknown `--resume` session; or a store refused (newer schema, failed upgrade, unwritable).</li><li>`130`: cancelled (Ctrl+C).</li></ul> |
 | Environment | `ARCHWISE_DATA_DIR`. For optional AI: `ARCHWISE_AI_PROVIDER`, `ARCHWISE_AI_MODEL`, `ARCHWISE_AI_BASE_URL`, `ARCHWISE_AI_API_KEY`, `ANTHROPIC_API_KEY`. |
 | Output | `--graph` writes an `archwise.graph` v1 revision. `--json` writes the inventory summary. `--print-workspace` writes an `archwise.workspace` v1 file. |
 
@@ -36,7 +36,13 @@ The API is loopback-only and serves the Studio. It is versioned so that scripts 
 - the watch controls;
 - the AI routes (see [Security](security.md#remote-providers)).
 
-Error bodies are `{"error": "<stable-code>"}`, and some carry a `kind`. New fields may be added to responses. Fields and codes are not removed or renamed within `/api/v1`.
+Error bodies are `{"error": "…"}`. The status code is the contract. The `error` text is a human message and may change, **except** for these stable codes, which scripts may rely on:
+- `not-found`, `invalid-sandbox`, `invalid-label`, `invalid-attestation`, `too-large` and `stale-base` (session and attestation results);
+- `store-unavailable` (the store cannot write).
+
+AI routes add a stable `kind`: `unconfigured`, `disabled`, `refused-consent`, `stale-preview` or `sensitive-message`. A failed AI stream ends with an `error` event carrying one of the `AiError` kinds.
+
+New fields may be added to responses. Fields, stable codes and kinds are not removed or renamed within `/api/v1`.
 
 ## Deprecation policy
 

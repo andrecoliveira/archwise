@@ -21,8 +21,8 @@ Archwise is a Node.js command line that serves a local web Studio. It needs **No
   - If that fails, the terminal says so, and the printed session URL still works. `--no-open` skips it.
   - The launcher never inherits AI provider keys.
 - **macOS permissions.** Archwise reads only the folders you name. macOS may ask once for access to protected folders such as Documents or Desktop. Granting it to the terminal is enough.
-- **File watching** (`--watch`). It uses Node's recursive `fs.watch`, which works natively on macOS, Windows and Linux on Node 24 or later.
-- **Proxies.** Archwise itself makes no network requests. Only optional AI does, and only after consent. The Claude adapter uses the official SDK, and the OpenAI-compatible adapter uses `fetch`. Proxy support follows the platform's `fetch`; environment proxy variables are not read automatically on every Node version. The default local endpoint is loopback.
+- **File watching** (`--watch`). It uses Node's recursive `fs.watch`: native on macOS and Windows. On Linux, Node emulates it with one inotify watch per directory, so a very large tree can hit `fs.inotify.max_user_watches`. Raise that limit (`sysctl fs.inotify.max_user_watches=524288`), or watch a narrower root.
+- **Proxies.** Archwise itself makes no network requests. Only optional AI does, and only after consent. Behind a proxy, set `HTTPS_PROXY` and start Archwise with `NODE_USE_ENV_PROXY=1` (Node 24.5 or later), so Node's `fetch` uses it. That covers both adapters. The default local endpoint is loopback and needs no proxy.
 - **Offline installation.** Archwise works offline after installation: no telemetry, no remote fonts, and nothing fetched at run time. Install it from a package cache or tarball (`npm install ./archwise-<version>.tgz`); packaging is Phase 11.
 
 ## Owner actions (release candidate)
