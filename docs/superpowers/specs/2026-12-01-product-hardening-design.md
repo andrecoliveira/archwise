@@ -30,7 +30,7 @@ The PRs ship the checklists and record each such item as **owner action** in the
   - the update and install path.
 
   For each, it lists the threat, the mitigation, the test that proves the mitigation, and the residual risk. Every finding gets a severity, an owner and a status. No critical or high finding may stay open, and accepted lower risks carry a rationale.
-- **A seeded fuzz harness**, `@archwise/test-fixtures/fuzz`, with no dependencies:
+- **A seeded fuzz harness**, `@archwise/fuzz` (its own package, to avoid a cycle with the test fixtures), with no dependencies:
   - a mulberry32 PRNG;
   - text mutators: flips, truncation, splices, deep nesting, long lines, Unicode and control characters, YAML and JSON hazards;
   - a JSON generator.

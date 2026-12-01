@@ -120,7 +120,7 @@ Implemented (Phase 9b): `/api/v1/ai/*` on the loopback server, behind the sessio
 
 - Commit lockfiles and use reproducible builds.
 - Pin GitHub Actions to immutable commit SHAs.
-- Run dependency, license, secret, and static-analysis scans in CI. Secret scanning uses gitleaks' default rules (`.gitleaks.toml`). Its one path exception is the generated precision-review fixtures in `packages/test-fixtures/src/oss/`, public upstream examples whose sample credentials are not secrets.
+- Run dependency (vulnerability review on pull requests and `pnpm audit`), secret, and static-analysis (CodeQL) scans in CI. Licences are reviewed by hand when a dependency is added; there is no automated licence gate yet ([threat model](threat-model.md) F-10). Secret scanning uses gitleaks' default rules (`.gitleaks.toml`). Its one path exception is the generated precision-review fixtures in `packages/test-fixtures/src/oss/`, public upstream examples whose sample credentials are not secrets.
 - Generate SBOMs and signed checksums for releases; adopt artifact provenance as the release pipeline matures.
 - Require review for changes to parsers, provider boundaries, persistence migrations, export formats, and local-server security.
 

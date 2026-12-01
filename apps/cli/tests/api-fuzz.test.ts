@@ -68,6 +68,16 @@ const provider: NonNullable<AiOptions['provider']> = {
 let server: LocalServer;
 let cookie: string;
 let sessionId: string;
+let revisionId: string;
+
+const SANDBOX = JSON.stringify({
+  format: 'archwise-sandbox',
+  version: 1,
+  projectSignature: 'sig',
+  nodes: [{ id: 'sandbox-0' }],
+  connections: [],
+  draft: { savedA: null, savedB: null },
+});
 
 beforeAll(async () => {
   server = await startLocalGraphServer(graph, { sessions: service(), ai: { provider } });
@@ -78,48 +88,112 @@ beforeAll(async () => {
     await fetch(`${server.address}/api/v1/sessions/current`, { headers: { cookie } })
   ).json()) as {
     id: string;
+    revisionId: string;
   };
   sessionId = current.id;
+  revisionId = current.revisionId;
+  // Persist the session, so the routes that need a stored session get past their lookup.
+  const saved = await fetch(`${server.address}/api/v1/sessions/${sessionId}/sandbox`, {
+    method: 'PUT',
+    headers: { cookie, origin: server.address, 'content-type': 'application/json' },
+    body: SANDBOX,
+  });
+  expect(saved.status).toBe(200);
 });
 afterAll(() => server.close());
 
-const PATHS = () => [
-  '/api/v1/sessions/new',
-  `/api/v1/sessions/${sessionId}`,
-  `/api/v1/sessions/${sessionId}/sandbox`,
-  `/api/v1/sessions/${sessionId}/rebase`,
-  `/api/v1/sessions/${sessionId}/duplicate`,
-  `/api/v1/sessions/${sessionId}/resume`,
-  '/api/v1/sessions/ses-000000000000000000000000/sandbox',
-  '/api/v1/attestations/node/package%3Aa',
-  '/api/v1/attestations/edge/%E0%A4%A',
-  '/api/v1/ai/preview',
-  '/api/v1/ai/consent',
-  '/api/v1/ai/ask',
-  '/api/v1/watch',
-  '/api/v1/rescan',
-];
+/**
+ * One case: a route and method that can reach a handler, with a body built for it, mutated.
+ * Never `/sessions/new` or `DELETE` on the session under test: those would end the session
+ * every later case relies on.
+ */
+function caseFor(random: ReturnType<typeof seeded>): {
+  method: string;
+  path: string;
+  body: string;
+} {
+  const session = `/api/v1/sessions/${sessionId}`;
+  const mangle = (value: unknown) =>
+    random.chance(0.5)
+      ? mutate(random, JSON.stringify(value))
+      : JSON.stringify(random.chance(0.5) ? value : jsonValue(random, 4));
+  switch (random.int(9)) {
+    case 0:
+      return {
+        method: 'PUT',
+        path: `${session}/sandbox`,
+        body: random.chance(0.7) ? mutate(random, SANDBOX) : JSON.stringify(jsonValue(random, 4)),
+      };
+    case 1:
+      return {
+        method: 'POST',
+        path: `${session}/rebase`,
+        body: mangle({
+          sandbox: mutate(random, SANDBOX),
+          plannedOn: random.chance(0.7) ? revisionId : 'rev-x',
+        }),
+      };
+    case 2:
+      return { method: 'PATCH', path: session, body: mangle({ label: 'Renamed' }) };
+    case 3:
+      return {
+        method: 'POST',
+        path: `${session}/${random.pick(['duplicate', 'resume'])}`,
+        body: '{}',
+      };
+    case 4:
+      return {
+        method: random.pick(['PUT', 'DELETE']),
+        path: `/api/v1/attestations/${random.pick(['node', 'edge'])}/${encodeURIComponent(random.pick(['package:a', 'x', '%']))}`,
+        body: mangle({ verdict: random.pick(['confirmed', 'rejected', 'x']), note: 'n' }),
+      };
+    case 5:
+      return {
+        method: 'POST',
+        path: '/api/v1/ai/preview',
+        body: mangle({
+          categories: ['graph', 'sandbox'],
+          input: {
+            sandbox: {
+              components: [{ label: 'Cache', kind: 'cache' }],
+              connections: [],
+              notes: [],
+            },
+          },
+        }),
+      };
+    case 6:
+      return {
+        method: 'POST',
+        path: '/api/v1/ai/consent',
+        body: mangle({ provider: 'fake', categories: ['graph'] }),
+      };
+    case 7:
+      return {
+        method: 'POST',
+        path: '/api/v1/ai/ask',
+        body: mangle({ previewHash: 'x'.repeat(64), message: 'hi' }),
+      };
+    default:
+      return {
+        method: random.pick(['POST', 'PUT', 'PATCH', 'DELETE']),
+        path: random.pick([
+          `${session}/unknown`,
+          '/api/v1/watch',
+          '/api/v1/sessions/ses-000000000000000000000000/sandbox',
+        ]),
+        body: mangle({}),
+      };
+  }
+}
 
-test('random writes never get a server error', async () => {
+test('random writes never get a server error, and most reach a handler', async () => {
   const failures: string[] = [];
-  const sandbox = JSON.stringify({
-    format: 'archwise-sandbox',
-    version: 1,
-    projectSignature: 'sig',
-    nodes: [],
-    connections: [],
-    draft: {},
-  });
-  for (const seed of fuzzSeeds()) {
+  let handled = 0;
+  const seeds = fuzzSeeds();
+  for (const seed of seeds) {
     const random = seeded(seed);
-    const path = random.pick(PATHS());
-    const method = random.pick(['POST', 'PUT', 'PATCH', 'DELETE']);
-    const body = random.chance(0.3)
-      ? mutate(
-          random,
-          JSON.stringify({ sandbox, plannedOn: 'rev-1', name: 'x', categories: ['graph'] }),
-        )
-      : JSON.stringify(jsonValue(random, 4));
+    const { method, path, body } = caseFor(random);
     const response = await fetch(`${server.address}${path}`, {
       method,
       headers: { cookie, origin: server.address, 'content-type': 'application/json' },
@@ -128,11 +202,14 @@ test('random writes never get a server error', async () => {
     await response.arrayBuffer();
     if (response.status >= 500)
       failures.push(`seed ${seed}: ${method} ${path} -> ${response.status}`);
+    if (response.status !== 404 && response.status !== 405) handled += 1;
   }
   expect(failures).toEqual([]);
-  // Still serving.
+  // Most cases must get past routing and lookup, or the fuzzing proves little.
+  expect(handled / seeds.length).toBeGreaterThan(0.75);
+  // Still serving, with the session under test intact.
   expect(
-    (await fetch(`${server.address}/api/v1/sessions/current`, { headers: { cookie } })).status,
+    (await fetch(`${server.address}/api/v1/sessions/${sessionId}`, { headers: { cookie } })).status,
   ).toBe(200);
 }, 120_000);
 
