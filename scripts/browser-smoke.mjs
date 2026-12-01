@@ -159,7 +159,7 @@ try {
   await inspector.locator('#inspector-name').fill('SQL Primary');
   await inspector.locator('#inspector-capacity').fill('175');
   await inspector.locator('#inspector-capacity').press('Tab');
-  await page.getByText('SQL Primary').first().waitFor();
+  await page.locator('.svelte-flow__node').getByText('SQL Primary').first().waitFor();
 
   const nodes = page.locator('.svelte-flow__node');
   const client = nodes.filter({ hasText: 'Client' });
