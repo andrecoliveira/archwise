@@ -268,3 +268,11 @@ test('an export never carries a home folder', async () => {
   };
   await expect(exportSandbox(withHome, null)).rejects.toThrow(/home folder or a credential/);
 });
+
+test('an export whose checksum was removed is refused', async () => {
+  const { exportSandbox, verifySandboxText } = await import('./sandbox-history.js');
+  const text = await exportSandbox(step(emptyHistory(SIG), ['Api']), 'rev-1');
+  const stripped = JSON.parse(text) as Record<string, unknown>;
+  delete stripped.checksum;
+  await expect(verifySandboxText(JSON.stringify(stripped))).rejects.toThrow(/lost its checksum/);
+});

@@ -35,7 +35,12 @@ export interface SessionDetail extends SessionSummary {
 }
 
 export type ServiceError =
-  'not-found' | 'too-large' | 'invalid-sandbox' | 'invalid-label' | 'invalid-attestation';
+  | 'not-found'
+  | 'too-large'
+  | 'invalid-sandbox'
+  | 'invalid-label'
+  | 'invalid-attestation'
+  | 'stale-base';
 
 export const MAX_TIMELINE = 100;
 
@@ -342,8 +347,11 @@ export class SessionService {
    * proposal over the newer graph, the user resolves every conflict, and this stores the result
    * with the new base. The session becomes current.
    */
-  rebase(id: string, text: string): ServiceResult<SessionSummary> {
+  rebase(id: string, text: string, plannedOn: string): ServiceResult<SessionSummary> {
     if (!this.#deps.store.sessions.get(this.workspaceId, id)) return fail('not-found');
+    // The Studio planned the rebase on one revision; a newer one (a rescan meanwhile) would get a
+    // proposal signed for another graph, so it is refused and the Studio plans again.
+    if (plannedOn !== this.currentRevisionId) return fail('stale-base');
     const inspection = inspectSandboxText(text);
     if (!inspection.ok) return fail(inspection.code);
     this.#deps.store.sessions.update(this.workspaceId, id, {

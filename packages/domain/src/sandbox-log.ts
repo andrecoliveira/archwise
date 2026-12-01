@@ -689,7 +689,14 @@ export function planRebase(base: SandboxBase, operations: readonly SandboxOperat
   let state = EMPTY_SANDBOX_STATE;
   const kept: { index: number; operation: SandboxOperation }[] = [];
   const conflicts: RebaseConflict[] = [];
+  // A proposed id the new base now discovers is not that component: later steps that refer to
+  // it are conflicts too, never silently re-aimed at the discovered one.
+  const clashing = new Set<string>();
   operations.forEach((operation, index) => {
+    if (referencedIds(operation).some((id) => clashing.has(id))) {
+      conflicts.push({ index, operation, reason: 'target-missing' });
+      return;
+    }
     const applied = applyOperation(state, operation, base);
     if (applied.ok) {
       state = applied.state;
@@ -701,6 +708,7 @@ export function planRebase(base: SandboxBase, operations: readonly SandboxOperat
           : applied.issue === 'duplicate'
             ? 'duplicate'
             : 'invalid';
+      if (reason === 'duplicate' && operation.op === 'add-node') clashing.add(operation.id);
       conflicts.push({ index, operation, reason });
     }
   });
@@ -731,7 +739,24 @@ export function describeOperation(operation: SandboxOperation): string {
 
 export type RebaseOutcome =
   | { readonly ok: true; readonly operations: readonly SandboxOperation[] }
-  | { readonly ok: false; readonly unresolved: readonly number[] };
+  | { readonly ok: false; readonly unresolved: readonly number[]; readonly notesFull?: boolean };
+
+/** The ids an operation refers to (its own, its endpoints, its target). */
+function referencedIds(operation: SandboxOperation): string[] {
+  switch (operation.op) {
+    case 'add-link':
+    case 'update-link':
+    case 'remove-link':
+      return [operation.source, operation.target];
+    case 'annotate':
+      return operation.target === null ? [] : [operation.target];
+    case 'remove-annotation':
+    case 'set-input-rps':
+      return [];
+    default:
+      return 'id' in operation ? [operation.id] : [];
+  }
+}
 
 /**
  * Finishes a rebase once every conflict has a resolution (none is chosen silently). Kept
@@ -770,10 +795,10 @@ export function resolveRebase(
       text,
     };
     const applied = applyOperation(state, note, base);
-    if (applied.ok) {
-      state = applied.state;
-      operations.push(note);
-    }
+    // The note records the user's choice; when there is no room for it, the rebase stops.
+    if (!applied.ok) return { ok: false, unresolved: [], notesFull: true };
+    state = applied.state;
+    operations.push(note);
   }
   return { ok: true, operations };
 }

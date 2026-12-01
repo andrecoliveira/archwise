@@ -329,3 +329,37 @@ test('the revision timeline is served behind the session; without the store it i
     revisions: [],
   });
 });
+
+test('a rebase needs the session, a same origin, the planned revision, and a valid Sandbox', async () => {
+  const { call, address } = await start();
+  const current = (await (await call('/api/v1/sessions/current')).json()) as {
+    id: string;
+    revisionId: string;
+  };
+  await call(`/api/v1/sessions/${current.id}/sandbox`, { method: 'PUT', body: sandbox(1) });
+  const path = `/api/v1/sessions/${current.id}/rebase`;
+  const body = (plannedOn: string, text = sandbox(2)) =>
+    JSON.stringify({ sandbox: text, plannedOn });
+  expect(
+    (await fetch(`${address}${path}`, { method: 'POST', body: body(current.revisionId) })).status,
+  ).toBe(401);
+  expect(
+    (
+      await call(path, {
+        method: 'POST',
+        body: body(current.revisionId),
+        headers: { origin: 'http://evil.test' },
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (await call(path, { method: 'POST', body: body('rev-000000000000000000000099') })).status,
+  ).toBe(409);
+  expect((await call(path, { method: 'POST', body: '{"sandbox":1}' })).status).toBe(422);
+  expect((await call(path, { method: 'POST', body: body(current.revisionId, '{}') })).status).toBe(
+    422,
+  );
+  const ok = await call(path, { method: 'POST', body: body(current.revisionId) });
+  expect(ok.status).toBe(200);
+  expect(((await ok.json()) as { componentCount: number }).componentCount).toBe(2);
+});

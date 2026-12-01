@@ -418,7 +418,15 @@ export async function verifySandboxText(text: string): Promise<void> {
   } catch {
     throw new Error('Sandbox file is not valid JSON.');
   }
-  if (!isRecord(input) || input.checksum === undefined) return;
+  if (!isRecord(input)) return;
+  // An export is marked as a proposal with a base: it must carry its checksum (an autosaved
+  // history or a v1 file has neither). This guards against accidental edits, not forgery.
+  if (input.checksum === undefined) {
+    if (input.status === 'proposal' || input.baseRevisionId !== undefined) {
+      throw new Error('This exported Sandbox has lost its checksum, so it cannot be trusted.');
+    }
+    return;
+  }
   const { checksum, ...rest } = input;
   if (
     typeof checksum !== 'string' ||

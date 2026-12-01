@@ -353,12 +353,22 @@ test('a rebase stores the new proposal on the current revision and makes it curr
   first.saveSandbox(id, sandboxDoc(1));
   const second = open(d, 2);
   expect(second.get(id).ok && second.get(id)).toMatchObject({ value: { baseIsCurrent: false } });
-  const rebased = second.rebase(id, sandboxDoc(3));
+  const rebased = second.rebase(id, sandboxDoc(3), second.currentRevisionId);
   expect(rebased).toMatchObject({ ok: true, value: { componentCount: 3, baseIsCurrent: true } });
   expect(second.current()).toEqual({ id, persisted: true });
   expect(second.currentBase()).toBe(second.currentRevisionId);
-  expect(second.rebase(id, '{}')).toEqual({ ok: false, error: 'invalid-sandbox' });
-  expect(second.rebase('ses-missing', sandboxDoc(1))).toEqual({ ok: false, error: 'not-found' });
+  expect(second.rebase(id, '{}', second.currentRevisionId)).toEqual({
+    ok: false,
+    error: 'invalid-sandbox',
+  });
+  expect(second.rebase(id, sandboxDoc(1), first.currentRevisionId)).toEqual({
+    ok: false,
+    error: 'stale-base',
+  });
+  expect(second.rebase('ses-missing', sandboxDoc(1), second.currentRevisionId)).toEqual({
+    ok: false,
+    error: 'not-found',
+  });
   // The stored session moved, so every service of this workspace sees its new base.
   expect(first.currentBase()).toBe(second.currentRevisionId);
 });

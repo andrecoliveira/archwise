@@ -246,25 +246,41 @@
   let initialDocument: string | null = $state(null);
   let historical = $state(false);
   let baseRevisionId = $state<string | null>(null);
+  /** The revision `latestGraph` came from; a rebase is planned against it. */
+  let serverRevisionId: string | null = null;
   /** A rebase in progress (Phase 7d): every conflict needs a choice before it finishes. */
   let rebaseState = $state<{
     plan: RebasePlan;
     resolutions: Map<number, RebaseResolution>;
     scenarios: SandboxHistory['scenarios'];
+    plannedOn: string;
     error: string;
   } | null>(null);
 
   async function startRebase(): Promise<void> {
     noticeError = '';
-    if (!sessionId || initialDocument === null || !graphData || !latestGraph) return;
+    if (!sessionId || !graphData || !latestGraph || !serverRevisionId) return;
+    if (pendingGraph !== null) {
+      noticeError = 'The graph changed again. Return to Explore to load it, then rebase.';
+      return;
+    }
     if (autosave && !(await autosave.flush())) {
       noticeError = UNSAVED_SWITCH;
       return;
     }
     try {
-      const history = parseSandboxText(initialDocument, projectSignature(graphData), baseOf(graphData));
+      // The stored Sandbox, not the one loaded with the page: edits since then are included.
+      const stored = await getSession(sessionId);
+      if (!stored.ok) throw new Error('The session could not be read for the rebase.');
+      const history = parseSandboxText(stored.value.sandbox, projectSignature(graphData), baseOf(graphData));
       const plan = planRebase(baseOf(latestGraph), operationsAt(history));
-      rebaseState = { plan, resolutions: new Map(), scenarios: history.scenarios, error: '' };
+      rebaseState = {
+        plan,
+        resolutions: new Map(),
+        scenarios: history.scenarios,
+        plannedOn: serverRevisionId,
+        error: '',
+      };
       if (plan.conflicts.length === 0) await finishRebase();
     } catch (error) {
       noticeError = error instanceof Error ? error.message : 'This session cannot be rebased.';
@@ -277,7 +293,15 @@
     const base = baseOf(latestGraph);
     const outcome = resolveRebase(state.plan, state.resolutions, base);
     if (!outcome.ok) {
-      rebaseState = { ...state, error: `Choose what to do with every conflict (${outcome.unresolved.length} left).` };
+      const error = outcome.notesFull
+        ? 'The Sandbox has 200 notes, so a kept proposal cannot be recorded. Remove some notes first.'
+        : `Choose what to do with every conflict (${outcome.unresolved.length} left).`;
+      if (state.plan.conflicts.length === 0) {
+        noticeError = error;
+        rebaseState = null;
+      } else {
+        rebaseState = { ...state, error };
+      }
       return;
     }
     const signature = projectSignature(latestGraph);
@@ -289,12 +313,25 @@
     };
     try {
       const text = serializeHistory(parseSandboxText(serializeHistory(history), signature, base));
-      const saved = await rebaseSession(sessionId, text);
-      if (!saved.ok) throw new Error('The rebased session could not be saved.');
+      const saved = await rebaseSession(sessionId, text, state.plannedOn);
+      if (!saved.ok) {
+        throw new Error(
+          saved.status === 409
+            ? 'The graph changed during the rebase. Reload it, then rebase again.'
+            : 'The rebased session could not be saved.',
+        );
+      }
       rebaseState = null;
       await loadGraph();
     } catch (error) {
-      rebaseState = { ...state, error: error instanceof Error ? error.message : 'Rebase failed.' };
+      const message = error instanceof Error ? error.message : 'Rebase failed.';
+      // Without conflicts there is no panel: the notice shows what went wrong.
+      if (state.plan.conflicts.length === 0) {
+        noticeError = message;
+        rebaseState = null;
+      } else {
+        rebaseState = { ...state, error: message };
+      }
     }
   }
 
@@ -469,6 +506,7 @@
         initialDocument = detail?.sandbox ?? null;
         sessionId = current.ok ? current.value.id : null;
         baseRevisionId = current.ok ? (current.value.baseRevisionId ?? null) : null;
+        serverRevisionId = current.ok ? (current.value.revisionId ?? null) : null;
         rebaseState = null;
         storeEnabled = current.ok && current.value.storeEnabled;
         // Attestations live in the store; without it there are none to ask for.

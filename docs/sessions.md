@@ -76,7 +76,7 @@ The Studio uses these endpoints. All of them require the local session cookie. M
 
 | Method and path                     | Purpose                                                                           |
 | ----------------------------------- | --------------------------------------------------------------------------------- |
-| `GET /api/v1/sessions/current`      | The current session ID, whether it is persisted, whether the store is enabled, and the revision it is based on |
+| `GET /api/v1/sessions/current`      | The current session ID, whether it is persisted, whether the store is enabled, the revision it is based on, and the server's current revision |
 | `GET /api/v1/sessions`              | Session summaries for this project                                                |
 | `GET /api/v1/sessions/{id}`         | Sandbox document, base revision view, and whether that revision is still current  |
 | `POST /api/v1/sessions/{id}/resume` | Continue that session in place (later saves update it)                            |
@@ -85,7 +85,7 @@ The Studio uses these endpoints. All of them require the local session cookie. M
 | `PATCH /api/v1/sessions/{id}`       | Rename (`{"label": "..."}`)                                                       |
 | `DELETE /api/v1/sessions/{id}`      | Delete a session                                                                  |
 | `POST /api/v1/sessions/{id}/duplicate` | Copy a stored session: same base revision and Sandbox, a new ID, "(copy)" label |
-| `POST /api/v1/sessions/{id}/rebase` | Store a rebased Sandbox (a JSON body, like `PUT …/sandbox`) and move the session onto the current revision |
+| `POST /api/v1/sessions/{id}/rebase` | Store a rebased Sandbox (`{"sandbox": "…", "plannedOn": "<revision id>"}`) and move the session onto the current revision; `409` when `plannedOn` is no longer current |
 | `GET /api/v1/revisions`             | The revision timeline, newest first (at most 100): ID, parent, time, whether it is current, and a label from its scan ("1 added · reanalyzed 1 of 7", "First revision") |
 
 Error responses:

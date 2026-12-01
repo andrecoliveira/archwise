@@ -97,3 +97,35 @@ test('a proposed id that the new base now discovers is a duplicate conflict', ()
     { reason: 'duplicate' },
   ]);
 });
+
+test('steps that refer to a clashing proposed id are conflicts too', () => {
+  const clash: SandboxBase = { nodes: [{ id: 'sandbox-1', label: 'x' }], edges: [] };
+  const plan = planRebase(clash, [
+    { op: 'add-node', id: 'sandbox-1', label: 'Queue', kind: 'queue', x: 0, y: 0 },
+    { op: 'annotate', id: 'note-1', target: 'sandbox-1', kind: 'risk', text: 'Single broker' },
+  ]);
+  expect(plan.kept).toEqual([]);
+  expect(plan.conflicts.map((c) => [c.index, c.reason])).toEqual([
+    [0, 'duplicate'],
+    [1, 'target-missing'],
+  ]);
+});
+
+test('a kept proposal that cannot be noted stops the rebase instead of vanishing', () => {
+  const notes: SandboxOperation[] = Array.from({ length: 200 }, (_, i) => ({
+    op: 'annotate',
+    id: `note-${i + 1}`,
+    target: null,
+    kind: 'question',
+    text: `n${i}`,
+  }));
+  const plan = planRebase(newBase, [
+    ...notes,
+    { op: 'mark-removed', subject: 'node', id: 'package:legacy' },
+  ]);
+  expect(resolveRebase(plan, new Map([[200, 'keep']]), newBase)).toEqual({
+    ok: false,
+    unresolved: [],
+    notesFull: true,
+  });
+});
