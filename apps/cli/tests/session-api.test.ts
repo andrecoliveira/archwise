@@ -289,3 +289,25 @@ test('without the store, attestations are unavailable', async () => {
       .status,
   ).toBe(503);
 });
+
+test('a stored session duplicates behind the session, with a same origin', async () => {
+  const { call, address } = await start();
+  const current = (await (await call('/api/v1/sessions/current')).json()) as { id: string };
+  await call(`/api/v1/sessions/${current.id}/sandbox`, { method: 'PUT', body: sandbox(2) });
+  const path = `/api/v1/sessions/${current.id}/duplicate`;
+  expect((await fetch(`${address}${path}`, { method: 'POST' })).status).toBe(401);
+  expect(
+    (await call(path, { method: 'POST', headers: { origin: 'http://evil.test' } })).status,
+  ).toBe(403);
+  const copied = await call(path, { method: 'POST' });
+  expect(copied.status).toBe(200);
+  const copy = (await copied.json()) as { id: string; label: string; componentCount: number };
+  expect(copy.id).not.toBe(current.id);
+  expect(copy.label).toMatch(/\(copy\)$/);
+  expect(copy.componentCount).toBe(2);
+  const list = (await (await call('/api/v1/sessions')).json()) as { sessions: unknown[] };
+  expect(list.sessions).toHaveLength(2);
+  expect(
+    (await call(`/api/v1/sessions/ses-${'0'.repeat(24)}/duplicate`, { method: 'POST' })).status,
+  ).toBe(404);
+});

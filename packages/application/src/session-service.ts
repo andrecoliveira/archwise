@@ -299,6 +299,30 @@ export class SessionService {
     return this.#summaryById(id);
   }
 
+  /**
+   * Copies a stored session (Phase 7a): same base revision and Sandbox, a new id, the label
+   * "<label> (copy)". The copy is not made current; the Studio resumes it if asked.
+   */
+  duplicate(id: string): ServiceResult<SessionSummary> {
+    const session = this.#deps.store.sessions.get(this.workspaceId, id);
+    if (!session) return fail('not-found');
+    const suffix = ' (copy)';
+    const room = 256 - suffix.length;
+    const label = `${Array.from(session.label).slice(0, room).join('')}${suffix}`;
+    const now = this.#deps.clock.now();
+    const copy: StoredSession = {
+      id: this.#deps.ids.next('ses'),
+      workspaceId: this.workspaceId,
+      baseRevisionId: session.baseRevisionId,
+      createdAt: now,
+      updatedAt: now,
+      label,
+      sandbox: session.sandbox,
+    };
+    this.#deps.store.sessions.insert(copy);
+    return { ok: true, value: this.#summary(copy) };
+  }
+
   rename(id: string, label: string): ServiceResult<SessionSummary> {
     if (!this.#deps.store.sessions.get(this.workspaceId, id)) return fail('not-found');
     if (!isValidLabel(label) || containsSecretPattern(label)) return fail('invalid-label');

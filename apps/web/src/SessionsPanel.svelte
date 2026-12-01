@@ -9,6 +9,7 @@
     onNew,
     onDelete,
     onRename,
+    onDuplicate,
   }: {
     open: boolean;
     currentId: string | null;
@@ -16,6 +17,7 @@
     onNew: () => Promise<string | null>;
     onDelete: (id: string) => Promise<string | null>;
     onRename: (id: string, label: string) => Promise<string | null>;
+    onDuplicate: (id: string) => Promise<string | null>;
   } = $props();
 
   let sessions: SessionSummary[] = $state([]);
@@ -131,6 +133,7 @@
                 <button type="button" disabled={session.id === currentId}
                   onclick={() => void run(() => onResume(session.id), true)}>Resume</button>
                 <button type="button" onclick={() => { renamingId = session.id; renameValue = session.label; void focusIn(`#rename-${session.id}`); }}>Rename</button>
+                <button type="button" onclick={() => void run(() => onDuplicate(session.id), false)}>Duplicate</button>
                 <button type="button" onclick={() => { confirmingId = session.id; void focusIn('[data-confirm-delete]'); }}>Delete</button>
               {/if}
             </div>

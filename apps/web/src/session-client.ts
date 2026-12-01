@@ -110,5 +110,9 @@ export const renameSession = (id: string, label: string, f: Fetch = fetch) =>
     identity<SessionSummary>,
   );
 
+/** Copies a stored session (same base and Sandbox) under a new id; it is not resumed. */
+export const duplicateSession = (id: string, f: Fetch = fetch) =>
+  request(f, `${BASE}/${id}/duplicate`, { method: 'POST' }, identity<SessionSummary>);
+
 export const deleteSession = (id: string, f: Fetch = fetch) =>
   request(f, `${BASE}/${id}`, { method: 'DELETE' }, () => null);

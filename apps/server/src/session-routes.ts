@@ -120,6 +120,9 @@ export async function handleSessionRoute(
 
   if (!action && method === 'GET') return send(res, sessions.get(id), withView);
   if (action === 'resume' && method === 'POST') return send(res, sessions.resume(id), withView);
+  if (action === 'duplicate' && method === 'POST') {
+    return send(res, sessions.duplicate(id), (summary) => summary);
+  }
   if (action === 'sandbox' && method === 'PUT') {
     return send(res, sessions.saveSandbox(id, body), (summary) => summary);
   }

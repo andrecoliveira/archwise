@@ -71,16 +71,18 @@ function inspectHistory(parsed: Record<string, unknown>): SandboxInspection {
   ) {
     return { ok: false, code: 'invalid-sandbox' };
   }
-  const operations: unknown[] = [];
-  for (const edit of edits.slice(0, cursor)) {
+  const operations: SandboxOperation[] = [];
+  for (const edit of edits.slice(0, cursor) as unknown[]) {
     if (!isObject(edit) || !Array.isArray(edit.operations)) {
       return { ok: false, code: 'invalid-sandbox' };
     }
-    operations.push(...edit.operations);
+    for (const operation of edit.operations as unknown[]) {
+      if (!isSandboxOperation(operation)) return { ok: false, code: 'invalid-sandbox' };
+      operations.push(operation);
+    }
   }
-  if (!operations.every(isSandboxOperation)) return { ok: false, code: 'invalid-sandbox' };
   const components = new Set<string>();
-  for (const operation of operations as SandboxOperation[]) {
+  for (const operation of operations) {
     if (operation.op === 'add-node') components.add(operation.id);
     else if (operation.op === 'remove-node') components.delete(operation.id);
   }
