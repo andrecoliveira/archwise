@@ -35,6 +35,25 @@ export function createMemoryStore(): Store {
       },
     },
     revisions: {
+      history(workspaceId, limit) {
+        return [...revisions.values()]
+          .filter((revision) => revision.workspaceId === workspaceId)
+          .sort((a, b) =>
+            a.createdAt === b.createdAt
+              ? a.id < b.id
+                ? 1
+                : -1
+              : a.createdAt < b.createdAt
+                ? 1
+                : -1,
+          )
+          .slice(0, limit)
+          .map((revision) => ({
+            id: revision.id,
+            parentRevisionId: revision.revision.parentRevisionId,
+            createdAt: revision.createdAt,
+          }));
+      },
       latest(workspaceId) {
         let best: StoredRevision | null = null;
         for (const revision of revisions.values()) {
@@ -75,6 +94,20 @@ export function createMemoryStore(): Store {
       },
     },
     scans: {
+      firstFor(workspaceId, revisionId) {
+        let best: StoredScan | null = null;
+        for (const scan of scans.values()) {
+          if (scan.workspaceId !== workspaceId || scan.revisionId !== revisionId) continue;
+          if (
+            !best ||
+            scan.finishedAt < best.finishedAt ||
+            (scan.finishedAt === best.finishedAt && scan.id < best.id)
+          ) {
+            best = scan;
+          }
+        }
+        return best;
+      },
       record(scan) {
         if (scans.has(scan.id)) throw new Error('Duplicate scan');
         scans.set(scan.id, Object.freeze({ ...scan }));

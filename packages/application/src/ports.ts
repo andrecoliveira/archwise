@@ -46,8 +46,17 @@ export interface WorkspaceRepository {
   resolve(rootPath: string, id: string, createdAt: string): Workspace;
 }
 
+/** A revision's place in the timeline, without its documents. */
+export interface RevisionEntry {
+  readonly id: string;
+  readonly parentRevisionId: string | null;
+  readonly createdAt: string;
+}
+
 export interface RevisionRepository {
   latest(workspaceId: string): StoredRevision | null;
+  /** Newest first (as `latest` orders), at most `limit`. */
+  history(workspaceId: string, limit: number): readonly RevisionEntry[];
   get(workspaceId: string, id: string): StoredRevision | null;
   insert(revision: StoredRevision): void;
 }
@@ -91,6 +100,8 @@ export interface ScanRepository {
   record(scan: StoredScan): void;
   /** Newest `finishedAt` first, then the highest ID. */
   latest(workspaceId: string): StoredScan | null;
+  /** The first scan that recorded this revision (the one that produced it), or null. */
+  firstFor(workspaceId: string, revisionId: string): StoredScan | null;
 }
 
 /**

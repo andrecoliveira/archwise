@@ -363,6 +363,19 @@ export async function startStudioServer(
         json(res, 200, servedGraph(), head);
         return;
       }
+      if (url.pathname === '/api/v1/revisions') {
+        // The revision timeline (Phase 7c): ids, parents and labels from scan records.
+        const sessions = feed.state().sessions;
+        json(
+          res,
+          200,
+          sessions
+            ? { storeEnabled: true, revisions: sessions.timeline() }
+            : { storeEnabled: false, revisions: [] },
+          head,
+        );
+        return;
+      }
       if (url.pathname === '/api/v1/changes') {
         // Ids only: the same ids the graph already serves.
         json(res, 200, { number: feed.state().number, changes: feed.state().changes }, head);

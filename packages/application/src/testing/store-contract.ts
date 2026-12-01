@@ -208,4 +208,29 @@ export function defineStoreContract(
     t.expect(store.attestations.list('ws-a').map((a) => a.subjectId)).toEqual(['package:a']);
     t.expect(store.attestations.list('ws-b').length).toBe(1);
   });
+
+  run(
+    'lists revision history newest first and finds the scan that produced a revision',
+    (store) => {
+      store.workspaces.resolve('/root/a', 'ws-a', '2026-11-16T00:00:00.000Z');
+      store.revisions.insert(storedRevision('rev-1', 'ws-a', '2026-11-16T00:00:01.000Z'));
+      store.revisions.insert(storedRevision('rev-2', 'ws-a', '2026-11-16T00:00:05.000Z'));
+      t.expect(store.revisions.history('ws-a', 10).map((entry) => entry.id)).toEqual([
+        'rev-2',
+        'rev-1',
+      ]);
+      t.expect(store.revisions.history('ws-a', 1).length).toBe(1);
+      t.expect(store.revisions.history('ws-a', 10)[0]!.createdAt).toBe('2026-11-16T00:00:05.000Z');
+      store.scans.record({
+        ...scan('scan-2', 'ws-a', '2026-11-16T00:00:09.000Z'),
+        revisionId: 'rev-2',
+      });
+      store.scans.record({
+        ...scan('scan-1', 'ws-a', '2026-11-16T00:00:06.000Z'),
+        revisionId: 'rev-2',
+      });
+      t.expect(store.scans.firstFor('ws-a', 'rev-2')?.id).toBe('scan-1');
+      t.expect(store.scans.firstFor('ws-a', 'rev-1')).toBeNull();
+    },
+  );
 }

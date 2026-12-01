@@ -30,7 +30,13 @@
     type SandboxDocument,
   } from './sandbox-persistence.js';
   import type { SimulatedKind } from './simulation.js';
-  import { EMPTY_SANDBOX_STATE, type AnnotationKind, type SandboxOperation } from '@archwise/domain';
+  import {
+    EMPTY_SANDBOX_STATE,
+    compareSandbox,
+    narrative,
+    type AnnotationKind,
+    type SandboxOperation,
+  } from '@archwise/domain';
   import SandboxLegend from './SandboxLegend.svelte';
   import {
     applyOperations,
@@ -135,6 +141,27 @@
   let selectedDiscoveredEdgeId = $state<string | null>(null);
   /** Shows the discovered graph beside the proposal, to remove, rename or annotate it. */
   let showContext = $state(false);
+  /** The comparison runs only while its panel is open: it walks the whole graph (Phase 7c). */
+  let compareOpen = $state(false);
+  const comparison = $derived.by(() => {
+    if (!compareOpen || mode !== 'sandbox') return null;
+    const base = {
+      nodes: graph.nodes.map((item) => ({
+        id: item.id,
+        label: item.label,
+        entry: item.type === 'frontend' || item.type === 'service',
+        group: item.repository?.id ?? null,
+      })),
+      edges: graph.edges.map((item) => ({
+        id: item.id,
+        source: item.source,
+        target: item.target,
+        type: item.type,
+      })),
+    };
+    const result = compareSandbox(base, proposal);
+    return { result, lines: narrative(result, nodeLabel) };
+  });
   let renameValue = $state('');
   let noteKind = $state<AnnotationKind>('question');
   let noteText = $state('');
@@ -886,6 +913,20 @@
       {/if}
     </section>
   {/if}
+  <details class="compare-panel" ontoggle={(event) => (compareOpen = (event.currentTarget as HTMLDetailsElement).open)}>
+    <summary>Compare with the discovered graph</summary>
+    {#if comparison}
+      <ul aria-label="What this Sandbox changes">
+        {#each comparison.lines as line, i (i)}<li>{line}</li>{/each}
+      </ul>
+      {#if comparison.result.singlePointsOfFailure.introduced.length > 0}
+        <p>New single points of failure:
+          {#each comparison.result.singlePointsOfFailure.introduced as id, i (id)}{i > 0 ? ', ' : ''}<button type="button" class="link-button" onclick={() => (selectedId = id)}>{nodeLabel(id)}</button>{/each}
+        </p>
+      {/if}
+      <p class="compare-note">Structural rules only: cycles, single points of failure and relations between repositories. Latency and cost come from the simulator.</p>
+    {/if}
+  </details>
   <details class="notes-panel">
     <summary>Notes · {proposal.annotations.length}</summary>
     {#if proposal.annotations.length === 0}<p>No decisions, questions or risks noted yet.</p>{/if}

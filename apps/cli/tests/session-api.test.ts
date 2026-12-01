@@ -311,3 +311,21 @@ test('a stored session duplicates behind the session, with a same origin', async
     (await call(`/api/v1/sessions/ses-${'0'.repeat(24)}/duplicate`, { method: 'POST' })).status,
   ).toBe(404);
 });
+
+test('the revision timeline is served behind the session; without the store it is empty', async () => {
+  const { call, address } = await start();
+  expect((await fetch(`${address}/api/v1/revisions`)).status).toBe(401);
+  const body = (await (await call('/api/v1/revisions')).json()) as {
+    storeEnabled: boolean;
+    revisions: { label: string; current: boolean }[];
+  };
+  expect(body.storeEnabled).toBe(true);
+  expect(body.revisions).toMatchObject([{ label: 'First revision', current: true }]);
+  await server?.close();
+  server = null;
+  const none = await start(null);
+  expect(await (await none.call('/api/v1/revisions')).json()).toEqual({
+    storeEnabled: false,
+    revisions: [],
+  });
+});

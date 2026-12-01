@@ -88,7 +88,16 @@ Today it serves the view graph (`/api/v1/graph`), the scan summary (`/api/v1/sca
 
 ### Browser workspace
 
-Svelte 5 renders the application shell; Svelte Flow renders interactive graphs (see ADR 0005). Since Phase 7a, the Sandbox's source of truth is the `@archwise/domain` operation log (`sandbox-log.ts`): validated operations, replay, `diffStates` and `materialize`. The canvas keeps a working state, and each change is recorded as the diff from the previous state, as one step. This pays the Sandbox model part of the ADR 0005 debt; the canvas and simulation inputs remain in the app. The UI never receives unrestricted filesystem access.
+Svelte 5 renders the application shell; Svelte Flow renders interactive graphs (see ADR 0005). Since Phase 7a, the Sandbox's source of truth is the `@archwise/domain` operation log (`sandbox-log.ts`): validated operations, replay, `diffStates` and `materialize`. The canvas keeps a working state, and each change is recorded as the diff from the previous state, as one step. This pays the Sandbox model part of the ADR 0005 debt; the canvas and simulation inputs remain in the app.
+
+**Comparison** (Phase 7c). `compareSandbox` in `@archwise/domain` compares the base with the replayed proposal and finds:
+- cycles, using iterative Tarjan over every relation except `contains`;
+- single points of failure, as nodes that dominate another node reachable from a frontend, a service or the proposed entry (iterative dominators, Cooper–Harvey–Kennedy);
+- relations between repositories, before and after.
+
+`narrative` turns the result into fixed sentences. The Studio runs the comparison only while its panel is open.
+
+**Revision timeline.** `GET /api/v1/revisions` lists the stored revisions with labels from `revisionLabel(scan)`. The UI never receives unrestricted filesystem access.
 
 **The Studio layout:**
 - A top bar holds the workspace name, the revision chip, the **Explore** and **Sandbox** tabs, component search, the save status, Sessions and the theme toggle.

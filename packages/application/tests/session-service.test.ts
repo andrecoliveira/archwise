@@ -312,3 +312,36 @@ test('a session duplicates with its base and Sandbox, under a new id and label',
   const long = second.duplicate(id);
   expect(long.ok && Array.from(long.value.label).length).toBe(256);
 });
+
+test('the timeline labels each revision from the scan that produced it', () => {
+  const d = deps();
+  const first = open(d, 1);
+  const second = SessionService.open(d, {
+    rootPath: '/fixture/root',
+    view: '{"version":1}',
+    viewIdentity: 'v2',
+    build: buildRevision(2),
+    scan: {
+      startedAt: '2026-11-30T00:00:00.000Z',
+      finishedAt: '2026-11-30T00:00:01.000Z',
+      listedEntries: 1,
+      bytesRead: 0,
+      skipped: {},
+      truncated: null,
+      analyzers: [],
+      analyses: {
+        total: 7,
+        reused: 6,
+        reran: [{ repositoryId: 'repo-root', analyzerId: 'ts-source' }],
+      },
+      changes: { added: 1, changed: 2, removed: 0 },
+    },
+  });
+  if (!second.ok) throw new Error(second.error);
+  const timeline = second.value.timeline();
+  expect(timeline.map((entry) => [entry.label, entry.current])).toEqual([
+    ['1 added · 2 changed · reanalyzed 1 of 7', true],
+    ['First revision', false],
+  ]);
+  expect(timeline[0]!.parentRevisionId).toBe(first.currentRevisionId);
+});

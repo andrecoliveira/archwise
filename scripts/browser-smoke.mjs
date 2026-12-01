@@ -522,6 +522,13 @@ try {
     'removed component and note saved',
   );
   assert.equal(marked.state.annotations[0].target, marked.state.removed.nodes[0]);
+  // Phase 7c: the comparison says what the proposal changes, from fixed rules.
+  await page.getByText('Compare with the discovered graph').click();
+  await page
+    .getByRole('list', { name: 'What this Sandbox changes' })
+    .getByText(/Removes 1 discovered component/)
+    .waitFor();
+  await page.getByText('Compare with the discovered graph').click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await waitForDocument(
@@ -1466,7 +1473,7 @@ try {
 
   assert.deepEqual(errors, [], 'Browser runtime errors must not occur');
   console.log(
-    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal and notes on discovered components, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
+    'Browser smoke passed: components, handles, edge intent, replica scaling, A/B, autosave, drag positions, JSON export/import, reload, cross-launch resume, rename, delete, no catalog replay, edit-before-refresh, keyboard panel, unrestorable-session protection, a two-repository workspace with repository labels and the scan summary, the System view of a full-stack fixture, readable reasons, relation wording, inspector tabs, evidence excerpts, routes and unresolved calls in Details, counter filters, both themes with persistence, the bundled font, Scan notes, the 1024 px drawer layout, Sandbox undo and redo, Sandbox removal, notes and comparison, watch mode (live edit, pause, resume), the Across repositories panel and no remote requests.',
   );
 } finally {
   await browser?.close();

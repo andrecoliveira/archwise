@@ -1883,6 +1883,7 @@ aside {
 }
 .proposal-panel,
 .notes-panel,
+.compare-panel,
 .sandbox-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1891,8 +1892,12 @@ aside {
   margin: 0 16px 8px;
 }
 .notes-panel,
+.compare-panel,
 .sandbox-legend {
   display: block;
+}
+.compare-note {
+  color: var(--ink-2);
 }
 .notes-panel ul,
 .sandbox-legend ul {

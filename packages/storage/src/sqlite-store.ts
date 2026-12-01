@@ -341,6 +341,9 @@ function createSqliteStore(
     insertWorkspace: db.prepare(
       'INSERT INTO workspaces (id, root_path, created_at) VALUES (?, ?, ?) ON CONFLICT(root_path) DO NOTHING',
     ),
+    revisionHistory: db.prepare(
+      "SELECT id, created_at, json_extract(document, '$.revision.parentRevisionId') AS parent FROM revisions WHERE workspace_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+    ),
     latestRevision: db.prepare(
       'SELECT * FROM revisions WHERE workspace_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
     ),
@@ -362,7 +365,11 @@ function createSqliteStore(
   };
 
   // Prepared on first use, so a store opened at an older schema (tests) still opens.
-  let scanStatements: { insert: StatementSync; latest: StatementSync } | null = null;
+  let scanStatements: {
+    insert: StatementSync;
+    latest: StatementSync;
+    firstFor: StatementSync;
+  } | null = null;
   const scanQueries = () =>
     (scanStatements ??= {
       insert: db.prepare(
@@ -370,6 +377,9 @@ function createSqliteStore(
       ),
       latest: db.prepare(
         'SELECT * FROM scans WHERE workspace_id = ? ORDER BY finished_at DESC, id DESC LIMIT 1',
+      ),
+      firstFor: db.prepare(
+        'SELECT * FROM scans WHERE workspace_id = ? AND revision_id = ? ORDER BY finished_at ASC, id ASC LIMIT 1',
       ),
     });
 
@@ -427,6 +437,14 @@ function createSqliteStore(
     revisions: {
       latest: (workspaceId) =>
         toRevision(q.latestRevision.get(workspaceId) as RevisionRow | undefined),
+      history: (workspaceId, limit) =>
+        (
+          q.revisionHistory.all(workspaceId, limit) as unknown as {
+            id: string;
+            created_at: string;
+            parent: string | null;
+          }[]
+        ).map((row) => ({ id: row.id, parentRevisionId: row.parent, createdAt: row.created_at })),
       get: (workspaceId, id) =>
         toRevision(q.getRevision.get(workspaceId, id) as RevisionRow | undefined),
       insert(revision) {
@@ -491,6 +509,8 @@ function createSqliteStore(
         );
       },
       latest: (workspaceId) => toScan(scanQueries().latest.get(workspaceId) as ScanRow | undefined),
+      firstFor: (workspaceId, revisionId) =>
+        toScan(scanQueries().firstFor.get(workspaceId, revisionId) as ScanRow | undefined),
     },
     attestations: {
       list: (workspaceId) =>

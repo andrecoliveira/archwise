@@ -272,4 +272,6 @@ A canvas export or screenshot in Sandbox mode carries the band "Sandbox proposal
 - **The browser smoke reads a v2 history by replaying it with the domain build.**
 - **The discovered graph in the Sandbox is a toggle,** "Show the discovered graph", off by default. It is laid out once, left of the proposal, fixed and unconnectable (decided during 7b; the proposal stays the focus).
 - **The Sandbox actions on discovered elements live in canvas panels**, beside the history, not in the inspector; the inspector stays the reading view.
+- **The comparison is a panel in the Sandbox, not a tab,** and it runs only while open. Selecting a listed single point of failure selects it on the canvas. Boundary crossings are counted as relations between repositories before and after; proposed links connect only proposed components, so they never cross.
+- **A revision's label comes from the first scan that recorded it**, the one that produced it.
 - **Four PRs:** 7a (log, undo, checkpoints, duplicate), 7b (states and annotations), 7c (comparison and timeline), 7d (rebase, export, band).

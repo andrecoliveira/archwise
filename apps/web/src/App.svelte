@@ -51,6 +51,7 @@
   } from './live-scan.js';
   import { changesLine, fetchChanges, markedComponents, type GraphChanges } from './changes-client.js';
   import WatchBar from './WatchBar.svelte';
+  import { fetchTimeline, type TimelineEntry } from './timeline-client.js';
   import CrossRepositoryPanel from './CrossRepositoryPanel.svelte';
   import {
     attestationKey,
@@ -76,6 +77,7 @@
   // Relations across repositories and the user's verdicts (Phase 6c).
   let crossRepository = $state<CrossRepositorySummary | null>(null);
   let attestations = $state<ReadonlyMap<string, Attestation>>(new Map());
+  let timeline = $state<readonly TimelineEntry[]>([]);
   const rejected = $derived(rejectedIds(attestations));
   async function loadAttestations(signal?: AbortSignal): Promise<void> {
     const loaded = (await fetchAttestations()) ?? new Map();
@@ -392,8 +394,15 @@
         sessionId = current.ok ? current.value.id : null;
         storeEnabled = current.ok && current.value.storeEnabled;
         // Attestations live in the store; without it there are none to ask for.
-        if (storeEnabled) void loadAttestations(signal);
-        else attestations = new Map();
+        if (storeEnabled) {
+          void loadAttestations(signal);
+          void fetchTimeline(signal).then((entries) => {
+            if (!signal.aborted) timeline = entries;
+          });
+        } else {
+          attestations = new Map();
+          timeline = [];
+        }
         setupAutosave(sessionId, storeEnabled);
         workspaceKey += 1;
         loading = false;
@@ -498,7 +507,7 @@
   {#if !drawerOpen}<a class="skip-link" href="#architecture-workspace">Skip to the architecture</a>{/if}
   <div class="topbar-wrap" inert={drawerOpen}>
   <StudioTopBar workspace={workspaceName(scan)} chip={chip ?? placeholderChip(loading)}
-    {scan} changesText={changesLine(changes)} bind:mode={() => studioMode, chooseMode} bind:search={filter} bind:searchInput {theme} onToggleTheme={toggleTheme}
+    {scan} changesText={changesLine(changes)} {timeline} bind:mode={() => studioMode, chooseMode} bind:search={filter} bind:searchInput {theme} onToggleTheme={toggleTheme}
     {saveStatus} onRetrySave={() => autosave?.retry()} {storeEnabled} bind:sessionsOpen
     bind:nodeStyle={() => nodeStyle, chooseNodeStyle} />
   </div>
