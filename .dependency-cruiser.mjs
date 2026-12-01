@@ -61,6 +61,13 @@ export default {
       to: { pathNot: '^packages/(application|domain)/' },
     },
     {
+      // The simulator is pure arithmetic over a scenario: no filesystem, network or app code.
+      name: 'simulator-inward-only',
+      severity: 'error',
+      from: { path: '^packages/simulator/src/' },
+      to: { pathNot: '^packages/simulator/src/' },
+    },
+    {
       name: 'server-inward-only',
       comment: 'The loopback server depends only on contracts; files are read by its caller.',
       severity: 'error',
