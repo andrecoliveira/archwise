@@ -54,9 +54,12 @@ npm audit signatures
 
 These need the owner's accounts, and are not done until the owner reports them:
 
-1. **npm.** Create or confirm the `archwise` package name for the owner's npm account, and configure **trusted publishing** for `andrecoliveira/archwise`, workflow `release.yml`, environment `release`. If npm needs the package to exist first, publish a placeholder version by hand without code, configure the trusted publisher, and then let the workflow publish the real versions.
-2. **GitHub.**
-   - Create the `release` environment with the owner as required reviewer.
-   - Allow GitHub Actions to create releases.
-   - Confirm that private vulnerability reporting is on. `SECURITY.md` says it is, and it is how advisories arrive.
+1. **npm.** Trusted publishing can only be configured for a package that already exists, so this is done in two steps:
+   - **First,** reserve the name with a placeholder published by hand: version `0.0.1`, no code, with `repository.url` set to this repository.
+   - **Then, on the day of the release,** run `npm trust github archwise --file release.yml --repository andrecoliveira/archwise --env release --allow-publish` (npm 11.15 or later), or use the package's **Settings → Trusted Publisher** page. A new trusted-publisher configuration expires unless it publishes successfully within **2 days**, so do this only when you are about to tag.
+2. **GitHub.** *Done on 2026-12-02:*
+   - The `release` environment exists, with the owner as required reviewer, and accepts `v*` tags only.
+   - Private vulnerability reporting is on.
+
+   The workflow requests `contents: write` itself, so creating the GitHub Release needs no other setting.
 3. **The first release.** Tag `v1.0.0` after the final gate in the [roadmap](implementation-roadmap.md) is met, approve the run, and verify the download as above.

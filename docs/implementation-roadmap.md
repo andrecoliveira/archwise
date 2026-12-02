@@ -672,11 +672,11 @@ The supported-runtime matrix is in [platforms](platforms.md).
 | A rollback or advisory process exists before the announcement | [Releasing](releasing.md) (rollback and advisories) and [governance](../GOVERNANCE.md) (security) |
 
 **Owner actions before 1.0.0:**
-1. **npm.** Trusted publishing for `archwise`; a placeholder first, if npm needs the package to exist.
-2. **GitHub.** The `release` environment with the owner as reviewer; allow Actions to create releases; confirm private vulnerability reporting; optionally, enable Discussions.
+1. **npm.** Publish a placeholder to reserve `archwise` (trusted publishing needs the package to exist). Configure the trusted publisher on release day: it expires unless it is used within 2 days.
+2. **GitHub.** *Done on 2026-12-02:* the `release` environment, with the owner as reviewer and `v*` tags only; private vulnerability reporting on. Optionally, enable Discussions.
 3. **Phase 10.** The assistive-technology and browser passes, desktop launch on Linux and Windows, macOS folder permissions, the proxy check and the onboarding rehearsal.
 4. **A live AI demonstration** with a real provider.
-5. **Release.** A `major` changeset; `pnpm changeset version`, merged; tag `v1.0.0`; approve; then verify the download.
+5. **Release.** The version PR (every package at 1.0.0, changelogs written) is ready to merge on release day. Then configure the trusted publisher, tag `v1.0.0`, approve, and verify the download.
 6. **The announcement.**
 
 ### Goal
